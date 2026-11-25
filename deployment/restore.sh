@@ -29,13 +29,13 @@ fi
 mkdir -m 0700 "$output"
 log="$output/restore.log"
 bootstrap="ac_restore_$(tr -d '-' < /proc/sys/kernel/random/uuid)"
+loader="ac_loader_$(tr -d '-' < /proc/sys/kernel/random/uuid)"
 pg_createcluster --start-conf=manual -p "$port" "$version" "$name" -- \
     "--username=$bootstrap" --auth-local=peer --auth-host=scram-sha-256 >> "$log" 2>&1
 conf="/etc/postgresql/$version/$name"
-# Peer authentication allows only the postgres OS account to act as the new
-# bootstrap superuser. The incoming pg_dumpall will create its own postgres role.
-sed -i "1i local all $bootstrap peer map=ac_restore_bootstrap" "$conf/pg_hba.conf"
-printf '\nac_restore_bootstrap postgres %s\n' "$bootstrap" >> "$conf/pg_ident.conf"
+# Only the postgres OS account can use either temporary identity.
+sed -i "1i local all $bootstrap,$loader peer map=ac_restore_bootstrap" "$conf/pg_hba.conf"
+printf '\nac_restore_bootstrap postgres %s\nac_restore_bootstrap postgres %s\n' "$bootstrap" "$loader" >> "$conf/pg_ident.conf"
 started=false
 on_failure() {
     if [[ $started == true ]]; then pg_ctlcluster "$version" "$name" stop >> "$log" 2>&1 || true; fi
@@ -47,21 +47,31 @@ started=true
 # Explicit socket and port keep restore independent of libpq defaults.
 psql_bin="/usr/lib/postgresql/$version/bin/psql"
 client=(runuser -u postgres -- "$psql_bin" -X -q -h /var/run/postgresql -p "$port" -v ON_ERROR_STOP=1)
-tar -xOzf "$archive" cluster.sql | "${client[@]}" -U "$bootstrap" -d postgres >> "$log" 2>&1
+"${client[@]}" -U "$bootstrap" -d postgres -c "CREATE ROLE $loader LOGIN SUPERUSER" >> "$log" 2>&1
+# pg_dumpall emits GRANTED BY postgres for PG16+ role memberships. That
+# grantor must regain the built-in bootstrap identity (OID 10). Rename the
+# fresh bootstrap at the original role declaration under a separate session.
+tar -xOzf "$archive" cluster.sql | awk -v b="$bootstrap" '
+    !mapped && $0 == "CREATE ROLE \"postgres\";" { print "ALTER ROLE " b " RENAME TO postgres;"; mapped=1; next }
+    { print }
+    END { if (!mapped) exit 1 }
+' | "${client[@]}" -U "$loader" -d postgres >> "$log" 2>&1
 tar -xOzf "$archive" shared.tar.gz | tar --no-same-owner -xz -C "$output" shared
 tar -xOzf "$archive" release.txt > "$output/release.txt"
 getent passwd admincore >/dev/null || useradd --system --home /srv/admincore --shell /usr/sbin/nologin admincore
 chown -R admincore:admincore "$output/shared"
 chmod 0700 "$output/shared"
-sed -i "/^local all $bootstrap peer map=ac_restore_bootstrap$/d" "$conf/pg_hba.conf"
-sed -i "/^ac_restore_bootstrap postgres $bootstrap$/d" "$conf/pg_ident.conf"
+sed -i "/^local all $bootstrap,$loader peer map=ac_restore_bootstrap$/d" "$conf/pg_hba.conf"
+sed -i "/^ac_restore_bootstrap postgres $bootstrap$/d; /^ac_restore_bootstrap postgres $loader$/d" "$conf/pg_ident.conf"
 sed -i '1i local postgres admincore_provisioner peer map=admincore_provisioning' "$conf/pg_hba.conf"
 printf '\nadmincore_provisioning admincore admincore_provisioner\n' >> "$conf/pg_ident.conf"
-"${client[@]}" -U postgres -d postgres -c "ALTER ROLE $bootstrap NOLOGIN" >> "$log" 2>&1
+"${client[@]}" -U postgres -d postgres -c "DROP ROLE $loader" >> "$log" 2>&1
 pg_ctlcluster "$version" "$name" reload >> "$log" 2>&1
 runuser -u admincore -- "$psql_bin" -XAtq -h /var/run/postgresql -p "$port" -d admincore \
     -c 'SELECT count(*) FROM ac_installations WHERE NOT preparing' > "$output/installed-count.txt"
 runuser -u admincore -- "$psql_bin" -XAtq -h /var/run/postgresql -p "$port" -U admincore_provisioner \
     -d postgres -c 'SELECT current_user' >> "$log" 2>&1
+chgrp admincore "$output"
+chmod 0710 "$output"
 trap - ERR
 echo "Restored cluster $version/$name on port $port. Module state is under $output/shared."
