@@ -1,7 +1,8 @@
 {
   "id": "tasks",
   "name": "Заявки",
-  "version": "1.0.1",
+  "version": "1.1.0",
+  "icon": "tickets",
   "apiVersion": 2,
   "permission": "tasks.view",
   "backend": "backend/Tasks.Backend.dll",
@@ -18,5 +19,5 @@
     "comment": "tasks.manage"
   },
   "capabilityPermissions": { "tasks.prefill": "tasks.create" },
-  "upgrades": { "1.0.0": "database/from-1.0.0.sql" }
+  "upgrades": { "1.0.0": "database/queue-index.sql", "1.0.1": "database/queue-index.sql" }
 }

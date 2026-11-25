@@ -15,7 +15,7 @@
     <Copy SourceFiles="backend/bin/$(Configuration)/net10.0/Tasks.Backend.dll" DestinationFolder="$(Stage)/backend" />
     <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/Tasks.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
     <Copy SourceFiles="obj/web/tasks.js" DestinationFolder="$(Stage)/web" />
-    <Copy SourceFiles="database/init.sql;database/from-1.0.0.sql" DestinationFolder="$(Stage)/database" />
-    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Tasks-1.0.1.acmod" Overwrite="true" />
+    <Copy SourceFiles="database/init.sql;database/queue-index.sql" DestinationFolder="$(Stage)/database" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Tasks-1.1.0.acmod" Overwrite="true" />
   </Target>
 </Project>

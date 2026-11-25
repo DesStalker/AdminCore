@@ -59,18 +59,27 @@ public sealed class TasksModule : IAdminCoreModule
     {
         string status = Text(input, "status", 24);
         if (status != "") Choice(status, Statuses);
+        string priority = Text(input, "priority", 24);
+        if (priority != "") Choice(priority, Priorities);
+        string search = Text(input, "query", 160);
         bool mine = input.TryGetProperty("mine", out var own) && own.ValueKind == JsonValueKind.True;
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);
         await using var query = new NpgsqlCommand($"""
             SELECT {Columns} FROM tickets
-            WHERE (@all OR author_login=@actor) AND (@status='' OR status=@status) AND id < @before
+            WHERE (@all OR author_login=@actor) AND id < @before
+                AND (@status='' OR status=@status) AND (@priority='' OR priority=@priority)
+                AND (@search='' OR id::text=ltrim(@search,'#') OR
+                    strpos(lower(concat_ws(' ',description,author_login,author_name,assignee,printer->>'name',printer->>'location')),
+                           lower(@search)) > 0)
             ORDER BY id DESC LIMIT 51
             """, db);
         query.Parameters.AddWithValue("profile", false);
         query.Parameters.AddWithValue("all", call.Actor.Allows("tasks.manage") && !mine);
         query.Parameters.AddWithValue("actor", call.Actor.Username);
         query.Parameters.AddWithValue("status", status);
+        query.Parameters.AddWithValue("priority", priority);
+        query.Parameters.AddWithValue("search", search);
         query.Parameters.AddWithValue("before", Number(input, "beforeId", long.MaxValue));
         await using var rows = await query.ExecuteReaderAsync(ct);
         var items = new List<Ticket>();

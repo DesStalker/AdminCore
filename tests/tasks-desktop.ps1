@@ -4,8 +4,15 @@ param(
     [Parameter(Mandatory)][string]$Server,
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][pscredential]$Credential,
-    [Parameter(Mandatory)][ValidateSet('Create','Process','Read')][string]$Mode,
-    [Parameter(Mandatory)][string]$Description,
+    [Parameter(Mandatory)][ValidateSet('Create','Process','Read','Queue')][string]$Mode,
+    [string]$Description,
+    [string]$Query,
+    [string]$PriorityLabel,
+    [string]$StatusLabel,
+    [switch]$DraftCheck,
+    [int]$Width=1250,
+    [int]$Height=950,
+    [switch]$SwitchTheme,
     [long]$TicketId,
     [string]$Comment,
     [switch]$Complete,
@@ -30,16 +37,28 @@ function Find($root,$property,[string]$value) {
 function ById($id) {Find $window $ae::AutomationIdProperty $id}
 function Click($id) {(ById $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
 function Fill($id,$value) {(ById $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)}
+function Save-Card($button) {
+    $old=(ById TasksTicketDescription).GetRuntimeId() -join ','
+    Click $button
+    $end=[DateTime]::UtcNow.AddSeconds(12)
+    do {
+        $current=(ById TasksTicketDescription).GetRuntimeId() -join ','
+        if ($current -ne $old) {$null=ById TasksComment;return}
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $end)
+    throw "Native ticket did not refresh after $button."
+}
 function Choose($id,[string]$label) {
     $box=ById $id
     $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    $criteria=[Windows.Automation.Condition[]]@(
-        (New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)),
-        (New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)))
-    $condition=New-Object Windows.Automation.AndCondition(,$criteria)
+    $processCondition=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
+    $condition=New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
     $until=[DateTime]::UtcNow.AddSeconds(10)
     do {
-        foreach($item in $ae::RootElement.FindAll($desc,$condition)) {
+        $popups=$ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$processCondition)
+        foreach($popup in $popups) {
+          try {$items=$popup.FindAll($desc,$condition)} catch {continue}
+          foreach($item in $items) {
             if ($item.Current.Name -eq $label -or $item.Current.Name.EndsWith("($label)")) {
                 $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
                 if ($box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded') {
@@ -47,6 +66,7 @@ function Choose($id,[string]$label) {
                 }
                 return
             }
+          }
         }
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $until)
@@ -89,14 +109,24 @@ try {
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $until)
     if (!$window) {throw 'Native window did not appear.'}
-    if ($Screenshot) {
+    if ($Width -gt 0 -and $Height -gt 0) {
         $sizing=$null
         if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$sizing) -and $sizing.Current.CanResize) {
-            $sizing.Resize(1250,1150)
+            $sizing.Resize($Width,$Height)
         }
     }
-    Fill Username $Credential.UserName
+    if ($SwitchTheme) { Click Theme }
+    $user=(ById Username).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    $user.SetValue($Credential.UserName)
+    $until=[DateTime]::UtcNow.AddSeconds(5)
+    while ($user.Current.Value -cne $Credential.UserName) {
+        if ([DateTime]::UtcNow -gt $until) {throw 'Native username entry failed.'}
+        Start-Sleep -Milliseconds 100
+        $user.SetValue($Credential.UserName)
+    }
     Fill Password $Credential.GetNetworkCredential().Password
+    (ById Login).SetFocus()
+    Start-Sleep -Milliseconds 220
     Click Login
     if ($FromPrinter) {
         if ($Mode -ne 'Create') {throw 'FromPrinter requires Create mode.'}
@@ -108,6 +138,28 @@ try {
         $null=ById TasksSubmit
         Write-Output 'PASS native Printers report navigated to the common prefilled Tasks form'
     } else {Click Module-tasks}
+    if ($Mode -eq 'Queue') {
+        if ($DraftCheck) {
+            Click TasksNew
+            Fill TasksDescription 'Чернетка для перевірки'
+            Choose TasksPriority 'Високий'
+            Click TasksBack
+            Click TasksNew
+            $draft=(ById TasksDescription).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+            if ($draft -cne 'Чернетка для перевірки') {throw 'Native draft text lost on return.'}
+            Click TasksBack
+        }
+        if ($Query) { Fill TasksQuery $Query }
+        if ($StatusLabel) { Choose TasksStatusFilter $StatusLabel }
+        if ($PriorityLabel) { Choose TasksPriorityFilter $PriorityLabel }
+        if ($TicketId) { $null=ById "TasksOpen-$TicketId" }
+        foreach ($line in $ExpectedFields) { $null=Find $window $ae::NameProperty $line }
+        if ($Screenshot) { Snapshot $Screenshot }
+        Write-Output 'PASS native Tasks Queue'
+        Click Logout
+        $null=ById Login
+        return
+    }
     if ($Mode -eq 'Create') {
         if (!$FromPrinter) {Click TasksNew}
         Fill TasksDescription $Description
@@ -122,16 +174,16 @@ try {
     if ($Mode -eq 'Process') {
         Choose TasksEditStatus 'У роботі'
         Choose TasksAssignee $Credential.UserName
-        Click TasksUpdate
-        $null=Find $window $ae::NameProperty 'Статус · У роботі'
+        Save-Card TasksUpdate
         Fill TasksComment $Comment
-        Click TasksAddComment
+        Save-Card TasksAddComment
     }
     if ($Comment) {
         $condition=New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Text)
         $until=[DateTime]::UtcNow.AddSeconds(12)
         do {
-            $event=$window.FindAll($desc,$condition) | Where-Object {$_.Current.Name.EndsWith($Comment)} | Select-Object -First 1
+            try {$event=$window.FindAll($desc,$condition) | Where-Object {$_.Current.Name.EndsWith($Comment)} | Select-Object -First 1}
+            catch {$event=$null}
             if ($event) {break}
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $until)
@@ -139,9 +191,8 @@ try {
     }
     if ($Mode -eq 'Process' -and $Complete) {
         Choose TasksEditStatus 'Завершена'
-        Click TasksUpdate
-        $null=Find $window $ae::NameProperty 'Статус · Завершена'
-        $null=ById TasksComment
+        Save-Card TasksUpdate
+        $null=Find $window $ae::NameProperty 'Статус · У роботі → Завершена'
         Write-Output 'PASS native staff completed the ticket'
     }
     if ($Screenshot) {Snapshot $Screenshot}
@@ -149,6 +200,7 @@ try {
     Click Logout
     $null=ById Login
 } finally {
+    if ($SwitchTheme -and !$process.HasExited -and $window) { try {Click Theme} catch {} }
     if (!$process.HasExited) {$null=$process.CloseMainWindow(); if (!$process.WaitForExit(3500)) {$process.Kill()}}
     $process.Dispose()
 }

@@ -13,6 +13,7 @@ CREATE TABLE tickets (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX tickets_author_id ON tickets(author_login, id DESC);
+CREATE INDEX tickets_status_priority_id ON tickets(status, priority, id DESC);
 CREATE TABLE ticket_history (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ticket_id bigint NOT NULL REFERENCES tickets(id),

@@ -42,6 +42,12 @@ try {
     Check ($detail.ticket.author -ceq $profile.username -and $detail.ticket.priority -eq 'high' -and $detail.ticket.status -eq 'new' -and $null -eq $detail.ticket.printer -and $null -eq $detail.ticket.profile -and $detail.history[0].kind -eq 'created') 'Server set the actor, initial status and history; creation without any printer succeeded'
     $mine = Call $user "$prefix/list" @{mine=$false}
     Check ($ticket.id -in $mine.items.id -and $other.id -notin $mine.items.id) 'Ordinary list contains only own tickets'
+    $filtered = Call $staff "$prefix/list" @{query=$tag.ToUpperInvariant();status='new';priority='high'}
+    Check (@($filtered.items.id).Count -eq 1 -and $filtered.items[0].id -eq $ticket.id) 'Case-insensitive search, status and priority filter intersect'
+    $foreign = Call $user "$prefix/list" @{query="#$($other.id)"}
+    $literal = Call $staff "$prefix/list" @{query="$tag%_"}
+    $null = Call $staff "$prefix/list" @{priority='urgent'} 400
+    Check ($foreign.items.Count -eq 0 -and $literal.items.Count -eq 0) 'Number search enforces ownership and search text is literal'
     $null = Call $user "$prefix/get" @{id=$other.id} 404
     $null = Call $user "$prefix/staff" @{} 403
     $null = Call $user "$prefix/update" @{id=$ticket.id;status='completed';assignee=$null;revision=1} 403
