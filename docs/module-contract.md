@@ -64,7 +64,8 @@ await call.Broker.InvokeAsync("notes", "notes.count", input, ct);
 
 ```powershell
 dotnet msbuild modules/Notes/Notes.Package.proj
-dotnet run --project tests/KernelSmoke -- artifacts/Notes-1.0.0.acmod artifacts/kernel-smoke-state
+$version = (Get-Content modules/Notes/manifest.json -Raw | ConvertFrom-Json).version
+dotnet run --project tests/KernelSmoke -- "artifacts/Notes-$version.acmod" artifacts/kernel-smoke-state
 ```
 
 Тест встановлює дві БД і наприкінці видаляє Probe за підтвердженням, залишаючи Notes. Для повтору потрібні порожній тестовий кластер та порожній каталог модулів. На WSL PostgreSQL 18 сценарій перевірив SQLSTATE `42501` для обох напрямків між модулями й для підключень цих ролей до Core DB, `postgres` та `template1`. Тест зупинив дочірній процес Kernel під час виконання SQL, зафіксував незавершену інсталяцію та перевірив її очищення після запуску нового Kernel.

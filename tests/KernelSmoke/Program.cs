@@ -37,6 +37,10 @@ MemoryStream ProbePackage(string id, string migration, string? from = null, stri
     using var original = ZipFile.OpenRead(packagePath);
     using var reader = new StreamReader(original.GetEntry("manifest.json")!.Open());
     var m = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
+    m.Remove("upgrades");
+    m.Remove("actionPermissions");
+    m.Remove("capabilityPermissions");
+    m["apiVersion"] = 1;
     m["id"] = id;
     m["permission"] = id + ".use";
     m["capabilities"] = new JsonArray("probe.self");
