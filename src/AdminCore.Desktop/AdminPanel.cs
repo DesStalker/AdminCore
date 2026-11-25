@@ -119,12 +119,23 @@ internal static class AdminPanel
             foreach (var module in modules.OrderBy(m => m.Name))
             {
                 editor.Children.Add(Heading(module.Name));
-                foreach (var grant in new[] { module.Permission }.Concat(module.ActionPermissions.Values)
-                             .Concat(module.CapabilityPermissions.Values).Distinct(StringComparer.Ordinal))
+                var basic = choices[module.Permission] = Check(editor, GrantTitle(module.Permission), "AdminGrant-" + module.Permission,
+                    user?.Permissions.Contains(module.Permission, StringComparer.Ordinal) == true);
+                var actions = new List<CheckBox>();
+                foreach (var grant in module.ActionPermissions.Values.Concat(module.CapabilityPermissions.Values)
+                             .Where(g => g != module.Permission).Distinct(StringComparer.Ordinal))
                 {
-                    choices[grant] = Check(editor, GrantTitle(grant), "AdminGrant-" + grant,
+                    var action = choices[grant] = Check(editor, GrantTitle(grant), "AdminGrant-" + grant,
                         user?.Permissions.Contains(grant, StringComparer.Ordinal) == true);
+                    action.Margin = new Thickness(18, 0, 0, 0);
+                    actions.Add(action);
+                    action.IsCheckedChanged += (_, _) => { if (action.IsChecked == true) basic.IsChecked = true; };
                 }
+                basic.IsCheckedChanged += (_, _) =>
+                {
+                    if (basic.IsChecked != true)
+                        foreach (var action in actions) action.IsChecked = false;
+                };
             }
             editor.Children.Add(Action(user is null ? "Створити" : "Зберегти зміни", "AdminUserSave", async () =>
             {
