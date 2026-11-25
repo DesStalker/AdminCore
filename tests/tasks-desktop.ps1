@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Server,
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][pscredential]$Credential,
-    [Parameter(Mandatory)][ValidateSet('Create','Process','Read','Queue')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Create','Process','Read','Queue','Draft')][string]$Mode,
     [string]$Description,
     [string]$Query,
     [string]$PriorityLabel,
@@ -99,6 +99,7 @@ public static class TasksScreenshot {
     } finally {$bitmap.Dispose()}
 }
 if ($Server -notmatch '^https?://[A-Za-z0-9._:\[\]-]+/?$') {throw 'Expected server origin.'}
+if ($Mode -ne 'Queue' -and [string]::IsNullOrWhiteSpace($Description)) {throw 'Description is required for this mode.'}
 $process=Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
 try {
     $cond=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
@@ -129,9 +130,23 @@ try {
     Start-Sleep -Milliseconds 220
     Click Login
     if ($FromPrinter) {
-        if ($Mode -ne 'Create') {throw 'FromPrinter requires Create mode.'}
+        if ($Mode -notin 'Create','Draft') {throw 'FromPrinter requires Create or Draft mode.'}
         Click Module-printers
-        Choose PrintersDevice $FromPrinter
+        $name=($FromPrinter -split ' · ')[0]
+        $printer=Find $window $ae::NameProperty $name
+        $id=$printer.Current.AutomationId
+        if (!$id.StartsWith('PrinterDevice-')) {throw 'Expected the named printer selector.'}
+        $printer.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $deviceId=$id.Substring('PrinterDevice-'.Length)
+        $textType=New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Text)
+        $end=[DateTime]::UtcNow.AddSeconds(12)
+        do {
+            try {$selected=$window.FindAll($desc,$textType) | Where-Object {$_.Current.Name -eq $deviceId -or $_.Current.Name.EndsWith(" · $deviceId")} | Select-Object -First 1}
+            catch {$selected=$null}
+            if ($selected) {break}
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $end)
+        if (!$selected) {throw 'Selected printer was not shown in details.'}
         Click PrinterReport
         $preselected=ById TasksSelectedPrinter
         if (!$preselected.Current.Name.Contains(($FromPrinter -split ' · ')[0])) {throw 'Incorrect prefilled printer.'}
@@ -160,9 +175,20 @@ try {
         $null=ById Login
         return
     }
-    if ($Mode -eq 'Create') {
+    if ($Mode -in 'Create','Draft') {
         if (!$FromPrinter) {Click TasksNew}
         Fill TasksDescription $Description
+        if ($Mode -eq 'Draft') {
+            Click TasksBack
+            Click TasksNew
+            $draft=(ById TasksDescription).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+            if ($draft -cne $Description) {throw 'Returned native draft differs from entered text.'}
+            if ($Screenshot) { Snapshot $Screenshot }
+            Write-Output 'PASS native Tasks draft retained without submission'
+            Click Logout
+            $null=ById Login
+            return
+        }
         Click TasksSubmit
     } else {
         if (!$TicketId) {throw 'TicketId required for Read and Process.'}
