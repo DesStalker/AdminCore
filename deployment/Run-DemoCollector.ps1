@@ -3,7 +3,7 @@ param([switch]$Once, [ValidateSet('oci','local')][string]$Profile='oci')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $cred=Import-Clixml "$env:LOCALAPPDATA/AdminCore/operator/$Profile-collector.xml"
-$start=[Diagnostics.ProcessStartInfo]::new((Join-Path $root 'artifacts/collector-win-x64/AdminCore.PrinterCollector.exe'))
+$start=[Diagnostics.ProcessStartInfo]::new((Join-Path $root 'artifacts/printer-tools-2.1.0-win-x64/AdminCore.PrinterCollector.exe'))
 $start.UseShellExecute=$false
 $start.ArgumentList.Add('simulate')
 $start.ArgumentList.Add((Join-Path $root "modules/Printers/collector/simulator.$Profile.json"))

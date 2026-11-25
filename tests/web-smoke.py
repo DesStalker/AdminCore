@@ -45,24 +45,29 @@ def main():
         except Exception:
             # Playwright's fill error may echo its input value in the call log.
             raise RuntimeError("The browser could not fill the password field") from None
-        page.get_by_role("button", name="Увійти").click()
-        account = page.locator(".account")
-        expect(account).to_have_text(login, ignore_case=True)
+        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/heartbeat" and r.ok) as beat:
+            page.get_by_role("button", name="Увійти").click()
+        assert beat.value.json()["profile"]["username"] == login
+        def navigate(label):
+            control = page.get_by_role("button", name=label, exact=True)
+            if args.mobile and not control.is_visible():
+                page.get_by_role("button", name="Меню", exact=True).click()
+            control.click()
         results.append("login")
 
         if args.import_package:
             expect(page.get_by_text("Поки немає доступних модулів")).to_be_visible()
-            page.get_by_role("button", name="Керування модулями").click()
+            navigate("Керування модулями")
             expect(page.get_by_text("Ще немає встановлених модулів.")).to_be_visible()
+            page.get_by_role("button", name="Імпорт пакета").click()
             page.get_by_label("Пакет модуля").set_input_files(args.import_package)
             page.get_by_role("button", name="Імпортувати", exact=True).click()
             expect(page.get_by_text("Активний", exact=True)).to_be_visible(timeout=60000)
-            page.get_by_role("button", name="Нотатки", exact=True).click()
             results.append("pristine-shell-and-ui-import")
 
+        navigate("Нотатки")
         component = page.locator("ac-notes")
         expect(component.get_by_role("heading", name="Останні нотатки")).to_be_visible()
-        expect(page.get_by_role("button", name="Нотатки", exact=True)).to_be_visible()
         assert assets, "Browser did not request the installed module's web asset"
         results.append("module-menu-and-component")
         package = args.compare_package or args.import_package
@@ -87,7 +92,7 @@ def main():
             args.screenshot.parent.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=args.screenshot, full_page=True)
         with page.expect_response(lambda res: urlsplit(res.url).path == "/api/auth/logout") as logged_out:
-            page.get_by_role("button", name="Вийти").click()
+            navigate("Вийти")
         assert logged_out.value.status == 204, "Logout was not confirmed by server"
         expect(page.get_by_role("heading", name="Вхід до системи")).to_be_visible()
         results.append("server-logout")
