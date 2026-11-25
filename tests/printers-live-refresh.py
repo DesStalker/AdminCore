@@ -25,6 +25,7 @@ def main():
         page.get_by_role("button",name="Увійти").click()
         page.get_by_role("button",name="Моніторинг принтерів",exact=True).click()
         panel = page.locator("ac-printers")
+        panel.locator('button[data-id="demo-lab-01"]').click()
         card = panel.locator(".facts")
         expect(card).to_have_attribute("data-id","demo-lab-01")
         began_fresh = card.get_by_text("Актуальні дані",exact=True).is_visible()
@@ -51,7 +52,7 @@ def main():
         page.wait_for_timeout(16000)
         assert count == len(received), "Detached printer UI kept polling"
         page.get_by_role("button",name="Вийти").click()
-        expect(page.get_by_role("heading",name="Вхід до системи")).to_be_visible()
+        expect(page.get_by_role("button",name="Увійти")).to_be_visible()
         browser.close()
         print("PASS Auto-refresh, selected device, unsaved focused reason, stale/current indicators, detached polling")
 

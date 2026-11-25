@@ -1,6 +1,7 @@
 """Check installed Printer Monitoring in Chromium, both themes and cross-module form navigation."""
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -33,15 +34,19 @@ def main():
         panel.get_by_role("button",name=args.printer,exact=False).click()
         expect(panel.get_by_role("heading",name=args.printer)).to_be_visible()
         expect(panel.locator(".source")).to_have_text("Симулятор")
-        expect(panel.get_by_text("Навчальний симулятор IPP",exact=True)).to_be_visible()
-        expect(panel.get_by_text("320",exact=True)).to_be_visible()
-        expect(panel.locator(".manage form")).to_have_count(0)
+        model=panel.locator('dl div:has(dt:text-is("Модель")) dd')
+        pages=panel.locator('dl div:has(dt:text-is("Надруковані сторінки")) dd')
+        expect(model).to_have_text(re.compile(r".+"))
+        expect(pages).to_have_text(re.compile(r"^\d+$"))
+        expect(panel.locator(".state-editor")).to_have_count(0)
         colors = []
         for theme in ("light","dark"):
             if page.locator("html").get_attribute("data-theme") != theme:
                 page.get_by_role("button",name="Змінити тему").click()
             expect(page.locator("html")).to_have_attribute("data-theme",theme)
-            colors.append(panel.locator(".detail section").first.evaluate("e => getComputedStyle(e).backgroundColor"))
+            page.evaluate("document.fonts.ready")
+            page.wait_for_timeout(350)
+            colors.append(panel.locator(".hero").evaluate("e => getComputedStyle(e).color"))
             if args.screenshots:
                 args.screenshots.mkdir(exist_ok=True, parents=True)
                 page.screenshot(path=args.screenshots / f"printers-web-{theme}.png", full_page=True)
@@ -66,7 +71,7 @@ def main():
             print("PASS Broker report and prefilled Tasks form")
         assert not uncaught, "Uncaught browser error"
         page.get_by_role("button",name="Вийти").click()
-        expect(page.get_by_role("heading",name="Вхід до системи")).to_be_visible()
+        expect(page.get_by_role("button",name="Увійти")).to_be_visible()
         browser.close()
     print("PASS Real Web login, installed simulator telemetry, light/dark, logout")
 

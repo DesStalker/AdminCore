@@ -80,7 +80,7 @@ class Platform(Handler):
         if self.headers["X-AdminCore-Api"] != "2":
             return self.reply(426)
         if self.path == "/api/auth/login" and json.loads(body)["username"] == "fixture-collector":
-            return self.reply(200, b'{"token":"fixture-session","apiVersion":2}')
+            return self.reply(200, b'{"token":"fixture-session","apiVersion":2,"isAdmin":false,"permissions":["printers.view","printers.ingest"]}')
         if self.headers["Authorization"] != "Bearer fixture-session":
             return self.reply(401)
         if self.path == "/api/auth/logout":

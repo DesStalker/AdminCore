@@ -1,0 +1,48 @@
+﻿#requires -Version 5.1
+param([Parameter(Mandatory)][string]$Server,[Parameter(Mandatory)][string]$Executable,
+    [Parameter(Mandatory)][pscredential]$Credential,[string]$EvidenceDirectory)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/printers-ui-automation.ps1"
+$preference=Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'
+function CurrentTheme {if((Test-Path $preference) -and ([IO.File]::ReadAllText($preference).Trim() -eq 'dark')){'dark'}else{'light'}}
+function SetTheme($theme){
+    if((CurrentTheme) -ne $theme){Click Theme;$null=Wait-For {(CurrentTheme) -eq $theme} 'Theme change failed'}
+}
+$initial=CurrentTheme
+$process=Start-Process (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
+try {
+    $window=Wait-Window
+    $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize(1290,900)
+    Fill Username $Credential.UserName
+    Fill Password $Credential.GetNetworkCredential().Password
+    Click Login
+    Click Module-printers
+    Click PrinterDevice-sim-archive-02
+    $null=Named 'Демонстраційний тонер · 46 %'
+    $null=Named 'Заминання паперу'
+    SetTheme light
+    Capture native-light
+    SetTheme dark
+    Capture native-dark
+    Fill PrinterSearch '304'
+    $null=Control PrinterDevice-sim-color-03
+    if(Get-Control $ae::AutomationIdProperty 'PrinterDevice-sim-archive-02'){throw 'Search did not narrow device list'}
+    Click PrinterDevice-sim-color-03
+    $null=Named 'Демонстраційний тонер · 9 %'
+    Fill PrinterSearch ''
+    Click PrinterDevice-sim-archive-02
+    $null=Named 'Демонстраційний тонер · 46 %'
+    Click PrinterDevice-sim-color-03
+    $null=Named 'Демонстраційний тонер · 9 %'
+    Click PrinterReport
+    $draft=Control TasksSelectedPrinter
+    if(!$draft.Current.Name.Contains('Кольоровий МФП')){throw 'Incorrect printer in the new task'}
+    SetTheme $initial
+    Click Logout
+    $null=Control Login
+    Write-Output 'PASS real native catalog, toner, fault, search, light/dark and unsent broker draft'
+} finally {
+    if($window -and !$process.HasExited -and (CurrentTheme) -ne $initial -and (Get-Control $ae::AutomationIdProperty 'Theme')){SetTheme $initial}
+    if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(3500)){$process.Kill()}}
+    $process.Dispose()
+}

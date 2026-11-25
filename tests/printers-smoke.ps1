@@ -58,6 +58,7 @@ try {
     Write-Output 'PASS Anonymous writes, collector overreach, user telemetry writes and wrong-source reports denied'
     if ($ExerciseLifecycle) {
         if ($before.administrativeState -ne 'in_service') { throw 'Lifecycle test requires an in-service demonstration simulator.' }
+        if ($before.outcome -ne 'observed' -or !$before.measurements) {throw 'Lifecycle test requires a simulator with baseline measurements.'}
         $collector=Import-Clixml (Join-Path $store "$Profile-collector.xml")
         try {
             foreach ($state in 'planned_downtime','unplanned_downtime','in_repair') {
@@ -77,7 +78,14 @@ try {
             $tempFile=New-TemporaryFile
             $priorUser=$env:ADMINCORE_COLLECTOR_USER; $priorPassword=$env:ADMINCORE_COLLECTOR_PASSWORD
             try {
-                @{server=$base;intervalSeconds=60;devices=@(@{id=$DeviceId})} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tempFile.FullName
+                $metrics=$before.measurements
+                $fixtureDevice=@{id=$DeviceId;name=$metrics.deviceName;location=$metrics.location;model=$metrics.model;
+                    pages=$metrics.pagesCompleted;toner=$metrics.supplies[0].level;scenario='ready'}
+                if($metrics.reasons -contains 'media-jam-error'){$fixtureDevice.scenario='jam'}
+                elseif($metrics.reasons -contains 'media-empty-error'){$fixtureDevice.scenario='paper_out'}
+                elseif($metrics.reasons -contains 'toner-low-warning'){$fixtureDevice.scenario='low_toner'}
+                elseif($metrics.printerState -eq 'processing'){$fixtureDevice.scenario='printing';$fixtureDevice.pages=[Math]::Max(0,$fixtureDevice.pages-1)}
+                @{server=$base;intervalSeconds=60;devices=@($fixtureDevice)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tempFile.FullName
                 $env:ADMINCORE_COLLECTOR_USER=$collector.UserName
                 $env:ADMINCORE_COLLECTOR_PASSWORD=$collector.GetNetworkCredential().Password
                 $dll=Join-Path $PSScriptRoot '../modules/Printers/collector/bin/Release/net10.0/AdminCore.PrinterCollector.dll'

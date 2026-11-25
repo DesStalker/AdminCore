@@ -1,7 +1,8 @@
 {
   "id": "printers",
   "name": "Моніторинг принтерів",
-  "version": "2.0.1",
+  "version": "2.1.1",
+  "icon": "printer",
   "apiVersion": 2,
   "permission": "printers.view",
   "backend": "backend/Printers.Backend.dll",
@@ -11,7 +12,7 @@
   "desktop": "desktop/Printers.Desktop.dll",
   "desktopType": "Printers.Desktop.PrinterView",
   "database": "database/init.sql",
-  "upgrades": {"2.0.0": "database/from-2.0.0.sql"},
+  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql"},
   "capabilities": ["printers.search", "printers.lookup"],
   "actionPermissions": {
     "list": "printers.view", "detail": "printers.view", "register": "printers.manage",

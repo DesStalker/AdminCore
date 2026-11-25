@@ -1,0 +1,44 @@
+{
+  "server": "http://127.0.0.1:5080",
+  "intervalSeconds": 20,
+  "devices": [
+    {
+      "id": "demo-lab-01",
+      "name": "Демонстраційний принтер",
+      "location": "Навчальна лабораторія",
+      "model": "Academy Mono 240",
+      "scenario": "ready",
+      "pages": 18420,
+      "toner": 74
+    },
+    {
+      "id": "sim-archive-02",
+      "name": "Архів документів",
+      "location": "Корпус А · архів",
+      "model": "Ledger M430",
+      "scenario": "jam",
+      "pages": 71298,
+      "toner": 46
+    },
+    {
+      "id": "sim-color-03",
+      "name": "Кольоровий МФП",
+      "location": "Дизайн-студія · 304",
+      "model": "Studio Color C650",
+      "scenario": "low_toner",
+      "pages": 9607,
+      "toner": 9
+    },
+    {
+      "id": "sim-hall-04",
+      "name": "Принтер приймальні",
+      "location": "Головний корпус · приймальня",
+      "model": "Desk Mono 310",
+      "scenario": "offline",
+      "pages": 3825,
+      "toner": 82,
+      "initialState": "planned_downtime",
+      "initialReason": "Планова заміна ролика подачі паперу."
+    }
+  ]
+}
