@@ -128,7 +128,14 @@ internal sealed class ShellWindow : Window
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("230,*") };
         var sidebar = new DockPanel { LastChildFill = true, Margin = new Thickness(16, 22) };
         var banner = new StackPanel { Spacing = 5, Margin = new Thickness(4, 0, 0, 20) };
-        banner.Children.Add(Heading("AdminCore", 25));
+        var brand=new StackPanel{Orientation=Orientation.Horizontal,Spacing=9};
+        var tiles=new Grid{ColumnDefinitions=new ColumnDefinitions("*,*"),RowDefinitions=new RowDefinitions("*,*"),RowSpacing=2,ColumnSpacing=2};
+        for(int i=0;i<4;i++){
+            var tile=new Border{Background=i==3?Brushes.Transparent:Brushes.White,BorderBrush=Brushes.White,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(1)};
+            Grid.SetRow(tile,i/2);Grid.SetColumn(tile,i%2);tiles.Children.Add(tile);
+        }
+        brand.Children.Add(new Border{Background=Accent,Width=29,Height=29,Padding=new Thickness(7),CornerRadius=new CornerRadius(7),Child=tiles});
+        brand.Children.Add(Heading("AdminCore", 23));banner.Children.Add(brand);
         banner.Children.Add(Label(connected.Origin.Authority, 13));
         DockPanel.SetDock(banner, Dock.Top);
         sidebar.Children.Add(banner);
@@ -152,12 +159,21 @@ internal sealed class ShellWindow : Window
         ModuleInfo[] entries=initial.Modules;
         UserProfile currentProfile=initial.Profile;
         string selected="";
+        var navigation=new Dictionary<string,Button>();
+        void Highlight(string id) {
+            selected=id;
+            foreach(var (key,link) in navigation) {
+                link.Background=key==id?Accent:Brushes.Transparent;
+                link.Foreground=key==id?Brushes.White:Ink;
+                link.HorizontalContentAlignment=HorizontalAlignment.Left;
+            }
+        }
         async Task OpenModule(string id,JsonElement? data)
         {
             var entry=entries.FirstOrDefault(x=>x.Id==id && x.Enabled && x.Available);
             if(entry is null)throw new InvalidOperationException("Цільовий модуль недоступний.");
             var revision=++viewRevision;
-            selected=id;title.Text=entry.Name;version.Text=$"Версія {entry.Version}";status.Text="Відкриття…";body.Content=null;
+            Highlight(id);title.Text=entry.Name;version.Text=$"Версія {entry.Version}";status.Text="Відкриття…";body.Content=null;
             try{
                 var view=await DesktopComponent.OpenAsync(connected,entry,data);
                 if(revision!=viewRevision)return;
@@ -169,6 +185,7 @@ internal sealed class ShellWindow : Window
         {
             viewRevision++;
             menu.Children.Clear();
+            foreach(var key in navigation.Keys.Where(k=>!k.StartsWith('@')).ToArray()) navigation.Remove(key);
             title.Text = "Модулі";
             version.Text = "";
             status.Text = "";
@@ -179,13 +196,15 @@ internal sealed class ShellWindow : Window
             foreach (var entry in available)
             {
                 var link = ActionButton(entry.Name, "Module-" + entry.Id);
+                navigation[entry.Id]=link;
                 link.HorizontalAlignment = HorizontalAlignment.Stretch;
                 link.Click += async (_, _) => await OpenModule(entry.Id,null);
                 menu.Children.Add(link);
             }
+            Highlight("");
         }
         void OpenProfile() {
-            ++viewRevision;selected="@profile";title.Text="Профіль і налаштування";version.Text="";status.Text="";
+            ++viewRevision;Highlight("@profile");title.Text="Профіль і налаштування";version.Text="";status.Text="";
             var p=currentProfile;
             var panel=new StackPanel {Spacing=13,Margin=new Thickness(20)};
             foreach(var pair in new[]{("Логін",p.Username),("Ім’я",p.DisplayName),("Робоче місце",p.Workplace),("Контакти",p.Contact),
@@ -195,9 +214,10 @@ internal sealed class ShellWindow : Window
             body.Content=new ScrollViewer{Content=panel,Background=PanelBrush};
         }
         var admin=ActionButton("Адміністрування","Admin");
+        navigation["@admin"]=admin;
         admin.IsVisible=currentProfile.IsAdmin;
         admin.Click+=async (_,_)=>{
-            int revision=++viewRevision;selected="@admin";title.Text="Адміністрування";version.Text="";status.Text="";body.Content=null;
+            int revision=++viewRevision;Highlight("@admin");title.Text="Адміністрування";version.Text="";status.Text="";body.Content=null;
             try{var control=await AdminPanel.OpenAsync(connected,this);if(revision==viewRevision)body.Content=control;}
             catch(Exception ex){if(revision==viewRevision)status.Text=ex.GetBaseException().Message;}
         };
@@ -255,6 +275,7 @@ internal sealed class ShellWindow : Window
         };
         var account = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
         var profile=ActionButton("Профіль і налаштування","Profile");
+        navigation["@profile"]=profile;
         profile.Click+=(_,_)=>OpenProfile();
         account.Children.Add(admin);
         account.Children.Add(profile);

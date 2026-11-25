@@ -3,16 +3,22 @@ param([Parameter(Mandatory)][string]$Target,
       [Parameter(Mandatory)][string]$IdentityFile,
       [Parameter(Mandatory)][string]$KnownHosts,
       [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Release,
+      [string]$PublishDirectory,
       [switch]$Prepare, [switch]$SwitchCaddy)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot
+if (!$PublishDirectory) { $PublishDirectory=Join-Path $root 'artifacts/server-linux-x64' }
+$publish=(Resolve-Path -LiteralPath $PublishDirectory).Path
+if (!(Test-Path -LiteralPath "$publish/AdminCore.Server.dll") -or !(Test-Path -LiteralPath "$publish/wwwroot/app.js")) {
+    throw 'Expected a published AdminCore server with the web shell.'
+}
 $sshArgs = @('-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o',"UserKnownHostsFile=$KnownHosts",'-i',$IdentityFile)
 $upload = (ssh @sshArgs $Target 'mktemp -d /tmp/admincore-deploy.XXXXXXXX').Trim()
 if ($upload -notmatch '^/tmp/admincore-deploy\.[a-zA-Z0-9]+$') { throw 'Unexpected staging directory.' }
 $bundle = Join-Path ([IO.Path]::GetTempPath()) "admincore-$([guid]::NewGuid()).tar.gz"
 try {
-    tar -czf $bundle -C "$root/artifacts/server-linux-x64" .
+    tar -czf $bundle -C $publish .
     scp @sshArgs $bundle "${Target}:$upload/server.tar.gz"
     scp @sshArgs -r $PSScriptRoot "${Target}:$upload/"
     ssh @sshArgs $Target "mkdir '$upload/server' && tar -xzf '$upload/server.tar.gz' -C '$upload/server'"
