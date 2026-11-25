@@ -8,7 +8,9 @@ param(
     [Parameter(Mandatory)][string]$Description,
     [long]$TicketId,
     [string]$Comment,
+    [switch]$Complete,
     [string]$FromPrinter,
+    [string[]]$ExpectedFields,
     [string]$Screenshot
 )
 $ErrorActionPreference='Stop'
@@ -87,6 +89,12 @@ try {
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $until)
     if (!$window) {throw 'Native window did not appear.'}
+    if ($Screenshot) {
+        $sizing=$null
+        if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$sizing) -and $sizing.Current.CanResize) {
+            $sizing.Resize(1250,1150)
+        }
+    }
     Fill Username $Credential.UserName
     Fill Password $Credential.GetNetworkCredential().Password
     Click Login
@@ -110,6 +118,7 @@ try {
     }
     $descriptionControl=ById TasksTicketDescription
     if ($descriptionControl.Current.Name -cne $Description) {throw 'Native ticket description mismatch.'}
+    foreach($line in $ExpectedFields) {$null=Find $window $ae::NameProperty $line}
     if ($Mode -eq 'Process') {
         Choose TasksEditStatus 'У роботі'
         Choose TasksAssignee $Credential.UserName
@@ -117,6 +126,8 @@ try {
         $null=Find $window $ae::NameProperty 'Статус · У роботі'
         Fill TasksComment $Comment
         Click TasksAddComment
+    }
+    if ($Comment) {
         $condition=New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Text)
         $until=[DateTime]::UtcNow.AddSeconds(12)
         do {
@@ -125,6 +136,13 @@ try {
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $until)
         if (!$event) {throw 'Native history does not include submitted comment.'}
+    }
+    if ($Mode -eq 'Process' -and $Complete) {
+        Choose TasksEditStatus 'Завершена'
+        Click TasksUpdate
+        $null=Find $window $ae::NameProperty 'Статус · Завершена'
+        $null=ById TasksComment
+        Write-Output 'PASS native staff completed the ticket'
     }
     if ($Screenshot) {Snapshot $Screenshot}
     Write-Output "PASS native Tasks $Mode"
