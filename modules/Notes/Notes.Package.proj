@@ -1,0 +1,21 @@
+<Project DefaultTargets="Pack">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Stage>$(MSBuildThisFileDirectory)obj/package</Stage>
+    <ArtifactDir>$(MSBuildThisFileDirectory)../../artifacts</ArtifactDir>
+  </PropertyGroup>
+  <Target Name="Pack">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build backend/Notes.Backend.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build desktop/Notes.Desktop.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)web" Command="npm ci --ignore-scripts --no-audit --no-fund" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)web" Command="npm run build" />
+    <RemoveDir Directories="$(Stage)" />
+    <MakeDir Directories="$(Stage);$(ArtifactDir)" />
+    <Copy SourceFiles="manifest.json" DestinationFolder="$(Stage)" />
+    <Copy SourceFiles="backend/bin/$(Configuration)/net10.0/Notes.Backend.dll" DestinationFolder="$(Stage)/backend" />
+    <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/Notes.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
+    <Copy SourceFiles="obj/web/notes.js" DestinationFolder="$(Stage)/web" />
+    <Copy SourceFiles="database/init.sql" DestinationFolder="$(Stage)/database" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Notes-1.0.0.acmod" Overwrite="true" />
+  </Target>
+</Project>

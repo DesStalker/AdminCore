@@ -1,0 +1,15 @@
+{
+  "id": "notes",
+  "name": "Нотатки",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permission": "notes.use",
+  "backend": "backend/Notes.Backend.dll",
+  "backendType": "Notes.Backend.NotesModule",
+  "web": "web/notes.js",
+  "webTag": "ac-notes",
+  "desktop": "desktop/Notes.Desktop.dll",
+  "desktopType": "Notes.Desktop.NotesView",
+  "database": "database/init.sql",
+  "capabilities": ["notes.count"]
+}
