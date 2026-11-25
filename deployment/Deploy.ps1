@@ -1,0 +1,28 @@
+#requires -Version 7
+param([Parameter(Mandatory)][string]$Target,
+      [Parameter(Mandatory)][string]$IdentityFile,
+      [Parameter(Mandatory)][string]$KnownHosts,
+      [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Release,
+      [switch]$Prepare, [switch]$SwitchCaddy)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = Split-Path $PSScriptRoot
+$sshArgs = @('-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o',"UserKnownHostsFile=$KnownHosts",'-i',$IdentityFile)
+$upload = (ssh @sshArgs $Target 'mktemp -d /tmp/admincore-deploy.XXXXXXXX').Trim()
+if ($upload -notmatch '^/tmp/admincore-deploy\.[a-zA-Z0-9]+$') { throw 'Unexpected staging directory.' }
+$bundle = Join-Path ([IO.Path]::GetTempPath()) "admincore-$([guid]::NewGuid()).tar.gz"
+try {
+    tar -czf $bundle -C "$root/artifacts/server-linux-x64" .
+    scp @sshArgs $bundle "${Target}:$upload/server.tar.gz"
+    scp @sshArgs -r $PSScriptRoot "${Target}:$upload/"
+    ssh @sshArgs $Target "mkdir '$upload/server' && tar -xzf '$upload/server.tar.gz' -C '$upload/server'"
+    if ($Prepare) { ssh @sshArgs $Target "sudo bash '$upload/deployment/prepare.sh'" }
+    ssh @sshArgs $Target "sudo bash '$upload/deployment/activate.sh' '$upload/server' '$Release'"
+    if ($SwitchCaddy) {
+        # Dedicated OCI host only. Validate the candidate before changing public traffic.
+        ssh @sshArgs $Target "sudo caddy validate --adapter caddyfile --config '$upload/deployment/Caddyfile' && sudo cp --backup=numbered /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-admincore && sudo install -m 0644 '$upload/deployment/Caddyfile' /etc/caddy/Caddyfile && (sudo systemctl reload caddy || { sudo cp /etc/caddy/Caddyfile.before-admincore /etc/caddy/Caddyfile; sudo systemctl reload caddy; exit 1; })"
+    }
+} finally {
+    if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle }
+    ssh @sshArgs $Target "rm -rf -- '$upload'"
+}

@@ -1,0 +1,141 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Identity;
+using Npgsql;
+
+namespace AdminCore.Server;
+
+internal sealed record Account(string Username, bool IsAdmin, string[] Permissions)
+{
+    public bool Allows(string permission) => IsAdmin || Permissions.Contains(permission, StringComparer.Ordinal);
+}
+
+internal sealed record Login(string Username, string Password);
+internal sealed record CreateAccount(string Username, string Password, string[]? Permissions);
+
+internal sealed class Accounts(string connection)
+{
+    private readonly PasswordHasher<string> passwords = new();
+    private readonly string dummy = new PasswordHasher<string>().HashPassword("", Guid.NewGuid().ToString());
+
+    public async Task InitializeAsync()
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync();
+        await using var cmd = new NpgsqlCommand("""
+            CREATE TABLE IF NOT EXISTS core_accounts (
+                username text PRIMARY KEY, password_hash text NOT NULL, is_admin boolean NOT NULL,
+                permissions text[] NOT NULL DEFAULT '{}');
+            CREATE TABLE IF NOT EXISTS core_sessions (
+                token_hash bytea PRIMARY KEY, username text NOT NULL REFERENCES core_accounts ON DELETE CASCADE,
+                expires_at timestamptz NOT NULL);
+            CREATE INDEX IF NOT EXISTS core_sessions_expiry ON core_sessions(expires_at);
+            CREATE TABLE IF NOT EXISTS core_settings (name text PRIMARY KEY, value jsonb NOT NULL);
+            INSERT INTO core_settings VALUES ('platform.name','"AdminCore"') ON CONFLICT DO NOTHING;
+            """, db);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<bool> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct)
+    {
+        if (username is null || !Regex.IsMatch(username, @"\A[a-zA-Z0-9._-]{1,64}\z") ||
+            password is null || password.Length is < 12 or > 256 || permissions.Length > 64 ||
+            permissions.Any(p => p is null || !Regex.IsMatch(p, @"\A[a-z0-9][a-z0-9._-]{0,95}\z")))
+            throw new ArgumentException("Use a 1–64 character login, a 12–256 character password and valid permission identifiers.");
+        username = username.ToLowerInvariant();
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO core_accounts(username,password_hash,is_admin,permissions) VALUES ($1,$2,$3,$4)
+            ON CONFLICT (username) DO NOTHING
+            """, db);
+        cmd.Parameters.AddWithValue(username);
+        cmd.Parameters.AddWithValue(passwords.HashPassword(username, password));
+        cmd.Parameters.AddWithValue(admin);
+        cmd.Parameters.AddWithValue(permissions.Distinct().ToArray());
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<(Account Account, string Token)?> LoginAsync(Login input, CancellationToken ct)
+    {
+        if (input.Username is null || input.Username.Length > 64 || input.Password is null || input.Password.Length > 256)
+            return null;
+        var username = input.Username.ToLowerInvariant();
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        Account? account = null;
+        var hash = dummy;
+        await using (var cmd = new NpgsqlCommand("SELECT password_hash,is_admin,permissions FROM core_accounts WHERE username=$1", db))
+        {
+            cmd.Parameters.AddWithValue(username);
+            await using var rows = await cmd.ExecuteReaderAsync(ct);
+            if (await rows.ReadAsync(ct))
+            {
+                hash = rows.GetString(0);
+                account = new(username, rows.GetBoolean(1), rows.GetFieldValue<string[]>(2));
+            }
+        }
+        if (passwords.VerifyHashedPassword(username, hash, input.Password) == PasswordVerificationResult.Failed || account is null)
+            return null;
+        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await using var expired = new NpgsqlCommand("DELETE FROM core_sessions WHERE expires_at <= now()", db);
+        await expired.ExecuteNonQueryAsync(ct);
+        await using var insert = new NpgsqlCommand("INSERT INTO core_sessions VALUES ($1,$2,now() + interval '8 hours')", db);
+        insert.Parameters.AddWithValue(Digest(token));
+        insert.Parameters.AddWithValue(username);
+        await insert.ExecuteNonQueryAsync(ct);
+        return (account, token);
+    }
+
+    public async Task<bool> RotateAdminAsync(string username, string password)
+    {
+        if (password.Length is < 12 or > 256) throw new ArgumentException("Use a 12–256 character password.");
+        username = username.ToLowerInvariant();
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        await using var update = new NpgsqlCommand("UPDATE core_accounts SET password_hash=$1 WHERE username=$2 AND is_admin", db);
+        update.Parameters.AddWithValue(passwords.HashPassword(username, password));
+        update.Parameters.AddWithValue(username);
+        if (await update.ExecuteNonQueryAsync() != 1) return false;
+        await using var revoke = new NpgsqlCommand("DELETE FROM core_sessions WHERE username=$1", db);
+        revoke.Parameters.AddWithValue(username);
+        await revoke.ExecuteNonQueryAsync();
+        await tx.CommitAsync();
+        return true;
+    }
+
+    public async Task<Account?> ResolveAsync(string token, CancellationToken ct)
+    {
+        if (token.Length != 64) return null;
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT a.username,a.is_admin,a.permissions FROM core_sessions s
+            JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now()
+            """, db);
+        cmd.Parameters.AddWithValue(Digest(token));
+        await using var rows = await cmd.ExecuteReaderAsync(ct);
+        return await rows.ReadAsync(ct) ? new(rows.GetString(0), rows.GetBoolean(1), rows.GetFieldValue<string[]>(2)) : null;
+    }
+
+    public async Task LogoutAsync(string token, CancellationToken ct)
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("DELETE FROM core_sessions WHERE token_hash=$1", db);
+        cmd.Parameters.AddWithValue(Digest(token));
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<string> GetNameAsync(CancellationToken ct)
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT value #>> '{}' FROM core_settings WHERE name='platform.name'", db);
+        return (string?)await cmd.ExecuteScalarAsync(ct) ?? "AdminCore";
+    }
+
+    private static byte[] Digest(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+}

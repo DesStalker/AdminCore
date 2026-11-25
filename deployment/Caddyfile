@@ -1,0 +1,15 @@
+{
+	default_sni {$ADMINCORE_HOST:130.61.220.57}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$ADMINCORE_HOST:130.61.220.57} {
+	tls force_automate {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
+	reverse_proxy 127.0.0.1:5081
+}
