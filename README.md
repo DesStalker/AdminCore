@@ -56,6 +56,8 @@ $tools = (Resolve-Path artifacts/printer-tools-2.1.0-win-x64).Path
 
 ## Сервер Ubuntu
 
+Для розгортання з готових файлів випуску розпакуйте `AdminCore-Deployment-2.1.0-rc.1.zip` на операторському ПК. Розпакуйте `AdminCore-Server-2.1.0-rc.1-linux-x64.tar.gz` у підкаталог `artifacts/stage5/server-linux-x64` цього комплекту або передайте абсолютний шлях до розпакованого сервера через `-PublishDirectory` у команді нижче. Пакети `.acmod` імпортують через адміністративний клієнт після запуску. Для повторної збірки завантажте повне дерево Git відповідного тега. Перед оновленням чинної інсталяції створіть резервну копію.
+
 Розгортання використовує наявний виділений PostgreSQL 16+, ASP.NET Core Runtime 10, Caddy, systemd та SSH-користувача з `sudo`. На OCI служба працює як ОС-користувач `admincore`. Ядро та provisioner підключаються через локальний Unix-сокет із peer-автентифікацією, модуль підключається до своєї БД на loopback через SCRAM. Скрипт підготовки змінює права підключення PUBLIC до службових БД виділеного кластера.
 
 ```powershell
@@ -64,7 +66,7 @@ $target = @{
     IdentityFile = "$env:USERPROFILE/.ssh/admincore_oci_ed25519"
     KnownHosts = "$env:USERPROFILE/.ssh/admincore_oci_known_hosts"
 }
-$release = "admincore-$(git rev-parse --short=12 HEAD)-$(Get-Date -Format yyyyMMddHHmmss)"
+$release = "admincore-210-$(Get-Date -Format yyyyMMddHHmmss)"
 ./deployment/Deploy.ps1 @target -Release $release -Prepare -SwitchCaddy
 ```
 

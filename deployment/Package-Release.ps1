@@ -25,7 +25,7 @@ try {
     $kit="AdminCore-Deployment-$Version.zip"
     tar -czf "$output/$serverFile" -C $server .
     tar -acf "$output/$desktopFile" -C $desktop .
-    $tracked=@('README.md','deployment','docs/stage-5.md','docs/restore.md','docs/module-contract.md','docs/evidence/stage5',
+    $tracked=@('README.md','deployment','docs','tests',
         'modules/Notes/README.md','modules/Tasks/README.md','modules/Printers/README.md','modules/Printers/collector/fleet.local.json',
         'modules/Printers/collector/fleet.oci.json','modules/Printers/collector/ipp.example.json','modules/Printers/collector/simulator.local.json','modules/Printers/collector/simulator.oci.json')
     git archive --format=zip "--output=$output/$kit" $commit -- @tracked
