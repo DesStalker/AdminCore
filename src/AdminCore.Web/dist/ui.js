@@ -1,45 +1,51 @@
 const paths = {
-    module: 'm12 3 8.5 4.5v9L12 21l-8.5-4.5v-9z M3.5 7.5 12 12l8.5-4.5 M12 12v9',
-    notebook: 'M6 3h12a1 1 0 0 1 1 1v16H7a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2Zm-2 14c0-1.2 1.2-2 3-2h12 M8 3v12',
-    tickets: 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7.5v2m0 3v1.5m0 2v1',
-    printer: 'M7 8V3h10v5 M7 17H4V9h16v8h-3 M7 14h10v7H7z M16 11h1',
-    people: 'M15.5 20v-2c0-2-2-4-5.5-4s-5.5 2-5.5 4v2 M13.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M17 5c3 .7 3 5 0 6 M18 14.5c2 .7 3 2.2 3 4.5',
-    settings: 'M4 7h9m4 0h3 M4 17h3m4 0h9 M13 4v6h4V4z M7 14v6h4v-6z',
-    server: 'M3 4h18v6H3z M3 14h18v6H3z M6.5 7h1 M6.5 17h1',
-    layers: 'm12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
-    sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19',
-    moon: 'M19.8 14A8.5 8.5 0 0 1 10 4.2 8.5 8.5 0 1 0 19.8 14z',
-    logout: 'M10 4H4v16h6 M10 12h11m-5-5 5 5-5 5',
-    menu: 'M3 6h18M3 12h18M3 18h18',
-    arrow: 'M4 12h15m-6-6 6 6-6 6',
-    upload: 'M12 15V3m-5 5 5-5 5 5 M4 14v6h16v-6',
-    check: 'm4 12 5 5L20 6',
-    search: 'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-1.5 4.5L21 21',
-    close: 'm6 6 12 12M18 6 6 18',
-    shield: 'm12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z m-3.5 9 2.5 2.5 4.5-5',
-    more: 'M4 12h1m6.5 0h1m6.5 0h1',
-    profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2c0-3 4-5 8-5s8 2 8 5v2',
-    add: 'M12 4v16M4 12h16',
-    refresh: 'M20 10a8 8 0 1 0 .1 4 M20 4v6h-6',
-    warning: 'm12 3 10 18H2z M12 9v5m0 3v.3',
-    pause: 'M8 5v14m8-14v14',
-    trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
-    chevron: 'm8 10 4 4 4-4'
+    module: "m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9z M3.5 7.5 12 12l8.5-4.5 M12 12v9",
+    notebook: "M6 3h12a1 1 0 0 1 1 1v16H7a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2Zm-2 14c0-1.2 1.2-2 3-2h12 M8 3v12",
+    tickets: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7.5v2m0 3v1.5m0 2v1",
+    printer: "M7 8V3h10v5 M7 17H4V9h16v8h-3 M7 14h10v7H7z M16 11h1",
+    people: "M15.5 20v-2c0-2-2-4-5.5-4s-5.5 2-5.5 4v2 M13.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M17 5c3 .7 3 5 0 6 M18 14.5c2 .7 3 2.2 3 4.5",
+    settings: "M4 7h9m4 0h3 M4 17h3m4 0h9 M13 4v6h4V4z M7 14v6h4v-6z",
+    server: "M3 4h18v6H3z M3 14h18v6H3z M6.5 7h1 M6.5 17h1",
+    layers: "m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5",
+    sun: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19",
+    moon: "M19.8 14A8.5 8.5 0 0 1 10 4.2 8.5 8.5 0 1 0 19.8 14z",
+    logout: "M10 4H4v16h6 M10 12h11m-5-5 5 5-5 5",
+    menu: "M3 6h18M3 12h18M3 18h18",
+    arrow: "M4 12h15m-6-6 6 6-6 6",
+    upload: "M12 15V3m-5 5 5-5 5 5 M4 14v6h16v-6",
+    check: "m4 12 5 5L20 6",
+    search: "M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-1.5 4.5L21 21",
+    close: "m6 6 12 12M18 6 6 18",
+    shield: "m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z m-3.5 9 2.5 2.5 4.5-5",
+    more: "M4 12h1m6.5 0h1m6.5 0h1",
+    profile: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2c0-3 4-5 8-5s8 2 8 5v2",
+    add: "M12 4v16M4 12h16",
+    refresh: "M20 10a8 8 0 1 0 .1 4 M20 4v6h-6",
+    warning: "m12 3 10 18H2z M12 9v5m0 3v.3",
+    pause: "M8 5v14m8-14v14",
+    trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    chevron: "m8 10 4 4 4-4",
 };
 export function icon(name, size = 18) {
-    return '<svg aria-hidden="true" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="' + (Object.hasOwn(paths, name) ? paths[name] : paths.module) + '"/></svg>';
+    return ('<svg aria-hidden="true" width="' +
+        size +
+        '" height="' +
+        size +
+        '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+        (Object.hasOwn(paths, name) ? paths[name] : paths.module) +
+        '"/></svg>');
 }
 export const mark = '<svg class="mark" aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#852441"/><path fill="#fff" d="m6 23 8-15h4l-8 15zm9-7 4-7 7 14h-5z"/></svg>';
-export const brand = '<div class="brand">' + mark + '<span>AdminCore</span></div>';
-export function element(tag, text = '', cls = '') {
+export const brand = '<div class="brand">' + mark + "<span>AdminCore</span></div>";
+export function element(tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
     node.className = cls;
     return node;
 }
 export function action(label, cls, press, symbol) {
-    const control = element('button', '', cls);
-    control.type = 'button';
+    const control = element("button", "", cls);
+    control.type = "button";
     if (symbol)
         control.innerHTML = icon(symbol);
     control.append(document.createTextNode(label));
@@ -47,25 +53,35 @@ export function action(label, cls, press, symbol) {
     return control;
 }
 export function initials(value) {
-    return value.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase();
+    return value
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((word) => word[0])
+        .join("")
+        .toLocaleUpperCase();
 }
 export function message(error) {
-    return error instanceof Error ? error.message : 'Не вдалося виконати дію.';
+    return error instanceof Error ? error.message : "Не вдалося виконати дію.";
 }
 export function json(method, data) {
-    return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
+    return {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+    };
 }
 export function dialog(title) {
-    const modal = element('dialog', '', 'modal');
-    const heading = element('h2', title);
-    heading.id = 'dialog-heading';
-    modal.setAttribute('aria-labelledby', heading.id);
-    const head = element('header');
-    const close = action('', 'icon-button', () => modal.close(), 'close');
-    close.setAttribute('aria-label', 'Закрити');
+    const modal = element("dialog", "", "modal");
+    const heading = element("h2", title);
+    heading.id = "dialog-heading";
+    modal.setAttribute("aria-labelledby", heading.id);
+    const head = element("header");
+    const close = action("", "icon-button", () => modal.close(), "close");
+    close.setAttribute("aria-label", "Закрити");
     head.append(heading, close);
     modal.append(head);
-    modal.addEventListener('close', () => modal.remove(), { once: true });
+    modal.addEventListener("close", () => modal.remove(), { once: true });
     document.body.append(modal);
     return modal;
 }

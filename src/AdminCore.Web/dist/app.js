@@ -1,73 +1,94 @@
-import { accountsPanel, profilePanel, settingsPanel } from './people.js';
-import { catalogPanel } from './catalog.js';
-import { action, brand, element, icon, initials, json, message } from './ui.js';
+import { accountsPanel, profilePanel, settingsPanel, } from "./people.js";
+import { catalogPanel } from "./catalog.js";
+import { action, brand, element, icon, initials, json, message, } from "./ui.js";
 const apiVersion = 2;
-document.documentElement.dataset.theme = localStorage.getItem('admincore.theme') ?? (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+document.documentElement.dataset.theme =
+    localStorage.getItem("admincore.theme") ??
+        (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light");
 class AdminCoreShell extends HTMLElement {
     session;
     modules = [];
     webComponents = new Map();
-    view = '';
+    view = "";
     generation = 0;
     polling = false;
     profile;
-    workspaceName = 'Робочий простір';
+    workspaceName = "Робочий простір";
     timer = 0;
-    lastViewKey() { return 'admincore.view.' + this.session?.username; }
+    lastViewKey() {
+        return "admincore.view." + this.session?.username;
+    }
     connectedCallback() {
         this.showLogin();
         this.timer = window.setInterval(() => void this.heartbeat(), 15000);
     }
-    disconnectedCallback() { clearInterval(this.timer); }
+    disconnectedCallback() {
+        clearInterval(this.timer);
+    }
     themeButton() {
-        const setIcon = (node) => node.innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon');
-        const theme = action('', 'icon-button theme', () => {
-            const value = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        const setIcon = (node) => (node.innerHTML = icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon"));
+        const theme = action("", "icon-button theme", () => {
+            const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
             document.documentElement.dataset.theme = value;
-            localStorage.setItem('admincore.theme', value);
-            this.querySelectorAll('button.theme').forEach(setIcon);
+            localStorage.setItem("admincore.theme", value);
+            this.querySelectorAll("button.theme").forEach(setIcon);
         });
-        theme.title = 'Змінити тему';
-        theme.setAttribute('aria-label', theme.title);
+        theme.title = "Змінити тему";
+        theme.setAttribute("aria-label", theme.title);
         setIcon(theme);
         return theme;
     }
     async request(path, options = {}) {
         const headers = new Headers(options.headers);
         const session = this.session;
-        headers.set('X-AdminCore-Api', String(apiVersion));
+        headers.set("X-AdminCore-Api", String(apiVersion));
         if (session)
-            headers.set('Authorization', 'Bearer ' + session.token);
+            headers.set("Authorization", "Bearer " + session.token);
         let response;
         try {
-            response = await fetch(path, { ...options, headers, cache: 'no-store', redirect: 'error' });
+            response = await fetch(path, {
+                ...options,
+                headers,
+                cache: "no-store",
+                redirect: "error",
+            });
         }
         catch {
             this.connection(false);
-            throw new Error('Сервер недоступний. Перевірте підключення.');
+            throw new Error("Сервер недоступний. Перевірте підключення.");
         }
         this.connection(true);
         if (response.ok)
             return response;
         const detail = await response.json().catch(() => ({}));
-        const msg = detail.code === 'access_restricted' ? detail.error :
-            response.status === 401 ? (session ? 'Сеанс завершився. Увійдіть знову.' : 'Перевірте логін і пароль.') :
-                response.status === 429 ? 'Забагато спроб входу. Зачекайте хвилину.' :
-                    (detail.error ?? detail.detail ?? detail.title ?? ('Помилка сервера (HTTP ' + response.status + ').'));
-        if (session && session === this.session && (response.status === 401 || detail.code === 'access_restricted'))
+        const msg = detail.code === "access_restricted"
+            ? detail.error
+            : response.status === 401
+                ? session
+                    ? "Сеанс завершився. Увійдіть знову."
+                    : "Перевірте логін і пароль."
+                : response.status === 429
+                    ? "Забагато спроб входу. Зачекайте хвилину."
+                    : (detail.error ??
+                        detail.detail ??
+                        detail.title ??
+                        "Помилка сервера (HTTP " + response.status + ").");
+        if (session &&
+            session === this.session &&
+            (response.status === 401 || detail.code === "access_restricted"))
             this.showLogin(msg);
         throw new Error(msg);
     }
     connection(ok) {
-        const indicator = this.querySelector('.connection');
-        if (ok && indicator?.dataset.online === 'false') {
-            const notice = this.querySelector('.content>.feedback');
-            if (notice?.textContent === 'Сервер недоступний. Перевірте підключення.')
+        const indicator = this.querySelector(".connection");
+        if (ok && indicator?.dataset.online === "false") {
+            const notice = this.querySelector(".content>.feedback");
+            if (notice?.textContent === "Сервер недоступний. Перевірте підключення.")
                 notice.replaceChildren();
         }
         if (indicator) {
             indicator.dataset.online = String(ok);
-            indicator.textContent = ok ? 'Підключено' : 'Немає зв’язку';
+            indicator.textContent = ok ? "Підключено" : "Немає зв’язку";
         }
     }
     async heartbeat() {
@@ -76,38 +97,43 @@ class AdminCoreShell extends HTMLElement {
             return;
         this.polling = true;
         try {
-            const beat = await (await this.request('/api/heartbeat')).json();
+            const beat = await (await this.request("/api/heartbeat")).json();
             if (session !== this.session)
                 return;
             if (beat.apiVersion !== apiVersion) {
-                this.showLogin('Потрібно оновити вебклієнт. Перезавантажте сторінку.');
+                this.showLogin("Потрібно оновити вебклієнт. Перезавантажте сторінку.");
                 return;
             }
-            const catalogChanged = JSON.stringify(this.modules) !== JSON.stringify(this.sorted(beat.modules));
+            const catalogChanged = JSON.stringify(this.modules) !==
+                JSON.stringify(this.sorted(beat.modules));
             const profileChanged = JSON.stringify(this.profile) !== JSON.stringify(beat.profile);
             if (!catalogChanged && !profileChanged)
                 return;
-            const old = this.modules.find(m => m.id === this.view);
-            const rightsChanged = session.isAdmin !== beat.profile.isAdmin || JSON.stringify(session.permissions) !== JSON.stringify(beat.profile.permissions);
+            const old = this.modules.find((m) => m.id === this.view);
+            const rightsChanged = session.isAdmin !== beat.profile.isAdmin ||
+                JSON.stringify(session.permissions) !==
+                    JSON.stringify(beat.profile.permissions);
             this.profile = beat.profile;
             session.permissions = beat.profile.permissions;
             session.isAdmin = beat.profile.isAdmin;
             this.modules = this.sorted(beat.modules);
             this.navigation();
-            const next = this.modules.find(m => m.id === this.view);
-            if ((old && !next) || (['@admin', '@users', '@settings'].includes(this.view) && !session.isAdmin)) {
+            const next = this.modules.find((m) => m.id === this.view);
+            if ((old && !next) ||
+                (["@admin", "@users", "@settings"].includes(this.view) &&
+                    !session.isAdmin)) {
                 await this.openDefault();
-                this.feedback(new Error('Доступ до попереднього розділу змінився.'));
+                this.feedback(new Error("Доступ до попереднього розділу змінився."));
             }
             else if (old && next && old.version !== next.version) {
-                this.feedback(new Error('Доступна нова версія модуля. Збережіть чернетку та перезавантажте сторінку.'), true);
+                this.feedback(new Error("Доступна нова версія модуля. Збережіть чернетку та перезавантажте сторінку."), true);
             }
-            else if (this.view === '@profile' && profileChanged) {
-                await this.open('@profile');
+            else if (this.view === "@profile" && profileChanged) {
+                await this.open("@profile");
             }
             else if (next && (rightsChanged || catalogChanged)) {
-                const component = this.querySelector('.body')?.firstElementChild;
-                component?.dispatchEvent(new Event('admincore-access'));
+                const component = this.querySelector(".body")?.firstElementChild;
+                component?.dispatchEvent(new Event("admincore-access"));
             }
             else if (!this.view && this.modules.length)
                 await this.openDefault();
@@ -120,44 +146,64 @@ class AdminCoreShell extends HTMLElement {
             this.polling = false;
         }
     }
-    sorted(modules) { return modules.filter(m => m.enabled && m.available && m.apiVersion <= apiVersion).sort((a, b) => a.name.localeCompare(b.name, 'uk')); }
-    showLogin(reason = '') {
+    sorted(modules) {
+        return modules
+            .filter((m) => m.enabled && m.available && m.apiVersion <= apiVersion)
+            .sort((a, b) => a.name.localeCompare(b.name, "uk"));
+    }
+    showLogin(reason = "") {
         this.generation++;
         this.session = undefined;
         this.profile = undefined;
         this.modules = [];
-        this.view = '';
-        document.querySelectorAll('dialog[open]').forEach(d => d.close());
-        this.innerHTML = '<main class="login"><header></header><div class="login-box"><aside class="login-poster">' + brand + '<div class="layers-art" aria-hidden="true"><i></i><i></i><i></i></div><div class="login-host">' + icon('server', 17) + '<div><small>Сервер</small><span></span></div></div></aside><section class="login-fields"><h1>Вхід до системи</h1><form><label>Ім’я користувача<input name="username" autocomplete="username" required autofocus></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><p class="feedback" role="alert"></p><button class="button primary" type="submit">Увійти' + icon('arrow', 17) + '</button></form></section></div></main>';
-        this.querySelector('.login>header').append(this.themeButton());
-        this.querySelector('.login-host span').textContent = location.host;
-        const form = this.querySelector('form'), feedback = form.querySelector('.feedback'), submit = form.querySelector('button');
+        this.view = "";
+        document
+            .querySelectorAll("dialog[open]")
+            .forEach((d) => d.close());
+        this.innerHTML =
+            '<main class="login"><header></header><div class="login-box"><aside class="login-poster">' +
+                brand +
+                '<div class="layers-art" aria-hidden="true"><i></i><i></i><i></i></div><div class="login-host">' +
+                icon("server", 17) +
+                '<div><small>Сервер</small><span></span></div></div></aside><section class="login-fields"><h1>Вхід до системи</h1><form><label>Ім’я користувача<input name="username" autocomplete="username" required autofocus></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><p class="feedback" role="alert"></p><button class="button primary" type="submit">Увійти' +
+                icon("arrow", 17) +
+                "</button></form></section></div></main>";
+        this.querySelector(".login>header").append(this.themeButton());
+        this.querySelector(".login-host span").textContent = location.host;
+        const form = this.querySelector("form"), feedback = form.querySelector(".feedback"), submit = form.querySelector("button");
         feedback.textContent = reason;
         form.onsubmit = async (e) => {
             e.preventDefault();
             if (submit.disabled)
                 return;
             submit.disabled = true;
-            feedback.textContent = '';
+            feedback.textContent = "";
             try {
-                const v = await (await this.request('/api/version')).json();
+                const v = await (await this.request("/api/version")).json();
                 if (v.apiVersion !== apiVersion)
-                    throw new Error('Несумісна версія API. Оновіть вебклієнт.');
+                    throw new Error("Несумісна версія API. Оновіть вебклієнт.");
                 const fields = new FormData(form);
-                const auth = json('POST', { username: fields.get('username'), password: fields.get('password') });
-                form.querySelector('[name=password]').value = '';
-                const login = await (await this.request('/api/auth/login', auth)).json();
+                const auth = json("POST", {
+                    username: fields.get("username"),
+                    password: fields.get("password"),
+                });
+                form.querySelector("[name=password]").value = "";
+                const login = await (await this.request("/api/auth/login", auth)).json();
                 if (login.apiVersion !== apiVersion)
-                    throw new Error('Несумісна версія API сервера.');
+                    throw new Error("Несумісна версія API сервера.");
                 this.session = login;
                 const [beat, settings] = await Promise.all([
-                    this.request('/api/heartbeat').then(r => r.json()), this.request('/api/settings').then(r => r.json())
+                    this.request("/api/heartbeat").then((r) => r.json()),
+                    this.request("/api/settings").then((r) => r.json()),
                 ]);
-                this.workspaceName = settings.platformName === 'AdminCore' ? 'Робочий простір' : settings.platformName;
+                this.workspaceName =
+                    settings.platformName === "AdminCore"
+                        ? "Робочий простір"
+                        : settings.platformName;
                 this.profile = beat.profile;
                 this.modules = this.sorted(beat.modules);
                 this.drawShell();
-                await this.openDefault(localStorage.getItem(this.lastViewKey()) ?? '');
+                await this.openDefault(localStorage.getItem(this.lastViewKey()) ?? "");
             }
             catch (err) {
                 if (this.session)
@@ -170,133 +216,173 @@ class AdminCoreShell extends HTMLElement {
             }
         };
     }
-    async openDefault(prefer = '') {
-        if (this.modules.some(m => m.id === prefer) || prefer === '@profile' || (this.session?.isAdmin && ['@admin', '@users', '@settings'].includes(prefer)))
+    async openDefault(prefer = "") {
+        if (this.modules.some((m) => m.id === prefer) ||
+            prefer === "@profile" ||
+            (this.session?.isAdmin &&
+                ["@admin", "@users", "@settings"].includes(prefer)))
             await this.open(prefer);
         else if (this.modules.length)
             await this.openModule(this.modules[0]);
         else
-            this.startView('', 'Робочий простір').innerHTML = '<div class="blank">' + icon('layers', 32) + '<h2>Поки немає доступних модулів</h2><p>Коли адміністратор надасть доступ, модулі з’являться в меню.</p></div>';
+            this.startView("", "Робочий простір").innerHTML =
+                '<div class="blank">' +
+                    icon("layers", 32) +
+                    "<h2>Поки немає доступних модулів</h2><p>Коли адміністратор надасть доступ, модулі з’являться в меню.</p></div>";
     }
     drawer(open) {
-        const rail = this.querySelector('.rail'), menu = this.querySelector('.menu-toggle');
-        this.querySelector('.layout').classList.toggle('expanded', open);
-        menu.setAttribute('aria-expanded', String(open));
+        const rail = this.querySelector(".rail"), menu = this.querySelector(".menu-toggle");
+        this.querySelector(".layout").classList.toggle("expanded", open);
+        menu.setAttribute("aria-expanded", String(open));
         if (open)
-            rail.querySelector('.nav-button')?.focus();
+            rail.querySelector(".nav-button")?.focus();
         else
             menu.focus();
     }
     drawShell() {
-        this.innerHTML = '<div class="layout"><aside class="rail" id="rail">' + brand + '<div class="nav-region"></div><div class="rail-footer"></div></aside><button class="scrim" aria-label="Закрити меню"></button><div class="workspace"><header class="topbar"><button class="icon-button menu-toggle" aria-label="Меню" aria-controls="rail" aria-expanded="false">' + icon('menu') + '</button><div class="crumb"><span></span><b aria-hidden="true">/</b><strong></strong></div><span class="connection" data-online="true">Підключено</span></header><main class="content"><div class="page-head"><h1></h1></div><p class="feedback" role="alert"></p><div class="body"></div></main></div></div>';
-        this.querySelector('.topbar').append(this.themeButton());
-        this.querySelector('.menu-toggle').onclick = () => this.drawer(true);
-        this.querySelector('.scrim').onclick = () => this.drawer(false);
-        this.onkeydown = e => { if (e.key === 'Escape' && this.querySelector('.expanded'))
-            this.drawer(false); };
+        this.innerHTML =
+            '<div class="layout"><aside class="rail" id="rail">' +
+                brand +
+                '<div class="nav-region"></div><div class="rail-footer"></div></aside><button class="scrim" aria-label="Закрити меню"></button><div class="workspace"><header class="topbar"><button class="icon-button menu-toggle" aria-label="Меню" aria-controls="rail" aria-expanded="false">' +
+                icon("menu") +
+                '</button><div class="crumb"><span></span><b aria-hidden="true">/</b><strong></strong></div><span class="connection" data-online="true">Підключено</span></header><main class="content"><div class="page-head"><h1></h1></div><p class="feedback" role="alert"></p><div class="body"></div></main></div></div>';
+        this.querySelector(".topbar").append(this.themeButton());
+        this.querySelector(".menu-toggle").onclick = () => this.drawer(true);
+        this.querySelector(".scrim").onclick = () => this.drawer(false);
+        this.onkeydown = (e) => {
+            if (e.key === "Escape" && this.querySelector(".expanded"))
+                this.drawer(false);
+        };
         this.navigation();
     }
     navigation() {
-        const groups = this.querySelector('.nav-region');
-        const foot = this.querySelector('.rail-footer');
+        const groups = this.querySelector(".nav-region");
+        const foot = this.querySelector(".rail-footer");
         groups.replaceChildren();
         foot.replaceChildren();
-        const group = (title) => { const label = element('div', title, 'nav-caption'); const nav = element('nav'); nav.setAttribute('aria-label', title); groups.append(label, nav); return nav; };
+        const group = (title) => {
+            const label = element("div", title, "nav-caption");
+            const nav = element("nav");
+            nav.setAttribute("aria-label", title);
+            groups.append(label, nav);
+            return nav;
+        };
         const add = (parent, id, label, symbol) => {
-            const short = { '@users': 'Користувачі', '@admin': 'Модулі', '@settings': 'Налаштування' };
-            const link = action(short[id] ?? label, 'nav-button', () => void this.open(id), symbol);
+            const short = {
+                "@users": "Користувачі",
+                "@admin": "Модулі",
+                "@settings": "Налаштування",
+            };
+            const link = action(short[id] ?? label, "nav-button", () => void this.open(id), symbol);
             link.dataset.view = id;
-            link.setAttribute('aria-label', label);
+            link.setAttribute("aria-label", label);
             link.title = label;
             if (id === this.view)
-                link.setAttribute('aria-current', 'page');
+                link.setAttribute("aria-current", "page");
             parent.append(link);
         };
         const work = group(this.workspaceName);
         for (const m of this.modules)
-            add(work, m.id, m.name, m.icon ?? 'module');
+            add(work, m.id, m.name, m.icon ?? "module");
         if (this.session.isAdmin) {
-            const admin = group('Адміністрування');
-            add(admin, '@users', 'Користувачі та дозволи', 'people');
-            add(admin, '@admin', 'Керування модулями', 'layers');
-            add(admin, '@settings', 'Налаштування системи', 'settings');
+            const admin = group("Адміністрування");
+            add(admin, "@users", "Користувачі та дозволи", "people");
+            add(admin, "@admin", "Керування модулями", "layers");
+            add(admin, "@settings", "Налаштування системи", "settings");
         }
         const user = this.profile;
-        const profile = action('', 'account-button', () => void this.open('@profile'));
-        profile.dataset.view = '@profile';
-        profile.setAttribute('aria-label', 'Профіль і налаштування');
-        const copy = element('span', '', 'account-copy');
-        copy.append(element('strong', user.displayName || user.username, 'account'), element('small', user.isAdmin ? 'Адміністратор' : 'Користувач'));
-        profile.append(element('span', initials(user.displayName || user.username), 'avatar'), copy);
-        const exit = action('', 'icon-button signout', async () => { try {
-            await this.request('/api/auth/logout', { method: 'POST' });
-            this.showLogin();
-        }
-        catch {
-            this.showLogin('Локальний сеанс завершено.');
-        } }, 'logout');
-        exit.title = 'Вийти';
-        exit.setAttribute('aria-label', 'Вийти');
+        const profile = action("", "account-button", () => void this.open("@profile"));
+        profile.dataset.view = "@profile";
+        profile.setAttribute("aria-label", "Профіль і налаштування");
+        const copy = element("span", "", "account-copy");
+        copy.append(element("strong", user.displayName || user.username, "account"), element("small", user.isAdmin ? "Адміністратор" : "Користувач"));
+        profile.append(element("span", initials(user.displayName || user.username), "avatar"), copy);
+        const exit = action("", "icon-button signout", async () => {
+            try {
+                await this.request("/api/auth/logout", { method: "POST" });
+                this.showLogin();
+            }
+            catch {
+                this.showLogin("Локальний сеанс завершено.");
+            }
+        }, "logout");
+        exit.title = "Вийти";
+        exit.setAttribute("aria-label", "Вийти");
         foot.append(profile, exit);
         this.updateSelected();
     }
-    updateSelected() { this.querySelectorAll('[data-view]').forEach(node => { if (node.dataset.view === this.view)
-        node.setAttribute('aria-current', 'page');
-    else
-        node.removeAttribute('aria-current'); }); }
+    updateSelected() {
+        this.querySelectorAll("[data-view]").forEach((node) => {
+            if (node.dataset.view === this.view)
+                node.setAttribute("aria-current", "page");
+            else
+                node.removeAttribute("aria-current");
+        });
+    }
     startView(id, title) {
         this.generation++;
         this.view = id;
         if (id)
             localStorage.setItem(this.lastViewKey(), id);
         this.updateSelected();
-        const layout = this.querySelector('.layout');
-        layout.classList.remove('expanded');
-        this.querySelector('.menu-toggle').setAttribute('aria-expanded', 'false');
-        this.querySelector('h1').textContent = title;
-        this.querySelector('.crumb span').textContent = id === '@profile' ? 'Обліковий запис' : id.startsWith('@') ? 'Адміністрування' : this.workspaceName;
-        this.querySelector('.crumb strong').textContent = title;
-        this.querySelector('.page-head').classList.toggle('module-head', !id.startsWith('@'));
-        this.querySelector('.content>.feedback').replaceChildren();
-        const body = element('div', '', 'body');
-        this.querySelector('.body').replaceWith(body);
+        const layout = this.querySelector(".layout");
+        layout.classList.remove("expanded");
+        this.querySelector(".menu-toggle").setAttribute("aria-expanded", "false");
+        this.querySelector("h1").textContent = title;
+        this.querySelector(".crumb span").textContent =
+            id === "@profile"
+                ? "Обліковий запис"
+                : id.startsWith("@")
+                    ? "Адміністрування"
+                    : this.workspaceName;
+        this.querySelector(".crumb strong").textContent = title;
+        this.querySelector(".page-head").classList.toggle("module-head", !id.startsWith("@"));
+        this.querySelector(".content>.feedback").replaceChildren();
+        const body = element("div", "", "body");
+        this.querySelector(".body").replaceWith(body);
         return body;
     }
     feedback(error, reload = false) {
-        const note = this.querySelector('.content>.feedback');
+        const note = this.querySelector(".content>.feedback");
         if (!note)
             return;
         note.textContent = message(error);
         if (reload)
-            note.append(action('Перезавантажити', 'button', () => location.reload()));
+            note.append(action("Перезавантажити", "button", () => location.reload()));
     }
     async open(id) {
-        const module = this.modules.find(m => m.id === id);
+        const module = this.modules.find((m) => m.id === id);
         if (module) {
             await this.openModule(module);
             return;
         }
-        const names = { '@profile': 'Мій профіль', '@admin': 'Керування модулями', '@users': 'Користувачі та дозволи', '@settings': 'Налаштування системи' };
-        if (!Object.hasOwn(names, id) || (!this.session?.isAdmin && id !== '@profile'))
+        const names = {
+            "@profile": "Мій профіль",
+            "@admin": "Керування модулями",
+            "@users": "Користувачі та дозволи",
+            "@settings": "Налаштування системи",
+        };
+        if (!Object.hasOwn(names, id) ||
+            (!this.session?.isAdmin && id !== "@profile"))
             return;
         const body = this.startView(id, names[id]);
         const request = this.request.bind(this);
         try {
-            if (id === '@users')
+            if (id === "@users")
                 await accountsPanel(body, request);
-            if (id === '@profile')
+            if (id === "@profile")
                 await profilePanel(body, request);
-            if (id === '@settings')
-                await settingsPanel(body, request, name => {
-                    this.workspaceName = name === 'AdminCore' ? 'Робочий простір' : name;
+            if (id === "@settings")
+                await settingsPanel(body, request, (name) => {
+                    this.workspaceName = name === "AdminCore" ? "Робочий простір" : name;
                     this.navigation();
                 });
-            if (id === '@admin')
+            if (id === "@admin")
                 await catalogPanel(body, request, async () => {
-                    this.modules = this.sorted(await (await request('/api/modules')).json());
+                    this.modules = this.sorted(await (await request("/api/modules")).json());
                     this.navigation();
                     if (body.isConnected)
-                        await this.open('@admin');
+                        await this.open("@admin");
                 });
         }
         catch (error) {
@@ -316,7 +402,9 @@ class AdminCoreShell extends HTMLElement {
         if (customElements.get(tag))
             throw new Error("Ім’я вебкомпонента вже зайняте.");
         const ready = (async () => {
-            const response = await this.request(base + "/assets/web", { headers: { "X-AdminCore-Module-Version": module.version } });
+            const response = await this.request(base + "/assets/web", {
+                headers: { "X-AdminCore-Module-Version": module.version },
+            });
             const blob = URL.createObjectURL(new Blob([await response.text()], { type: "text/javascript" }));
             try {
                 await import(blob);
@@ -347,26 +435,41 @@ class AdminCoreShell extends HTMLElement {
             if (generation !== this.generation)
                 return;
             const panel = document.createElement(module.webTag);
-            panel.client = { context, can: p => !!session && (session.isAdmin || session.permissions.includes(p)),
+            panel.client = {
+                context,
+                can: (p) => !!session && (session.isAdmin || session.permissions.includes(p)),
                 hasCapability: (id, cap) => {
-                    const m = this.modules.find(x => x.id === id);
-                    return !!session && !!m && m.capabilities.includes(cap) && (session.isAdmin || session.permissions.includes(m.capabilityPermissions?.[cap] ?? m.permission));
+                    const m = this.modules.find((x) => x.id === id);
+                    return (!!session &&
+                        !!m &&
+                        m.capabilities.includes(cap) &&
+                        (session.isAdmin ||
+                            session.permissions.includes(m.capabilityPermissions?.[cap] ?? m.permission)));
                 },
                 navigate: async (id, data) => {
-                    if (!this.session || this.session !== session || generation !== this.generation)
+                    if (!this.session ||
+                        this.session !== session ||
+                        generation !== this.generation)
                         throw new Error("Форму закрито.");
-                    const target = this.modules.find(m => m.id === id);
+                    const target = this.modules.find((m) => m.id === id);
                     if (!target)
                         throw new Error("Цільовий модуль недоступний.");
                     await this.openModule(target, data);
-                }, invoke: async (action, input = {}) => {
+                },
+                invoke: async (action, input = {}) => {
                     if (!session || session !== this.session)
                         throw new Error("Сеанс завершився.");
                     const response = await this.request(base + "/actions/" + encodeURIComponent(action), {
-                        method: "POST", headers: { "Content-Type": "application/json", "X-AdminCore-Module-Version": module.version }, body: JSON.stringify(input)
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-AdminCore-Module-Version": module.version,
+                        },
+                        body: JSON.stringify(input),
                     });
-                    return await response.json();
-                } };
+                    return (await response.json());
+                },
+            };
             body.replaceChildren(panel);
         }
         catch (e) {
@@ -377,4 +480,4 @@ class AdminCoreShell extends HTMLElement {
         }
     }
 }
-customElements.define('ac-shell', AdminCoreShell);
+customElements.define("ac-shell", AdminCoreShell);
