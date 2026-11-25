@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AdminCore.Contracts/AdminCore.Contracts.csproj" />
+    <Project Path="src/AdminCore.Kernel/AdminCore.Kernel.csproj" />
+    <Project Path="src/AdminCore.Server/AdminCore.Server.csproj" />
+    <Project Path="src/AdminCore.Desktop.Contracts/AdminCore.Desktop.Contracts.csproj" />
+    <Project Path="src/AdminCore.Desktop/AdminCore.Desktop.csproj" />
+  </Folder>
+</Solution>

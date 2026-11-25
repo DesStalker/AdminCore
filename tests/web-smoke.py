@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--write-note", help="Create a note through the Web Component")
     parser.add_argument("--expect-note", help="Find a previously saved note through the Web Component")
     parser.add_argument("--mobile", action="store_true", help="Use a narrow browser viewport")
+    parser.add_argument("--screenshot", type=Path, help="Save the verified Notes view before logout")
     args = parser.parse_args()
     login = os.environ["ADMINCORE_TEST_USERNAME"]
     password = os.environ["ADMINCORE_TEST_PASSWORD"]
@@ -82,6 +83,9 @@ def main():
             results.append("existing-note-visible")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal layout overflow"
         assert not startup_errors, "Uncaught browser errors: " + ", ".join(startup_errors)
+        if args.screenshot:
+            args.screenshot.parent.mkdir(exist_ok=True, parents=True)
+            page.screenshot(path=args.screenshot, full_page=True)
         with page.expect_response(lambda res: urlsplit(res.url).path == "/api/auth/logout") as logged_out:
             page.get_by_role("button", name="Вийти").click()
         assert logged_out.value.status == 204, "Logout was not confirmed by server"

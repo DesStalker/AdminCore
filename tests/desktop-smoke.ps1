@@ -5,8 +5,9 @@ param(
     [Parameter(ParameterSetName='LoginWindow', Mandatory)][switch] $LoginWindowOnly,
     [Parameter(ParameterSetName='Notes', Mandatory)][pscredential] $Credential,
     [Parameter(ParameterSetName='Notes', Mandatory)][string] $ExpectedText,
-    [Parameter(ParameterSetName='Notes', Mandatory)][string] $NewText,
+    [Parameter(ParameterSetName='Notes')][string] $NewText,
     [Parameter(ParameterSetName='Notes')][string] $ComparePackage,
+    [Parameter(ParameterSetName='Notes')][string] $Screenshot,
     [Parameter(ParameterSetName='Notes')][string] $ModuleId = 'notes'
 )
 
@@ -63,6 +64,44 @@ function Assert-CachedPackage([string] $package) {
     }
     finally { $sha.Dispose(); $archive.Dispose() }
 }
+function Save-WindowImage([string] $destination) {
+    Add-Type -AssemblyName System.Drawing
+    if (!('AdminCoreWindowImage' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AdminCoreWindowImage
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+}
+'@
+    }
+    $rect = New-Object AdminCoreWindowImage+Rect
+    if (![AdminCoreWindowImage]::GetWindowRect($process.MainWindowHandle, [ref]$rect)) {
+        throw 'Windows could not read the AdminCore window bounds.'
+    }
+    $bitmap = New-Object Drawing.Bitmap(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $dc = $graphics.GetHdc()
+            try {
+                if (![AdminCoreWindowImage]::PrintWindow($process.MainWindowHandle, $dc, 2)) {
+                    throw 'Windows could not capture the AdminCore window.'
+                }
+            }
+            finally { $graphics.ReleaseHdc($dc) }
+        }
+        finally { $graphics.Dispose() }
+        $bitmap.Save([IO.Path]::GetFullPath($destination), [Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally { $bitmap.Dispose() }
+}
 
 if ($Server -notmatch '^https?://[A-Za-z0-9._:\[\]-]+/?$') { throw 'Expected an HTTP(S) server origin.' }
 $process = Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
@@ -88,12 +127,15 @@ try {
     Assert-Record $ExpectedText
     Write-Output 'PASS Installed desktop component displayed the existing record'
     if ($ComparePackage) { Assert-CachedPackage $ComparePackage }
-    Set-Field (Find-Id 'NotesText') $NewText
-    Invoke-Button 'NotesSave'
-    Assert-Record $NewText
-    Invoke-Button 'NotesRefresh'
-    Assert-Record $NewText
-    Write-Output 'PASS Native component submitted and displayed the new record'
+    if ($NewText) {
+        Set-Field (Find-Id 'NotesText') $NewText
+        Invoke-Button 'NotesSave'
+        Assert-Record $NewText
+        Invoke-Button 'NotesRefresh'
+        Assert-Record $NewText
+        Write-Output 'PASS Native component submitted and displayed the new record'
+    }
+    if ($Screenshot) { Save-WindowImage $Screenshot }
     Invoke-Button 'Logout'
     $null = Find-Id 'Login'
     Write-Output 'PASS Native client returned to login'

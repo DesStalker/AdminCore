@@ -118,6 +118,15 @@ user.MapPost("/modules/{id}/actions/{action}", (string id, string action, JsonEl
 user.MapPost("/broker/{id}/{capability}", (string id, string capability, JsonElement input, HttpContext h, CancellationToken ct) =>
     kernel.InvokeCapabilityAsync(id, capability, input, Current(h).Allows, ct));
 var admin = app.MapGroup("/api/admin").WithMetadata(new Access(true));
+admin.MapPut("/settings/platform-name", async (JsonElement input, CancellationToken ct) =>
+{
+    var name = input.ValueKind == JsonValueKind.Object && input.TryGetProperty("value", out var value)
+        && value.ValueKind == JsonValueKind.String ? value.GetString()?.Trim() : null;
+    if (name is null || name.Length is < 1 or > 100 || name.Any(char.IsControl))
+        return Results.BadRequest(new { error = "Platform name must contain 1–100 characters on a single line." });
+    await accounts.SetNameAsync(name, ct);
+    return Results.NoContent();
+});
 admin.MapGet("/modules", () => kernel.List());
 admin.MapPost("/modules/import", async (HttpRequest request, CancellationToken ct) =>
     Results.Ok(await kernel.ImportAsync(request.Body, ct)));

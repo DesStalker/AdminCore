@@ -137,5 +137,17 @@ internal sealed class Accounts(string connection)
         return (string?)await cmd.ExecuteScalarAsync(ct) ?? "AdminCore";
     }
 
+    public async Task SetNameAsync(string value, CancellationToken ct)
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO core_settings(name, value) VALUES ('platform.name', to_jsonb($1::text))
+            ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value
+            """, db);
+        cmd.Parameters.AddWithValue(value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     private static byte[] Digest(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 }
