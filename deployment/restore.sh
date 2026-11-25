@@ -67,6 +67,22 @@ sed -i '1i local postgres admincore_provisioner peer map=admincore_provisioning'
 printf '\nadmincore_provisioning admincore admincore_provisioner\n' >> "$conf/pg_ident.conf"
 "${client[@]}" -U postgres -d postgres -c "DROP ROLE $loader" >> "$log" 2>&1
 pg_ctlcluster "$version" "$name" reload >> "$log" 2>&1
+# pg_dumpall normally connects to pre-existing postgres/template1, so their
+# source database ACLs may be missing even when all application data restored.
+"${client[@]}" -U postgres -d postgres < "$(dirname "$0")/db/setup.sql" >> "$log" 2>&1
+"${client[@]}" -U postgres -d postgres >> "$log" 2>&1 <<'SQL'
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT FROM pg_roles AS r CROSS JOIN pg_database AS d
+        WHERE r.rolname ~ '^acrole_[0-9a-f]{32}$' AND d.datallowconn
+          AND (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+               OR has_database_privilege(r.oid, d.oid, 'CONNECT') <> (d.datname = 'acdb_' || substr(r.rolname, 8)))
+    ) THEN
+        RAISE EXCEPTION 'Unexpected restored module-role privileges';
+    END IF;
+END $check$;
+SQL
 runuser -u admincore -- "$psql_bin" -XAtq -h /var/run/postgresql -p "$port" -d admincore \
     -c 'SELECT count(*) FROM ac_installations WHERE NOT preparing' > "$output/installed-count.txt"
 runuser -u admincore -- "$psql_bin" -XAtq -h /var/run/postgresql -p "$port" -U admincore_provisioner \
