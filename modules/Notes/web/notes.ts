@@ -24,6 +24,12 @@ const styles = `
   li:last-child { padding-bottom: 0; }
   li p { margin: 0 0 .45rem; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   time { font-size: .85rem; }
+  :host { color:var(--ac-text,#282125); }
+  section,textarea,button { color:var(--ac-text,#282125);background:var(--ac-panel,#fff);border-color:var(--ac-border,#dfd7da); }
+  textarea::placeholder,small,time,.empty { color:var(--ac-muted,#675a62); }
+  button:hover { background:var(--ac-soft,#f5e6eb); }
+  .save,.save:hover { background:#800020;color:white;border-color:#800020; }
+  .error {color:var(--ac-accent,#800020);} li{border-color:var(--ac-border,#dfd7da);}
 `;
 
 class NotesPanel extends HTMLElement implements AdminCoreModuleElement {
