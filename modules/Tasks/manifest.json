@@ -1,0 +1,22 @@
+{
+  "id": "tasks",
+  "name": "Заявки",
+  "version": "1.0.1",
+  "apiVersion": 2,
+  "permission": "tasks.view",
+  "backend": "backend/Tasks.Backend.dll",
+  "backendType": "Tasks.Backend.TasksModule",
+  "web": "web/tasks.js",
+  "webTag": "ac-tasks",
+  "desktop": "desktop/Tasks.Desktop.dll",
+  "desktopType": "Tasks.Desktop.TasksView",
+  "database": "database/init.sql",
+  "capabilities": ["tasks.prefill"],
+  "actionPermissions": {
+    "list": "tasks.view", "get": "tasks.view", "create": "tasks.create",
+    "printers": "tasks.create", "staff": "tasks.manage", "update": "tasks.manage",
+    "comment": "tasks.manage"
+  },
+  "capabilityPermissions": { "tasks.prefill": "tasks.create" },
+  "upgrades": { "1.0.0": "database/from-1.0.0.sql" }
+}

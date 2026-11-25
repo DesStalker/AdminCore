@@ -1,0 +1,21 @@
+<Project DefaultTargets="Pack">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Stage>$(MSBuildThisFileDirectory)obj/package</Stage>
+    <ArtifactDir>$(MSBuildThisFileDirectory)../../artifacts</ArtifactDir>
+  </PropertyGroup>
+  <Target Name="Pack">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build backend/Tasks.Backend.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build desktop/Tasks.Desktop.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)web" Command="npm ci --ignore-scripts --no-audit --no-fund" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)web" Command="npm run build" />
+    <RemoveDir Directories="$(Stage)" />
+    <MakeDir Directories="$(Stage);$(ArtifactDir)" />
+    <Copy SourceFiles="manifest.json" DestinationFolder="$(Stage)" />
+    <Copy SourceFiles="backend/bin/$(Configuration)/net10.0/Tasks.Backend.dll" DestinationFolder="$(Stage)/backend" />
+    <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/Tasks.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
+    <Copy SourceFiles="obj/web/tasks.js" DestinationFolder="$(Stage)/web" />
+    <Copy SourceFiles="database/init.sql;database/from-1.0.0.sql" DestinationFolder="$(Stage)/database" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Tasks-1.0.1.acmod" Overwrite="true" />
+  </Target>
+</Project>
