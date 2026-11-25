@@ -64,6 +64,19 @@ function Resize-Window($width,$height) {
     $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize($width,$height)
     Start-Sleep -Milliseconds 280
 }
+function Scroll-Grants($percent) {
+    $walk=[Windows.Automation.TreeWalker]::ControlViewWalker
+    $element=Find-Id 'AdminGrant-tasks.create'
+    while($element){
+        $pattern=$null
+        if($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern) -and $pattern.Current.VerticallyScrollable){
+            $pattern.SetScrollPercent(-1,$percent)
+            return
+        }
+        $element=$walk.GetParent($element)
+    }
+    throw 'The native grant editor was not scrollable'
+}
 $initialTheme=Get-Theme
 $process=Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
 try {
@@ -80,6 +93,16 @@ try {
     Invoke-Id Login
     $null=Find-Id Home
     Capture native-home-light
+    Ensure-Theme dark
+    Capture native-home-dark
+    Ensure-Theme light
+    Invoke-Id 'Module-notes'
+    $record=Find-Id NoteBody
+    if([string]::IsNullOrWhiteSpace($record.Current.Name)){throw 'Expected an existing note on this acceptance fixture'}
+    Capture native-notes-light
+    Ensure-Theme dark
+    Capture native-notes-dark
+    Ensure-Theme light
     Invoke-Id Profile
     Capture native-profile-light
     Ensure-Theme dark
@@ -91,6 +114,13 @@ try {
     $entry=Wait-For {$directory.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)))} 'Fixture user not found'
     $entry.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Capture native-admin-users-dark
+    Ensure-Theme light
+    Capture native-admin-users-light
+    Scroll-Grants 100
+    Capture native-admin-rights-light
+    Ensure-Theme dark
+    Capture native-admin-rights-dark
+    Scroll-Grants 0
     $draft='Unsaved acceptance draft'
     Fill AdminUserDisplayName $draft
     Invoke-Id RefreshModules
@@ -99,10 +129,14 @@ try {
     Select-Tab AdminModulesTab
     $null=Find-Id AdminModuleImport
     Capture native-admin-modules-dark
+    Ensure-Theme light
+    Capture native-admin-modules-light
+    Ensure-Theme dark
     Select-Tab AdminSettingsTab
     $null=Find-Id AdminPlatformName
     Capture native-admin-settings-dark
     Ensure-Theme light
+    Capture native-admin-settings-light
     Resize-Window 680 640
     Invoke-Id Home
     Capture native-home-compact
@@ -112,7 +146,7 @@ try {
     Ensure-Theme $initialTheme
     Invoke-Id Logout
     $null=Find-Id Login
-    Write-Output 'PASS native login, workspace, profile, administration, draft preservation, two themes, compact layout and logout'
+    Write-Output 'PASS real native login, workspace, saved notes, profile, user/permission editor, modules and settings in both themes, draft preservation, compact layout and logout'
 } finally {
     if($window -and !$process.HasExited -and (Get-Theme) -ne $initialTheme -and (Id Theme)){Ensure-Theme $initialTheme}
     if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(2500)){$process.Kill()}}
