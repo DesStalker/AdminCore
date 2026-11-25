@@ -1,0 +1,5 @@
+{
+  "server": "https://130.61.220.57",
+  "intervalSeconds": 60,
+  "devices": [{"id": "demo-lab-01"}]
+}

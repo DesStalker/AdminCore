@@ -1,0 +1,21 @@
+{
+  "id": "printers",
+  "name": "Моніторинг принтерів",
+  "version": "2.0.1",
+  "apiVersion": 2,
+  "permission": "printers.view",
+  "backend": "backend/Printers.Backend.dll",
+  "backendType": "Printers.Backend.PrinterModule",
+  "web": "web/printers.js",
+  "webTag": "ac-printers",
+  "desktop": "desktop/Printers.Desktop.dll",
+  "desktopType": "Printers.Desktop.PrinterView",
+  "database": "database/init.sql",
+  "upgrades": {"2.0.0": "database/from-2.0.0.sql"},
+  "capabilities": ["printers.search", "printers.lookup"],
+  "actionPermissions": {
+    "list": "printers.view", "detail": "printers.view", "register": "printers.manage",
+    "set-state": "printers.manage", "ingest": "printers.ingest", "report-problem": "printers.view"
+  },
+  "capabilityPermissions": {"printers.search": "printers.view", "printers.lookup": "printers.view"}
+}

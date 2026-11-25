@@ -1,0 +1,5 @@
+{
+  "server": "https://130.61.220.57",
+  "intervalSeconds": 60,
+  "devices": [{"id": "office-printer", "uri": "ipps://printer.example.invalid:631/ipp/print"}]
+}
