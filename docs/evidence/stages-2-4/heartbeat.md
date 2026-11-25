@@ -16,7 +16,7 @@
 
 ```powershell
 .\tests\desktop-heartbeat.ps1 -Administrator (Get-Credential) `
-    -Executable .\artifacts\desktop-v2\AdminCore.Desktop.exe `
+    -Executable .\artifacts\desktop-release-win-x64\AdminCore.Desktop.exe `
     -EvidenceDirectory .\artifacts\heartbeat-proof -WithBrowser
 ```
 
