@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+node_modules/
+artifacts/
+*.user
+.env
+.env.*
+backups/
+*.dump
+*.key
+*.pem
+__pycache__/
+.avalonia-build-tasks/
