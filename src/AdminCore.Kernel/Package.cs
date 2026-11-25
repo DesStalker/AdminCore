@@ -48,6 +48,9 @@ internal sealed record Package(Manifest Manifest, string ManifestJson, Dictionar
                 ["desktop.dll"] = await ReadFile(m.Desktop, ".dll", MaxBytes),
                 ["database.sql"] = await ReadFile(m.Database, ".sql", 1024 * 1024)
             };
+            if (m.Upgrades is not null)
+                foreach (var (previousVersion, path) in m.Upgrades)
+                    files.Add($"upgrade-{previousVersion}.sql", await ReadFile(path, ".sql", 1024 * 1024));
             using var pe = new PEReader(new MemoryStream(files["desktop.dll"]));
             if (!pe.HasMetadata) throw Invalid();
             var reader = pe.GetMetadataReader();
@@ -76,4 +79,12 @@ internal sealed record Package(Manifest Manifest, string ManifestJson, Dictionar
     }
 
     internal string DesktopHash => Convert.ToHexStringLower(SHA256.HashData(Files["desktop.dll"]));
+
+    internal async Task WriteAsync(string directory, CancellationToken ct)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var (file, bytes) in Files)
+            await File.WriteAllBytesAsync(Path.Combine(directory, file), bytes, ct);
+        await File.WriteAllTextAsync(Path.Combine(directory, "manifest.json"), ManifestJson, ct);
+    }
 }

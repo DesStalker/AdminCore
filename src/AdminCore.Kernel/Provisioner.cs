@@ -2,7 +2,7 @@ using Npgsql;
 
 namespace AdminCore.Kernel;
 
-internal sealed class Provisioner(string connection)
+internal sealed partial class Provisioner(string connection)
 {
     internal static string Db(Guid key) => $"acdb_{key:N}";
     internal static string Role(Guid key) => $"acrole_{key:N}";

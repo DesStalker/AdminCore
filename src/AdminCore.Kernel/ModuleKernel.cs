@@ -8,12 +8,16 @@ using Npgsql;
 
 namespace AdminCore.Kernel;
 
-public sealed class ModuleKernel(string coreConnection, string provisionerConnection, string moduleRoot) : IAsyncDisposable
+public sealed partial class ModuleKernel(string coreConnection, string provisionerConnection, string moduleRoot) : IAsyncDisposable
 {
-    private sealed record Installed(Guid Key, Manifest Manifest, string Password, string Hash, bool Enabled, bool Preparing)
+    private sealed record Installed(Guid Key, Manifest Manifest, string Password, string Hash, bool Enabled, bool Preparing, Guid? AssetKey = null)
     {
         internal ModuleInfo Info(bool loaded) => new(Manifest.Id, Manifest.Name, Manifest.Version, Manifest.ApiVersion,
-            Manifest.Permission, Enabled, Enabled && loaded, Manifest.WebTag, Manifest.DesktopType, Hash, Manifest.Capabilities.ToArray());
+            Manifest.Permission, Enabled, Enabled && loaded, Manifest.WebTag, Manifest.DesktopType, Hash, Manifest.Capabilities.ToArray())
+            {
+                ActionPermissions = Manifest.ActionPermissions?.ToDictionary() ?? new(),
+                CapabilityPermissions = Manifest.CapabilityPermissions?.ToDictionary() ?? new()
+            };
     }
 
     private sealed record Runtime(Installed Installation, AssemblyLoadContext? Context = null,
@@ -44,15 +48,21 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
                     module_id text PRIMARY KEY, install_key uuid UNIQUE NOT NULL, manifest text NOT NULL,
                     db_password text NOT NULL, desktop_sha256 text NOT NULL, enabled boolean NOT NULL,
                     preparing boolean NOT NULL, imported_at timestamptz NOT NULL DEFAULT now()
+                );
+                ALTER TABLE ac_installations ADD COLUMN IF NOT EXISTS asset_key uuid;
+                CREATE TABLE IF NOT EXISTS ac_upgrades (
+                    install_key uuid PRIMARY KEY REFERENCES ac_installations(install_key), stage_key uuid UNIQUE NOT NULL,
+                    previous_folder uuid NOT NULL, manifest text NOT NULL, desktop_sha256 text NOT NULL
                 )
                 """, ct);
+            await RecoverUpgradesAsync(owner, ct);
             var stored = new List<Installed>();
-            await using (var cmd = new NpgsqlCommand("SELECT install_key, manifest, db_password, desktop_sha256, enabled, preparing FROM ac_installations ORDER BY module_id", owner))
+            await using (var cmd = new NpgsqlCommand("SELECT install_key, manifest, db_password, desktop_sha256, enabled, preparing, asset_key FROM ac_installations ORDER BY module_id", owner))
             await using (var reader = await cmd.ExecuteReaderAsync(ct))
             {
                 while (await reader.ReadAsync(ct))
                     stored.Add(new(reader.GetGuid(0), Manifest.Parse(reader.GetString(1)), reader.GetString(2),
-                        reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5)));
+                        reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5), reader.IsDBNull(6) ? null : reader.GetGuid(6)));
             }
             foreach (var item in stored)
             {
@@ -64,7 +74,7 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
                     continue;
                 }
                 var runtime = new Runtime(item);
-                if (item.Enabled)
+                if (item.Enabled && !unresolved.Contains(item.Key))
                 {
                     try { runtime = await LoadReadyAsync(item, ct); }
                     catch (Exception) when (!ct.IsCancellationRequested)
@@ -112,10 +122,7 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
             Runtime? runtime = null;
             try
             {
-                Directory.CreateDirectory(dir);
-                foreach (var (file, bytes) in package.Files)
-                    await File.WriteAllBytesAsync(Path.Combine(dir, file), bytes, ct);
-                await File.WriteAllTextAsync(Path.Combine(dir, "manifest.json"), package.ManifestJson, ct);
+                await package.WriteAsync(dir, ct);
                 runtime = LoadBackend(item with { Preparing = false });
                 var migration = Encoding.UTF8.GetString(package.Files["database.sql"]).TrimStart('\uFEFF');
                 await provisioner.CreateAsync(item.Key, item.Password, migration, ct);
@@ -147,7 +154,7 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
         check.Parameters.AddWithValue(item.Key);
         if (!Equals(await check.ExecuteScalarAsync(ct), true)) return;
         await provisioner.RemoveOwnedAsync(item.Key, item.Password, ct);
-        var dir = Folder(item.Key);
+        var dir = Folder(item.AssetKey ?? item.Key);
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         await using var done = new NpgsqlCommand("DELETE FROM ac_installations WHERE install_key=$1 AND preparing", db);
         done.Parameters.AddWithValue(item.Key);
@@ -170,15 +177,16 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
         var context = new AssemblyLoadContext($"AdminCore:{item.Manifest.Id}:{item.Key}", isCollectible: true);
         try
         {
-            using var backend = File.OpenRead(Path.Combine(Folder(item.Key), "backend.dll"));
+            using var backend = File.OpenRead(Path.Combine(Folder(item.AssetKey ?? item.Key), "backend.dll"));
             var assembly = context.LoadFromStream(backend);
             var type = assembly.GetType(item.Manifest.BackendType, throwOnError: true)!;
             if (Activator.CreateInstance(type) is not IAdminCoreModule plugin)
                 throw new KernelException(400, "Backend does not implement the module contract.");
             var actions = plugin.Actions.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             var capabilities = plugin.Capabilities.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
-            if (actions.Count == 0 || actions.Any(x => !Manifest.Identifier(x.Key) || x.Value is null) ||
+            if (actions.Count == 0 || actions.Any(x => !Manifest.OperationName(x.Key) || x.Value is null) ||
                 capabilities.Any(x => x.Value is null) ||
+                (item.Manifest.ApiVersion == 2 && !actions.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(item.Manifest.ActionPermissions!.Keys)) ||
                 !capabilities.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(item.Manifest.Capabilities))
                 throw new KernelException(400, "Backend registration differs from the manifest or contains invalid actions.");
             return new(item, context, actions, capabilities);
@@ -193,7 +201,7 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
 
     private async Task<Runtime> LoadReadyAsync(Installed item, CancellationToken ct)
     {
-        var dir = Folder(item.Key);
+        var dir = Folder(item.AssetKey ?? item.Key);
         if (!File.Exists(Path.Combine(dir, "web.js"))) throw new KernelException(503, "Module web component is missing.");
         await using var desktop = File.OpenRead(Path.Combine(dir, "desktop.dll"));
         if (Convert.ToHexStringLower(await SHA256.HashDataAsync(desktop, ct)) != item.Hash)
@@ -213,6 +221,7 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
         {
             await CheckOwnerAsync(ct);
             if (!catalog.TryGetValue(id, out var old)) throw new KernelException(404, "Module is not installed.");
+            EnsureSettled(old);
             if (old.Installation.Enabled == enabled && (!enabled || old.Context is not null))
                 return old.Installation.Info(old.Context is not null);
             var item = old.Installation with { Enabled = enabled };
@@ -237,18 +246,45 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
         finally { operation.Release(); }
     }
 
-    private Runtime Require(string id, Func<string, bool> hasPermission)
+    private Runtime Require(string id, Func<string, bool> hasPermission, string? expectedVersion, bool broker = false)
     {
         if (!catalog.TryGetValue(id, out var r)) throw new KernelException(404, "Module is not installed.");
         if (!hasPermission(r.Installation.Manifest.Permission)) throw new KernelException(403, "Module permission required.");
         if (!r.Installation.Enabled || r.Context is null) throw new KernelException(503, "Module is disabled or unavailable.");
+        if (expectedVersion is not null || (!broker && r.Installation.Manifest.ApiVersion >= 2))
+            MatchVersion(r, expectedVersion);
         return r;
     }
 
     public ModuleAsset GetAsset(string id, string kind, Func<string, bool> hasPermission)
     {
-        var r = Require(id, hasPermission);
-        var dir = Folder(r.Installation.Key);
+        operation.Wait();
+        try { return ResolveAsset(Require(id, hasPermission, null), kind); }
+        finally { operation.Release(); }
+    }
+
+    public ModuleAsset GetAsset(string id, string kind, ModuleActor actor, string? expectedVersion)
+    {
+        operation.Wait();
+        try { return ResolveAsset(Require(id, actor.Allows, expectedVersion), kind); }
+        finally { operation.Release(); }
+    }
+
+    public async Task<ModuleContent> ReadAssetAsync(string id, string kind, ModuleActor actor, string? expectedVersion,
+        CancellationToken ct = default)
+    {
+        await operation.WaitAsync(ct);
+        try
+        {
+            var asset = ResolveAsset(Require(id, actor.Allows, expectedVersion), kind);
+            return new(await File.ReadAllBytesAsync(asset.Path, ct), asset.ContentType);
+        }
+        finally { operation.Release(); }
+    }
+
+    private ModuleAsset ResolveAsset(Runtime r, string kind)
+    {
+        var dir = Folder(r.Installation.AssetKey ?? r.Installation.Key);
         var asset = kind switch
         {
             "web" => new ModuleAsset(Path.Combine(dir, "web.js"), "text/javascript; charset=utf-8"),
@@ -259,36 +295,52 @@ public sealed class ModuleKernel(string coreConnection, string provisionerConnec
     }
 
     public Task<JsonElement> InvokeAsync(string id, string action, JsonElement input, Func<string, bool> hasPermission,
-        CancellationToken ct = default) => DispatchAsync(id, action, input, hasPermission, false, ct);
+        CancellationToken ct = default) => DispatchAsync(id, action, input, hasPermission, false, null, null, ct);
 
     public Task<JsonElement> InvokeCapabilityAsync(string id, string capability, JsonElement input, Func<string, bool> hasPermission,
-        CancellationToken ct = default) => DispatchAsync(id, capability, input, hasPermission, true, ct);
+        CancellationToken ct = default) => DispatchAsync(id, capability, input, hasPermission, true, null, null, ct);
+
+    public Task<JsonElement> InvokeAsync(string id, string action, JsonElement input, ModuleActor actor,
+        string? expectedVersion, CancellationToken ct = default)
+        => DispatchAsync(id, action, input, actor.Allows, false, actor, expectedVersion, ct);
+
+    public Task<JsonElement> InvokeCapabilityAsync(string id, string capability, JsonElement input, ModuleActor actor,
+        string? expectedVersion, CancellationToken ct = default)
+        => DispatchAsync(id, capability, input, actor.Allows, true, actor, expectedVersion, ct);
 
     private async Task<JsonElement> DispatchAsync(string id, string name, JsonElement input, Func<string, bool> hasPermission,
-        bool capability, CancellationToken ct)
+        bool capability, ModuleActor? actor, string? expectedVersion, CancellationToken ct)
     {
         await operation.WaitAsync(ct);
-        try { return await CallAsync(id, name, input, hasPermission, capability, 0, ct); }
+        try { return await CallAsync(id, name, input, hasPermission, capability, 0, actor, expectedVersion, ct); }
         finally { operation.Release(); }
     }
 
-    private sealed class Broker(ModuleKernel kernel, Func<string, bool> permits, int depth) : IModuleBroker
+    private sealed class Broker(ModuleKernel kernel, Func<string, bool> permits, int depth, ModuleActor? actor) : IModuleBroker
     {
         public Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, CancellationToken ct = default)
-            => kernel.CallAsync(moduleId, capability, input, permits, true, depth, ct);
+            => kernel.CallAsync(moduleId, capability, input, permits, true, depth, actor, null, ct);
+        public Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, string expectedVersion, CancellationToken ct = default)
+            => kernel.CallAsync(moduleId, capability, input, permits, true, depth, actor, expectedVersion, ct);
     }
 
     private async Task<JsonElement> CallAsync(string id, string name, JsonElement input, Func<string, bool> hasPermission,
-        bool capability, int depth, CancellationToken ct)
+        bool capability, int depth, ModuleActor? actor, string? expectedVersion, CancellationToken ct)
     {
         if (depth > 12) throw new KernelException(409, "Capability invocation depth exceeded.");
-        var r = Require(id, hasPermission);
+        var r = Require(id, hasPermission, expectedVersion, broker: depth > 0 && actor is not null);
         var table = capability ? r.Capabilities! : r.Actions!;
         if (!table.TryGetValue(name, out var handler)) throw new KernelException(404, "Module operation is not registered.");
+        var m = r.Installation.Manifest;
+        if (m.ApiVersion == 2 && !hasPermission((capability ? m.CapabilityPermissions! : m.ActionPermissions!)[name]))
+            throw new KernelException(403, "Operation permission required.");
         var call = new ModuleCall(provisioner.ModuleConnection(r.Installation.Key, r.Installation.Password),
-            new Broker(this, hasPermission, depth + 1));
+            new Broker(this, hasPermission, depth + 1, actor)) { Actor = actor ?? new("", false, []) };
         try { return await handler(call, input, ct); }
         catch (ModuleInputException ex) { throw new KernelException(400, ex.Message, ex); }
+        catch (ModuleForbiddenException ex) { throw new KernelException(403, ex.Message, ex); }
+        catch (ModuleNotFoundException ex) { throw new KernelException(404, ex.Message, ex); }
+        catch (ModuleConflictException ex) { throw new KernelException(409, ex.Message, ex); }
         catch (Exception ex) when (ex is not OperationCanceledException and not KernelException)
         { throw new KernelException(503, "Module operation failed.", ex); }
     }

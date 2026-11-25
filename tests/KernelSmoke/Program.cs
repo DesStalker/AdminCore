@@ -32,19 +32,33 @@ void Assert(bool condition, string message)
     Console.WriteLine($"PASS {message}");
 }
 
-MemoryStream ProbePackage(string id, string migration)
+MemoryStream ProbePackage(string id, string migration, string? from = null, string version = "1.0.0", string? upgradeSql = null)
 {
     using var original = ZipFile.OpenRead(packagePath);
     using var reader = new StreamReader(original.GetEntry("manifest.json")!.Open());
     var m = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
     m["id"] = id;
     m["permission"] = id + ".use";
-    m["capabilities"] = new JsonArray();
-    m["backendType"] = "KernelSmoke.Probe";
+    m["capabilities"] = new JsonArray("probe.self");
+    if (id != "probe") m["capabilities"] = new JsonArray();
+    m["version"] = version;
+    if (from is not null)
+    {
+        m["apiVersion"] = 2;
+        m["actionPermissions"] = new JsonObject { ["count"] = "probe.use", ["who"] = "probe.inspect", ["directory"] = "probe.inspect" };
+        m["capabilityPermissions"] = new JsonObject { ["probe.self"] = "probe.inspect" };
+        m["upgrades"] = new JsonObject { [from] = "database/upgrade.sql" };
+    }
+    m["backendType"] = id == "probe" ? "KernelSmoke.Probe" : "KernelSmoke.EmptyProbe";
     m["webTag"] = "ac-" + id;
     var output = new MemoryStream();
     using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
     {
+        if (from is not null)
+        {
+            using var sql = new StreamWriter(zip.CreateEntry("database/upgrade.sql").Open());
+            sql.Write(upgradeSql);
+        }
         foreach (var entry in original.Entries.Where(x => x.Name.Length > 0))
         {
             using var target = zip.CreateEntry(entry.FullName).Open();
@@ -77,6 +91,17 @@ if (args.Length == 3 && args[2] == "interrupt")
     return;
 }
 
+if (args.Length == 3 && args[2] is "before-swap" or "after-swap")
+{
+    await using var kernel = NewKernel();
+    await kernel.InitializeAsync();
+    var pause = args[2] == "before-swap" ? 120 : 3;
+    using var upgrade = ProbePackage("probe", "SELECT 1", "1.1.0", "1.2.0",
+        $"UPDATE probe SET id=id+1; SELECT pg_sleep({pause})");
+    await kernel.UpgradeAsync("probe", "1.1.0", upgrade);
+    return;
+}
+
 var dbCount = "SELECT count(*) FROM pg_database WHERE datname ~ '^acdb_[0-9a-f]{32}$'";
 var roleCount = "SELECT count(*) FROM pg_roles WHERE rolname ~ '^acrole_[0-9a-f]{32}$'";
 if ((Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any()) ||
@@ -95,7 +120,7 @@ await using (var kernel = NewKernel())
     Assert(await Scalar<long>(provisioner, dbCount) == 1 && await Scalar<long>(provisioner, roleCount) == 1 &&
         await Scalar<long>(core, "SELECT count(*) FROM ac_installations") == 1 && Directory.GetDirectories(root).Length == 1,
         "failed migration compensated database, login, journal and package folder");
-    using var probe = ProbePackage("probe", "CREATE TABLE probe (id int)");
+    using var probe = ProbePackage("probe", "CREATE TABLE probe (id int); INSERT INTO probe VALUES (7)");
     await kernel.ImportAsync(probe);
     async Task<int> ViaBroker() => (await kernel.InvokeAsync("probe", "count", json, _ => true)).GetProperty("count").GetInt32();
     Assert(await ViaBroker() == 1, "independently loaded probe called notes.count through IModuleBroker");
@@ -157,6 +182,102 @@ await using (var restarted = NewKernel())
         "restart recovered interrupted import and preserved both installed modules");
     Assert((await restarted.InvokeAsync("probe", "count", json, _ => true)).GetProperty("count").GetInt32() == 1,
         "registry, backend and Notes data survived process restart");
+
+    using var failed = ProbePackage("probe", "SELECT 1", "1.0.0", "1.1.0",
+        "UPDATE probe SET id=999; SELECT CAST('invalid' AS int)");
+    try { await restarted.UpgradeAsync("probe", "1.0.0", failed); throw new Exception("Invalid upgrade succeeded."); }
+    catch (KernelException ex) when (ex.StatusCode == 422) { }
+    Assert(restarted.List().Single(x => x.Id == "probe").Version == "1.0.0" && await ProbeValue() == 7,
+        "failed upgrade preserved original version and original module data");
+    using var success = ProbePackage("probe", "SELECT 1", "1.0.0", "1.1.0", "UPDATE probe SET id=id+1");
+    var upgraded = await restarted.UpgradeAsync("probe", "1.0.0", success);
+    Assert(upgraded.Version == "1.1.0" && upgraded.ApiVersion == 2 && await ProbeValue() == 8 &&
+        upgraded.ActionPermissions["who"] == "probe.inspect", "v1 upgraded to v2 with migrated data and granular permission metadata");
+
+    var actor = new ModuleActor("alice", false, ["probe.use","probe.inspect","notes.use"], "Alice", "Office", "Contact", "Profile",
+        (permission, _) => Task.FromResult<IReadOnlyList<ModuleUser>>([new("specialist", "Staff")]));
+    var limited = actor with { Permissions = ["probe.use"] };
+    await Reject(409, () => restarted.InvokeAsync("probe", "who", json, actor, "1.0.0"), "stale module invocation");
+    await Reject(409, () => restarted.ReadAssetAsync("probe", "web", actor, null), "versionless v2 client asset");
+    await Reject(403, () => restarted.InvokeAsync("probe", "who", json, limited, "1.1.0"), "v2 action permission");
+    await Reject(403, () => restarted.InvokeCapabilityAsync("probe", "probe.self", json, limited, "1.1.0"), "v2 capability permission");
+    await Reject(403, () => restarted.InvokeAsync("probe", "count", json, limited, "1.1.0"), "broker target base permission");
+    var identity = await restarted.InvokeCapabilityAsync("probe", "probe.self", json, actor, "1.1.0");
+    var directory = await restarted.InvokeAsync("probe", "directory", json, actor, "1.1.0");
+    Assert(identity.GetString() == "alice:Office" && directory.GetString() == "specialist", "trusted actor/profile and scoped directory in module handlers");
+    Assert((await restarted.ReadAssetAsync("probe", "desktop", actor, "1.1.0")).Bytes.Length > 0, "matching version served desktop asset");
+}
+
+async Task<int> ProbeValue()
+{
+    var key = await Scalar<Guid>(core, "SELECT install_key FROM ac_installations WHERE module_id='probe'");
+    var cs = new NpgsqlConnectionStringBuilder(provisioner)
+    {
+        Username = $"acrole_{key:N}", Database = $"acdb_{key:N}",
+        Password = await Scalar<string>(core, "SELECT db_password FROM ac_installations WHERE module_id='probe'"),
+        Pooling = false
+    };
+    return await Scalar<int>(cs.ConnectionString, "SELECT id FROM probe");
+}
+
+async Task Reject(int code, Func<Task> action, string check)
+{
+    try { await action(); throw new Exception("Unexpected success: " + check); }
+    catch (KernelException ex) when (ex.StatusCode == code) { Console.WriteLine($"PASS {check} ({code})"); }
+}
+
+foreach (var mode in new[] { "before-swap", "after-swap" })
+{
+    var childStart = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+    if (Path.GetFileNameWithoutExtension(childStart.FileName) == "dotnet") childStart.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+    foreach (var arg in new[] { packagePath, root, mode }) childStart.ArgumentList.Add(arg);
+    using var child = Process.Start(childStart)!;
+    await using var blocker = new NpgsqlConnection(core);
+    await blocker.OpenAsync();
+    await using var tx = await blocker.BeginTransactionAsync();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+    try
+    {
+        async Task Until(string sql)
+        {
+            while (!await Scalar<bool>(provisioner, sql))
+            {
+                if (child.HasExited) throw new Exception("Child stopped before upgrade checkpoint.");
+                await Task.Delay(50, timeout.Token);
+            }
+        }
+        await Until("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname LIKE 'acstage_%' AND wait_event='PgSleep')");
+        if (mode == "after-swap")
+        {
+            await using var hold = new NpgsqlCommand("LOCK TABLE ac_installations IN SHARE MODE", blocker, tx);
+            await hold.ExecuteNonQueryAsync(timeout.Token);
+            await Until("SELECT EXISTS(SELECT FROM pg_database WHERE datname LIKE 'acprev_%')");
+        }
+        child.Kill(entireProcessTree: true);
+        await child.WaitForExitAsync();
+        await tx.RollbackAsync();
+    }
+    finally { if (!child.HasExited) { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); } }
+    await using var recovered = NewKernel();
+    await recovered.InitializeAsync();
+    var before = mode == "before-swap";
+    Assert(recovered.List().Single(m => m.Id == "probe").Version == (before ? "1.1.0" : "1.2.0") &&
+        await ProbeValue() == (before ? 8 : 9) &&
+        await Scalar<long>(core, "SELECT count(*) FROM ac_upgrades") == 0 &&
+        await Scalar<long>(provisioner, "SELECT count(*) FROM pg_database WHERE datname ~ '^ac(stage|prev)_'") == 0 &&
+        Directory.GetDirectories(root).Length == 2, $"process death {mode}: matching code, data, journal and files recovered");
+}
+
+await using (var final = NewKernel())
+{
+    await final.InitializeAsync();
+    await Reject(400, () => final.DeleteAsync("probe", "1.2.0", ""), "unconfirmed deletion");
+    await Reject(409, () => final.DeleteAsync("probe", "1.1.0", "probe"), "stale deletion");
+    await final.DeleteAsync("probe", "1.2.0", "probe");
+    Assert(final.List().Single().Id == "notes" && await Scalar<long>(provisioner, dbCount) == 1 &&
+        await Scalar<long>(provisioner, roleCount) == 1 && Directory.GetDirectories(root).Length == 1 &&
+        (await final.InvokeCapabilityAsync("notes","notes.count",json,_ => true)).GetProperty("count").GetInt32() == 1,
+        "confirmed deletion removed only target DB, role, files and registry entry");
 }
 
 namespace KernelSmoke
@@ -165,8 +286,19 @@ namespace KernelSmoke
     {
         public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
         {
-            ["count"] = (call, input, ct) => call.Broker.InvokeAsync("notes", "notes.count", input, ct)
+            ["count"] = (call, input, ct) => call.Broker.InvokeAsync("notes", "notes.count", input, ct),
+            ["who"] = Self,
+            ["directory"] = async (call, _, ct) => JsonSerializer.SerializeToElement((await call.FindUsersAsync("probe.inspect", ct)).Single().Username)
         };
+        public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } = new Dictionary<string, ModuleHandler> { ["probe.self"] = Self };
+        private static Task<JsonElement> Self(ModuleCall call, JsonElement _, CancellationToken ct)
+            => Task.FromResult(JsonSerializer.SerializeToElement(call.Actor.Username + ":" + call.Actor.Workplace));
+    }
+
+    public sealed class EmptyProbe : IAdminCoreModule
+    {
+        public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
+            { ["count"] = (call, input, ct) => call.Broker.InvokeAsync("notes", "notes.count", input, ct) };
         public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } = new Dictionary<string, ModuleHandler>();
     }
 }
