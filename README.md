@@ -6,28 +6,32 @@
 
 ## Демонстрація на OCI
 
-1. Відкрийте [AdminCore Web](https://130.61.220.57/) і ввійдіть як `demo`. На підготовленому ПК PowerShell може скопіювати пароль командою нижче. Він зберігається через Windows DPAPI під обліковим записом оператора. Після входу очистіть буфер командою `Set-Clipboard -Value ''`. Для адміністративного входу використовуйте `operator` та файл `oci-admin.xml` у тій самій директорії.
-
-   ```powershell
-   (Import-Clixml "$env:LOCALAPPDATA/AdminCore/operator/oci-user.xml").GetNetworkCredential().Password | Set-Clipboard
-   ```
+1. На підготовленому ПК відкрийте `credentials.txt` у корені директорії AdminCore. Це локальний файл для демонстрації. У ньому поле `server` містить адресу сервера, а в секціях `[demo]` і `[operator]` наведено `login` та `password` відповідних користувачів. Відкрийте [AdminCore Web](https://130.61.220.57/) і введіть дані із секції `[demo]`.
 
 2. Відкрийте **Нотатки**, введіть текст і натисніть **Зберегти**. Сервер уже містить по одному запису з кожного клієнта.
-3. Запустіть Windows-клієнт наведеною командою з кореня репозиторію. Готовий архів клієнта входить до приватного випуску `v1.0.0-stage1`. Його можна розпакувати та запустити на іншому Windows x64 ПК. Вкажіть ту саму HTTPS-адресу й увійдіть з тими самими обліковими даними.
+3. На робочому столі Windows двічі натисніть ярлик **AdminCore Desktop** (`AdminCore Desktop.lnk`). Він відкриває клієнт з адресою OCI `https://130.61.220.57`. Увійдіть з даними тієї самої секції `[demo]`. Для прямого запуску EXE виконайте команду з кореня директорії AdminCore. На іншому ПК з Windows x64 можна запустити клієнт із розпакованого архіву приватного випуску `v1.0.0-stage1`.
 
    ```powershell
    .\artifacts\desktop-win-x64\AdminCore.Desktop.exe --server https://130.61.220.57
    ```
 
 4. Виберіть **Нотатки** в меню Desktop, прочитайте запис і збережіть відповідь. У вебкомпоненті натисніть **Оновити список**.
-5. Для демонстрації станів відкрийте окремий браузерний сеанс як `operator`. У **Керуванні модулями** вимкніть Notes. Оновіть каталог звичайного користувача. Повторне ввімкнення і оновлення повертають записи. Імпорт із нуля демонструйте на новій локальній інсталяції. У робочій OCI-інсталяції повторний імпорт того самого ID повертає конфлікт.
-6. Щоб показати незалежний виклик публічної функції через Kernel, запустіть наведений PowerShell під обліковим записом оператора Windows. У відповідь виводиться кількість збережених нотаток. Якщо модуль вимкнений, маршрут брокера поверне HTTP 503.
+5. Для демонстрації станів відкрийте окремий браузерний сеанс і ввійдіть з даними секції `[operator]`. У **Керуванні модулями** вимкніть Notes. Оновіть каталог звичайного користувача. Повторне ввімкнення і оновлення повертають записи. Імпорт із нуля демонструйте на новій локальній інсталяції. У робочій OCI-інсталяції повторний імпорт того самого ID повертає конфлікт.
+6. Щоб викликати публічну функцію через Kernel, виконайте в PowerShell із кореня директорії AdminCore наведені команди. Вони входять як користувач із секції `[demo]`, показують кількість збережених нотаток і завершують сеанс. Якщо модуль вимкнений, маршрут брокера поверне HTTP 503.
 
    ```powershell
    $base = 'https://130.61.220.57'
-   $user = Import-Clixml "$env:LOCALAPPDATA/AdminCore/operator/oci-user.xml"
-   $body = @{username=$user.UserName; password=$user.GetNetworkCredential().Password} | ConvertTo-Json
-   $session = Invoke-RestMethod "$base/api/auth/login" -Method Post -Body $body -ContentType application/json
+   $section = ''
+   $demo = @{}
+   foreach ($line in (Get-Content -LiteralPath .\credentials.txt -Encoding utf8)) {
+       if ($line -match '^\s*\[([^\]]+)\]\s*$') { $section = $Matches[1]; continue }
+       if ($section -eq 'demo' -and $line -match '^\s*(login|password)\s*=(.*)$') {
+           $demo[$Matches[1]] = $Matches[2]
+       }
+   }
+   if (!$demo.login -or !$demo.password) { throw 'Перевірте секцію [demo] у credentials.txt.' }
+   $body = @{username=$demo.login; password=$demo.password} | ConvertTo-Json
+   $session = Invoke-RestMethod "$base/api/auth/login" -Method Post -Body $body -ContentType application/json -MaximumRedirection 0
    $headers = @{Authorization="Bearer $($session.token)"; 'X-AdminCore-Api'='1'}
    try { Invoke-RestMethod "$base/api/broker/notes/notes.count" -Method Post -Headers $headers -ContentType application/json -Body '{}' }
    finally { $null = Invoke-RestMethod "$base/api/auth/logout" -Method Post -Headers $headers }

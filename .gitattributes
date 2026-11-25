@@ -6,3 +6,4 @@
 Caddyfile text eol=lf
 *.ps1 text eol=lf
 *.tar.gz binary
+credentials.txt export-ignore

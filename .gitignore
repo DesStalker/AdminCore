@@ -3,6 +3,7 @@ obj/
 .vs/
 node_modules/
 artifacts/
+credentials.txt
 *.user
 .env
 .env.*
