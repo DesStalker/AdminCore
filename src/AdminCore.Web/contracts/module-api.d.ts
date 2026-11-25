@@ -1,5 +1,9 @@
 /** Version 1. The shell assigns client before connecting a module's custom element. */
 interface AdminCoreModuleClient {
+  readonly context: unknown;
+  can(permission: string): boolean;
+  hasCapability(moduleId:string, capability:string):boolean;
+  navigate(moduleId: string, context: unknown): Promise<void>;
   invoke<T>(action: string, input?: unknown): Promise<T>;
 }
 

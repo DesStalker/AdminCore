@@ -17,9 +17,9 @@ internal static class DesktopComponent
 
     private static readonly Dictionary<(string, string), Assembly> Assemblies = [];
 
-    public static async Task<Control> OpenAsync(ServerSession session, ModuleInfo module)
+    public static async Task<Control> OpenAsync(ServerSession session, ModuleInfo module, System.Text.Json.JsonElement? contextData = null)
     {
-        if (module.ApiVersion != ServerSession.ApiVersion)
+        if (module.ApiVersion is < 1 or > ServerSession.ApiVersion)
             throw new InvalidDataException("Версія API модуля несумісна з цим клієнтом.");
         string digest = module.DesktopSha256?.ToLowerInvariant() ?? "";
         if (digest.Length != 64 || !digest.All(Uri.IsHexDigit) || string.IsNullOrWhiteSpace(module.DesktopType))
@@ -40,7 +40,7 @@ internal static class DesktopComponent
             }
             if (bytes is null)
             {
-                bytes = await session.DownloadDesktopAsync(module.Id);
+                bytes = await session.DownloadDesktopAsync(module);
                 if (!Matches(bytes, digest))
                     throw new InvalidDataException("Контрольна сума отриманого Desktop-компонента не збігається.");
                 string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -60,7 +60,7 @@ internal static class DesktopComponent
         if (!typeof(IDesktopModule).IsAssignableFrom(type))
             throw new InvalidDataException("Точка входу не реалізує інтерфейс Desktop-модуля.");
         var plugin = (IDesktopModule)Activator.CreateInstance(type)!;
-        return plugin.CreateView(session.Bind(module.Id));
+        return plugin.CreateView(session.Bind(module,contextData));
     }
 
     private static bool Matches(byte[] bytes, string digest) =>

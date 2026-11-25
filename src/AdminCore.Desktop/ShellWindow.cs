@@ -4,15 +4,34 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using System.Text.Json;
 
 namespace AdminCore.Desktop;
 
 internal sealed class ShellWindow : Window
 {
-    private static readonly IBrush Ink = Brush.Parse("#182D37");
-    private static readonly IBrush Muted = Brush.Parse("#536B75");
-    private static readonly IBrush Accent = Brush.Parse("#096B67");
-    private static readonly IBrush Line = Brush.Parse("#D4E1DF");
+    private static readonly SolidColorBrush Ink = new(), Muted = new(), Line = new(), Canvas = new(), PanelBrush = new(), Soft = new();
+    private static readonly IBrush Accent = Brush.Parse("#800020");
+    private readonly DispatcherTimer timer = new() { Interval=TimeSpan.FromSeconds(15) };
+    private EventHandler? heartbeat;
+    private void ApplyPalette()
+    {
+        var dark=Application.Current?.ActualThemeVariant==ThemeVariant.Dark;
+        Ink.Color=Color.Parse(dark?"#F5EDF1":"#282125");
+        Muted.Color=Color.Parse(dark?"#C3B4BB":"#655960");
+        Line.Color=Color.Parse(dark?"#483B42":"#E0D7DA");
+        PanelBrush.Color=Color.Parse(dark?"#252125":"#FFFFFF");
+        Canvas.Color=Color.Parse(dark?"#19171A":"#F6F4F3");
+        Soft.Color=Color.Parse(dark?"#482936":"#F5E6EB");
+    }
+    private Button ThemeButton()
+    {
+        var button=ActionButton("Змінити тему","Theme");
+        button.Click+=(_,_)=>{DesktopApp.SwitchTheme();ApplyPalette();};
+        return button;
+    }
     private readonly TextBox server = new() { Watermark = "https://", MinWidth = 300 };
     private readonly TextBox username = new() { Watermark = "Ім’я користувача" };
     private readonly TextBox password = new() { PasswordChar = '●' };
@@ -22,11 +41,12 @@ internal sealed class ShellWindow : Window
     public ShellWindow(string? initialServer)
     {
         Title = "AdminCore";
-        Width = 1000;
-        Height = 690;
+        Width = 1180;
+        Height = 790;
         MinWidth = 620;
         MinHeight = 540;
-        Background = Brush.Parse("#F1F6F5");
+        ApplyPalette();
+        Background = Canvas;
         Foreground = Ink;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         server.Text = initialServer;
@@ -41,7 +61,7 @@ internal sealed class ShellWindow : Window
                 loginButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             }
         };
-        Closed += (_, _) => session?.Dispose();
+        Closed += (_, _) => { timer.Stop(); session?.Dispose(); };
         ShowLogin();
     }
 
@@ -49,6 +69,8 @@ internal sealed class ShellWindow : Window
 
     private void ShowLogin(string? statusMessage = null)
     {
+        timer.Stop();
+        if(heartbeat is not null) { timer.Tick-=heartbeat;heartbeat=null; }
         // Detach the reusable fields from their previous panel on sign-out.
         foreach (var field in new[] { server, username, password })
             if (field.Parent is Panel parent) parent.Children.Remove(field);
@@ -64,6 +86,7 @@ internal sealed class ShellWindow : Window
         form.Children.Add(Field("Користувач", username));
         form.Children.Add(Field("Пароль", password));
         form.Children.Add(loginButton);
+        form.Children.Add(ThemeButton());
         form.Children.Add(error);
         loginButton.Click += async (_, _) =>
         {
@@ -77,11 +100,11 @@ internal sealed class ShellWindow : Window
                     throw new ArgumentException("Введіть ім’я користувача та пароль.");
                 pending = new ServerSession(server.Text ?? "");
                 var user = await pending.LoginAsync(username.Text.Trim(), password.Text);
-                var modules = await pending.GetModulesAsync();
+                var beat = await pending.HeartbeatAsync();
                 session = pending;
                 pending = null;
                 password.Clear();
-                ShowWorkspace(user, modules);
+                ShowWorkspace(user, beat);
             }
             catch (Exception ex) { error.Text = ex.Message; }
             finally
@@ -94,11 +117,11 @@ internal sealed class ShellWindow : Window
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Width = 398, Padding = new Thickness(30), CornerRadius = new CornerRadius(12),
-            BorderBrush = Line, BorderThickness = new Thickness(1), Background = Brushes.White, Child = form
+            BorderBrush = Line, BorderThickness = new Thickness(1), Background = PanelBrush, Child = form
         };
     }
 
-    private void ShowWorkspace(SignedInUser user, ModuleInfo[] modules)
+    private void ShowWorkspace(SignedInUser user, Heartbeat initial)
     {
         loginButton = null;
         var connected = session!;
@@ -126,7 +149,23 @@ internal sealed class ShellWindow : Window
         PutRow(work, status, 1);
         PutRow(work, body, 2);
 
-        void ShowCatalog(ModuleInfo[] entries)
+        ModuleInfo[] entries=initial.Modules;
+        UserProfile currentProfile=initial.Profile;
+        string selected="";
+        async Task OpenModule(string id,JsonElement? data)
+        {
+            var entry=entries.FirstOrDefault(x=>x.Id==id && x.Enabled && x.Available);
+            if(entry is null)throw new InvalidOperationException("Цільовий модуль недоступний.");
+            var revision=++viewRevision;
+            selected=id;title.Text=entry.Name;version.Text=$"Версія {entry.Version}";status.Text="Відкриття…";body.Content=null;
+            try{
+                var view=await DesktopComponent.OpenAsync(connected,entry,data);
+                if(revision!=viewRevision)return;
+                body.Content=view;status.Text="";
+            }catch(Exception ex){if(revision==viewRevision)status.Text=ex.GetBaseException().Message;}
+        }
+        connected.Navigate=(id,data)=>OpenModule(id,data);
+        void ShowCatalog()
         {
             viewRevision++;
             menu.Children.Clear();
@@ -141,27 +180,45 @@ internal sealed class ShellWindow : Window
             {
                 var link = ActionButton(entry.Name, "Module-" + entry.Id);
                 link.HorizontalAlignment = HorizontalAlignment.Stretch;
-                link.Click += async (_, _) =>
-                {
-                    int revision = ++viewRevision;
-                    title.Text = entry.Name;
-                    version.Text = $"Версія {entry.Version}";
-                    status.Text = "Відкриття…";
-                    body.Content = null;
-                    try
-                    {
-                        var view = await DesktopComponent.OpenAsync(connected, entry);
-                        if (revision != viewRevision) return;
-                        body.Content = view;
-                        status.Text = "";
-                    }
-                    catch (Exception ex)
-                    {
-                        if (revision == viewRevision) status.Text = ex.GetBaseException().Message;
-                    }
-                };
+                link.Click += async (_, _) => await OpenModule(entry.Id,null);
                 menu.Children.Add(link);
             }
+        }
+        void OpenProfile() {
+            ++viewRevision;selected="@profile";title.Text="Профіль і налаштування";version.Text="";status.Text="";
+            var p=currentProfile;
+            var panel=new StackPanel {Spacing=13,Margin=new Thickness(20)};
+            foreach(var pair in new[]{("Логін",p.Username),("Ім’я",p.DisplayName),("Робоче місце",p.Workplace),("Контакти",p.Contact),
+                ("Примітки",p.Notes),("Тип облікового запису",p.IsAdmin?"Адміністратор":"Користувач")})
+                panel.Children.Add(Field(pair.Item1,Label(string.IsNullOrWhiteSpace(pair.Item2)?"—":pair.Item2,16)));
+            panel.Children.Add(ThemeButton());
+            body.Content=new ScrollViewer{Content=panel,Background=PanelBrush};
+        }
+        var admin=ActionButton("Адміністрування","Admin");
+        admin.IsVisible=currentProfile.IsAdmin;
+        admin.Click+=async (_,_)=>{
+            int revision=++viewRevision;selected="@admin";title.Text="Адміністрування";version.Text="";status.Text="";body.Content=null;
+            try{var control=await AdminPanel.OpenAsync(connected,this);if(revision==viewRevision)body.Content=control;}
+            catch(Exception ex){if(revision==viewRevision)status.Text=ex.GetBaseException().Message;}
+        };
+        bool polling=false;
+        async Task Sync(bool manual) {
+            if(polling || !ReferenceEquals(connected,session))return;
+            polling=true;
+            try {
+                var beat=await connected.HeartbeatAsync();
+                if(!ReferenceEquals(connected,session))return;
+                bool changed=!entries.Select(x=>(x.Id,x.Version,x.DesktopSha256)).SequenceEqual(beat.Modules.Select(x=>(x.Id,x.Version,x.DesktopSha256)))
+                    || currentProfile.Revision!=beat.Profile.Revision;
+                currentProfile=beat.Profile; entries=beat.Modules; admin.IsVisible=currentProfile.IsAdmin;
+                if(!changed && !manual)return;
+                var previous=selected;selected="";ShowCatalog();
+                if(previous=="@profile") OpenProfile();
+                else if(entries.Any(x=>x.Id==previous)) await OpenModule(previous,null);
+            }catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
+                connected.Dispose();session=null;ShowLogin("Сеанс завершився. Увійдіть знову.");
+            }catch(Exception ex){status.Text=ex.Message;}
+            finally{polling=false;}
         }
 
         var refresh = ActionButton("Оновити меню", "RefreshModules");
@@ -170,8 +227,7 @@ internal sealed class ShellWindow : Window
             refresh.IsEnabled = false;
             try
             {
-                var entries = await connected.GetModulesAsync();
-                if (ReferenceEquals(connected, session)) ShowCatalog(entries);
+                await Sync(true);
             }
             catch (Exception ex)
             {
@@ -198,18 +254,23 @@ internal sealed class ShellWindow : Window
             }
         };
         var account = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
+        var profile=ActionButton("Профіль і налаштування","Profile");
+        profile.Click+=(_,_)=>OpenProfile();
+        account.Children.Add(admin);
+        account.Children.Add(profile);
         account.Children.Add(refresh);
         account.Children.Add(Label(user.Username, 14));
         account.Children.Add(logout);
         DockPanel.SetDock(account, Dock.Bottom);
         sidebar.Children.Add(account);
         sidebar.Children.Add(new ScrollViewer { Content = menu });
-        var sideBorder = new Border { Child = sidebar, Background = Brushes.White,
+        var sideBorder = new Border { Child = sidebar, Background = PanelBrush,
             BorderThickness = new Thickness(0, 0, 1, 0), BorderBrush = Line };
         grid.Children.Add(sideBorder);
         Grid.SetColumn(work, 1);
         grid.Children.Add(work);
-        ShowCatalog(modules);
+        ShowCatalog();
+        heartbeat=async (_,_)=>await Sync(false);timer.Tick+=heartbeat;timer.Start();
         Content = grid;
     }
 
@@ -237,7 +298,7 @@ internal sealed class ShellWindow : Window
     private static TextBlock StatusText(string id)
     {
         var text = Label("", 14);
-        text.Foreground = Brush.Parse("#873918");
+        text.Foreground = Muted;
         Identify(text, id);
         return text;
     }
@@ -245,7 +306,7 @@ internal sealed class ShellWindow : Window
     private static Button ActionButton(string title, string id, bool primary = false)
     {
         var button = new Button { Content = title, Padding = new Thickness(12, 8),
-            CornerRadius = new CornerRadius(5), Background = primary ? Accent : Brush.Parse("#EAF3F1"),
+            CornerRadius = new CornerRadius(7), Background = primary ? Accent : Soft,
             Foreground = primary ? Brushes.White : Ink };
         Identify(button, id);
         return button;

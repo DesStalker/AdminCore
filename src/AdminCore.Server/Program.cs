@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using AdminCore.Kernel;
+using AdminCore.Contracts;
 using AdminCore.Server;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
@@ -79,9 +80,9 @@ app.Use(async (context, next) =>
     var account = await accounts.ResolveAsync(token, context.RequestAborted);
     if (account is null) { await Error(context, 401, "Authentication required."); return; }
     if (access.Admin && !account.IsAdmin) { await Error(context, 403, "Administrator access required."); return; }
-    if (context.Request.Headers["X-AdminCore-Api"].ToString() != "1")
+    if (context.Request.Headers["X-AdminCore-Api"].ToString() is not ("1" or "2"))
     {
-        await Error(context, 426, "AdminCore API version 1 required."); return;
+        await Error(context, 426, "Потрібна сумісна версія API AdminCore (1 або 2)."); return;
     }
     context.Items[typeof(Account)] = account;
     await next(context);
@@ -92,12 +93,15 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     await db.OpenAsync(ct);
     return Results.Ok(new { status = "ok" });
 });
-app.MapGet("/api/version", () => new { apiVersion = 1, version = "1.0.0" });
-app.MapPost("/api/auth/login", async (Login input, CancellationToken ct) =>
+app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
+    minApiVersion = 1, version = "2.0.0" });
+app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
+    var requested = r.Headers["X-AdminCore-Api"].ToString();
+    if (requested is not ("" or "1" or "2")) return Results.StatusCode(426);
     var result = await accounts.LoginAsync(input, ct);
     return result is { } login
-        ? Results.Ok(new { login.Token, login.Account.Username, login.Account.IsAdmin, apiVersion = 1 })
+        ? Results.Ok(new { login.Token, login.Account.Username, login.Account.IsAdmin, login.Account.Permissions, apiVersion = requested == "2" ? 2 : 1 })
         : Results.Json(new { error = "Invalid login or password." }, statusCode: 401);
 }).RequireRateLimiting("login");
 var user = app.MapGroup("/api").WithMetadata(new Access(false));
@@ -107,16 +111,38 @@ user.MapPost("/auth/logout", async (HttpContext h, CancellationToken ct) =>
     return Results.NoContent();
 });
 user.MapGet("/settings", async (CancellationToken ct) => new { platformName = await accounts.GetNameAsync(ct) });
-user.MapGet("/modules", (HttpContext h) => kernel.List().Where(m => m.Available && m.Enabled && Current(h).Allows(m.Permission)));
-user.MapGet("/modules/{id}/assets/{kind}", (string id, string kind, HttpContext h) =>
+IEnumerable<ModuleInfo> Catalog(HttpContext h) => kernel.List().Where(m => m.Available && m.Enabled &&
+    (m.ApiVersion == 1 || h.Request.Headers["X-AdminCore-Api"] == "2") && Current(h).Allows(m.Permission));
+ModuleActor Actor(HttpContext h)
 {
-    var asset = kernel.GetAsset(id, kind, Current(h).Allows);
-    return Results.File(asset.Path, asset.ContentType);
+    var a = Current(h);
+    return new(a.Username,a.IsAdmin,a.Permissions,a.DisplayName,a.Workplace,a.Contact,a.Notes, (permission,ct) =>
+    {
+        var module = kernel.List().FirstOrDefault(m => m.Available && m.Enabled &&
+            m.ActionPermissions.Values.Contains(permission) && a.Allows(m.Permission) && a.Allows(permission));
+        if (module is null) throw new ModuleForbiddenException("Недостатньо прав для перегляду відповідальних.");
+        return accounts.EligibleAsync(permission,module.Permission,ct);
+    });
+}
+string? ModuleVersion(HttpContext h,string id)
+{
+    if (h.Request.Headers["X-AdminCore-Api"] != "2" && kernel.List().Any(m => m.Id == id && m.ApiVersion > 1))
+        throw new KernelException(426,"Модуль потребує новішого клієнта.");
+    return h.Request.Headers["X-AdminCore-Module-Version"].FirstOrDefault();
+}
+user.MapGet("/modules", Catalog);
+user.MapGet("/profile", (HttpContext h) => Current(h));
+user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
+    serverVersion = "2.0.0", profile = Current(h), modules = Catalog(h) });
+user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
+{
+    var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct);
+    return Results.Bytes(asset.Bytes, asset.ContentType);
 });
 user.MapPost("/modules/{id}/actions/{action}", (string id, string action, JsonElement input, HttpContext h, CancellationToken ct) =>
-    kernel.InvokeAsync(id, action, input, Current(h).Allows, ct));
+    kernel.InvokeAsync(id, action, input, Actor(h), ModuleVersion(h,id), ct));
 user.MapPost("/broker/{id}/{capability}", (string id, string capability, JsonElement input, HttpContext h, CancellationToken ct) =>
-    kernel.InvokeCapabilityAsync(id, capability, input, Current(h).Allows, ct));
+    kernel.InvokeCapabilityAsync(id, capability, input, Actor(h), ModuleVersion(h,id), ct));
 var admin = app.MapGroup("/api/admin").WithMetadata(new Access(true));
 admin.MapPut("/settings/platform-name", async (JsonElement input, CancellationToken ct) =>
 {
@@ -130,16 +156,30 @@ admin.MapPut("/settings/platform-name", async (JsonElement input, CancellationTo
 admin.MapGet("/modules", () => kernel.List());
 admin.MapPost("/modules/import", async (HttpRequest request, CancellationToken ct) =>
     Results.Ok(await kernel.ImportAsync(request.Body, ct)));
+admin.MapPut("/modules/{id}/package", (string id, HttpRequest r, CancellationToken ct) =>
+    kernel.UpgradeAsync(id,r.Headers["X-AdminCore-Module-Version"].ToString(),r.Body,ct));
+admin.MapDelete("/modules/{id}", async (string id, HttpRequest r, CancellationToken ct) =>
+{
+    await kernel.DeleteAsync(id,r.Headers["X-AdminCore-Module-Version"].ToString(),r.Headers["X-Confirm-Module"].ToString(),ct);
+    return Results.NoContent();
+});
 admin.MapPut("/modules/{id}/enabled", async (string id, Toggle input, CancellationToken ct) =>
     input.Enabled.HasValue ? Results.Ok(await kernel.SetEnabledAsync(id, input.Enabled.Value, ct)) : Results.BadRequest(new { error = "enabled required." }));
 admin.MapPost("/users", async (CreateAccount input, CancellationToken ct) =>
 {
     try
     {
-        return await accounts.CreateAsync(input.Username, input.Password, false, input.Permissions ?? [], ct)
+        return await accounts.CreateAsync(input.Username, input.Password, input.IsAdmin, input.Permissions ?? [], ct,
+            input.DisplayName,input.Workplace,input.Contact,input.Notes)
             ? Results.StatusCode(201) : Results.Conflict(new { error = "Username already exists." });
     }
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+});
+admin.MapGet("/users", (CancellationToken ct) => accounts.ListAsync(ct));
+admin.MapPut("/users/{username}", async (string username, AccountEdit input, CancellationToken ct) =>
+{
+    try { return Results.Ok(await accounts.EditAsync(username,input,ct)); }
+    catch (ArgumentException ex) { return Results.BadRequest(new { error=ex.Message }); }
 });
 await app.RunAsync();
 

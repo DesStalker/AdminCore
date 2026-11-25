@@ -6,15 +6,19 @@ using Npgsql;
 
 namespace AdminCore.Server;
 
-internal sealed record Account(string Username, bool IsAdmin, string[] Permissions)
+internal sealed record Account(string Username, bool IsAdmin, string[] Permissions,
+    string DisplayName = "", string Workplace = "", string Contact = "", string Notes = "", bool Active = true, long Revision = 1)
 {
     public bool Allows(string permission) => IsAdmin || Permissions.Contains(permission, StringComparer.Ordinal);
 }
 
 internal sealed record Login(string Username, string Password);
-internal sealed record CreateAccount(string Username, string Password, string[]? Permissions);
+internal sealed record CreateAccount(string Username, string Password, string[]? Permissions, bool IsAdmin = false,
+    string? DisplayName = null, string? Workplace = null, string? Contact = null, string? Notes = null);
+internal sealed record AccountEdit(bool? IsAdmin, bool? Active, string[]? Permissions, string? DisplayName,
+    string? Workplace, string? Contact, string? Notes, long? Revision, string? Password);
 
-internal sealed class Accounts(string connection)
+internal sealed partial class Accounts(string connection)
 {
     private readonly PasswordHasher<string> passwords = new();
     private readonly string dummy = new PasswordHasher<string>().HashPassword("", Guid.NewGuid().ToString());
@@ -31,29 +35,37 @@ internal sealed class Accounts(string connection)
                 token_hash bytea PRIMARY KEY, username text NOT NULL REFERENCES core_accounts ON DELETE CASCADE,
                 expires_at timestamptz NOT NULL);
             CREATE INDEX IF NOT EXISTS core_sessions_expiry ON core_sessions(expires_at);
+            ALTER TABLE core_accounts ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS workplace text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS contact text NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true,
+                ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
             CREATE TABLE IF NOT EXISTS core_settings (name text PRIMARY KEY, value jsonb NOT NULL);
             INSERT INTO core_settings VALUES ('platform.name','"AdminCore"') ON CONFLICT DO NOTHING;
             """, db);
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task<bool> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct)
+    public async Task<bool> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct,
+        string? displayName = null, string? workplace = null, string? contact = null, string? notes = null)
     {
         if (username is null || !Regex.IsMatch(username, @"\A[a-zA-Z0-9._-]{1,64}\z") ||
             password is null || password.Length is < 12 or > 256 || permissions.Length > 64 ||
             permissions.Any(p => p is null || !Regex.IsMatch(p, @"\A[a-z0-9][a-z0-9._-]{0,95}\z")))
             throw new ArgumentException("Use a 1–64 character login, a 12–256 character password and valid permission identifiers.");
         username = username.ToLowerInvariant();
+        ValidateProfile(displayName, workplace, contact, notes);
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
         await using var cmd = new NpgsqlCommand("""
-            INSERT INTO core_accounts(username,password_hash,is_admin,permissions) VALUES ($1,$2,$3,$4)
+            INSERT INTO core_accounts(username,password_hash,is_admin,permissions,display_name,workplace,contact,notes)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
             ON CONFLICT (username) DO NOTHING
             """, db);
         cmd.Parameters.AddWithValue(username);
         cmd.Parameters.AddWithValue(passwords.HashPassword(username, password));
         cmd.Parameters.AddWithValue(admin);
         cmd.Parameters.AddWithValue(permissions.Distinct().ToArray());
+        foreach (var field in new[] {displayName, workplace, contact, notes}) cmd.Parameters.AddWithValue(field?.Trim() ?? "");
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 
@@ -64,9 +76,10 @@ internal sealed class Accounts(string connection)
         var username = input.Username.ToLowerInvariant();
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
         Account? account = null;
         var hash = dummy;
-        await using (var cmd = new NpgsqlCommand("SELECT password_hash,is_admin,permissions FROM core_accounts WHERE username=$1", db))
+        await using (var cmd = new NpgsqlCommand("SELECT password_hash,is_admin,permissions FROM core_accounts WHERE username=$1 AND active FOR SHARE", db))
         {
             cmd.Parameters.AddWithValue(username);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
@@ -85,6 +98,7 @@ internal sealed class Accounts(string connection)
         insert.Parameters.AddWithValue(Digest(token));
         insert.Parameters.AddWithValue(username);
         await insert.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
         return (account, token);
     }
 
@@ -111,13 +125,10 @@ internal sealed class Accounts(string connection)
         if (token.Length != 64) return null;
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("""
-            SELECT a.username,a.is_admin,a.permissions FROM core_sessions s
-            JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now()
-            """, db);
+        await using var cmd = new NpgsqlCommand($"SELECT {Columns} FROM core_sessions s JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now() AND a.active", db);
         cmd.Parameters.AddWithValue(Digest(token));
         await using var rows = await cmd.ExecuteReaderAsync(ct);
-        return await rows.ReadAsync(ct) ? new(rows.GetString(0), rows.GetBoolean(1), rows.GetFieldValue<string[]>(2)) : null;
+        return await rows.ReadAsync(ct) ? ReadAccount(rows) : null;
     }
 
     public async Task LogoutAsync(string token, CancellationToken ct)

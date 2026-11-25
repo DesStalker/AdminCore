@@ -18,7 +18,18 @@ public sealed class DesktopApp : Application
     public override void Initialize()
     {
         RequestedThemeVariant = ThemeVariant.Light;
+        try { if (File.Exists(Preference) && File.ReadAllText(Preference).Trim()=="dark") RequestedThemeVariant=ThemeVariant.Dark; }
+        catch (IOException) { }
         Styles.Add(new FluentTheme());
+    }
+    private static string Preference => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AdminCore","Desktop","appearance.txt");
+    internal static void SwitchTheme()
+    {
+        var app=Application.Current!;
+        bool dark=app.ActualThemeVariant!=ThemeVariant.Dark;
+        app.RequestedThemeVariant=dark?ThemeVariant.Dark:ThemeVariant.Light;
+        try { Directory.CreateDirectory(Path.GetDirectoryName(Preference)!);File.WriteAllText(Preference,dark?"dark":"light"); }
+        catch(IOException) { }
     }
 
     public override void OnFrameworkInitializationCompleted()

@@ -6,14 +6,20 @@ using AdminCore.Desktop.Contracts;
 namespace AdminCore.Desktop;
 
 internal sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string DesktopType,
-    string DesktopSha256, bool Enabled, bool Available);
+    string DesktopSha256, bool Enabled, bool Available, string Permission, string[] Capabilities, Dictionary<string,string> CapabilityPermissions);
 
 internal sealed record SignedInUser(string Token, string Username, bool IsAdmin, int ApiVersion);
+internal sealed record UserProfile(string Username, bool IsAdmin, string[] Permissions, string DisplayName, string Workplace,
+    string Contact, string Notes, bool Active, long Revision);
+internal sealed record Heartbeat(int ApiVersion,string ServerVersion,UserProfile Profile,ModuleInfo[] Modules);
 
 internal sealed class ServerSession : IDisposable
 {
     private sealed record ServerVersion(int ApiVersion);
-    public const int ApiVersion = 1;
+    public const int ApiVersion = 2;
+    public UserProfile? Profile { get; private set; }
+    private ModuleInfo[] available=[];
+    public Func<string, JsonElement, Task>? Navigate { get; set; }
     public Uri Origin { get; }
     private readonly HttpClient http;
 
@@ -57,12 +63,35 @@ internal sealed class ServerSession : IDisposable
         using var response = await http.PostAsync("api/auth/logout", null);
         await EnsureSuccessAsync(response, default);
     }
+    public async Task<T> GetAsync<T>(string relativePath) {
+        using var response=await http.GetAsync(relativePath);
+        return await ReadAsync<T>(response);
+    }
+    public async Task<JsonElement?> SendAsync(HttpMethod method,string relativePath,HttpContent? content=null,Dictionary<string,string>? headers=null) {
+        using var request=new HttpRequestMessage(method,relativePath){Content=content};
+        if(headers is not null) foreach(var (name,value) in headers) request.Headers.Add(name,value);
+        using var response=await http.SendAsync(request);
+        await EnsureSuccessAsync(response,default);
+        if(response.StatusCode==System.Net.HttpStatusCode.NoContent || response.Content.Headers.ContentLength==0) return null;
+        var bytes=await response.Content.ReadAsByteArrayAsync();
+        return bytes.Length==0?null:JsonSerializer.Deserialize<JsonElement>(bytes);
+    }
 
-    public async Task<byte[]> DownloadDesktopAsync(string moduleId)
+    public async Task<Heartbeat> HeartbeatAsync()
+    {
+        using var response = await http.GetAsync("api/heartbeat");
+        var beat = await ReadAsync<Heartbeat>(response);
+        if (beat.ApiVersion != ApiVersion) throw new InvalidDataException("Сервер вимагає оновити клієнт.");
+        Profile=beat.Profile;
+        available=beat.Modules;
+        return beat;
+    }
+    public async Task<byte[]> DownloadDesktopAsync(ModuleInfo module)
     {
         const int limit = 32 * 1024 * 1024;
-        string path = $"api/modules/{Uri.EscapeDataString(moduleId)}/assets/desktop";
-        using var response = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get,$"api/modules/{Uri.EscapeDataString(module.Id)}/assets/desktop");
+        request.Headers.Add("X-AdminCore-Module-Version",module.Version);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         await EnsureSuccessAsync(response, default);
         if (response.Content.Headers.ContentLength > limit)
             throw new InvalidDataException("Desktop-компонент перевищує 32 МіБ.");
@@ -80,15 +109,23 @@ internal sealed class ServerSession : IDisposable
         return output.ToArray();
     }
 
-    public IModuleClient Bind(string moduleId) => new ModuleClient(http, moduleId);
+    public IModuleClient Bind(ModuleInfo module, JsonElement? context) => new ModuleClient(this, module,context);
 
-    private sealed class ModuleClient(HttpClient http, string moduleId) : IModuleClient
+    private sealed class ModuleClient(ServerSession session, ModuleInfo module, JsonElement? context) : IModuleClient
     {
+        public JsonElement? Context => context;
+        public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Permissions.Contains(permission));
+        public bool HasCapability(string moduleId,string capability) => session.available.FirstOrDefault(m=>m.Id==moduleId) is { } target &&
+            target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability,target.Permission));
+        public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId,data.Clone())
+            ?? throw new InvalidOperationException("Навігація недоступна.");
         public async Task<T> InvokeAsync<T>(string operation, object? arguments = null,
             CancellationToken cancellationToken = default)
         {
-            string path = $"api/modules/{Uri.EscapeDataString(moduleId)}/actions/{Uri.EscapeDataString(operation)}";
-            using var response = await http.PostAsJsonAsync(path, arguments ?? new object(), cancellationToken);
+            string path = $"api/modules/{Uri.EscapeDataString(module.Id)}/actions/{Uri.EscapeDataString(operation)}";
+            using var request = new HttpRequestMessage(HttpMethod.Post,path) { Content=JsonContent.Create(arguments ?? new object()) };
+            request.Headers.Add("X-AdminCore-Module-Version",module.Version);
+            using var response = await session.http.SendAsync(request,cancellationToken);
             return await ReadAsync<T>(response, cancellationToken);
         }
     }
