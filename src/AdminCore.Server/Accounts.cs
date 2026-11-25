@@ -9,6 +9,8 @@ namespace AdminCore.Server;
 internal sealed record Account(string Username, bool IsAdmin, string[] Permissions,
     string DisplayName = "", string Workplace = "", string Contact = "", string Notes = "", bool Active = true, long Revision = 1)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AccessRestricted { get; init; }
     public bool Allows(string permission) => IsAdmin || Permissions.Contains(permission, StringComparer.Ordinal);
 }
 
@@ -20,6 +22,7 @@ internal sealed record AccountEdit(bool? IsAdmin, bool? Active, string[]? Permis
 
 internal sealed partial class Accounts(string connection)
 {
+    private const string Restriction = "(SELECT value::boolean FROM core_settings WHERE name='access.restricted')";
     private readonly PasswordHasher<string> passwords = new();
     private readonly string dummy = new PasswordHasher<string>().HashPassword("", Guid.NewGuid().ToString());
 
@@ -41,6 +44,7 @@ internal sealed partial class Accounts(string connection)
                 ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
             CREATE TABLE IF NOT EXISTS core_settings (name text PRIMARY KEY, value jsonb NOT NULL);
             INSERT INTO core_settings VALUES ('platform.name','"AdminCore"') ON CONFLICT DO NOTHING;
+            INSERT INTO core_settings VALUES ('access.restricted','false') ON CONFLICT DO NOTHING;
             """, db);
         await cmd.ExecuteNonQueryAsync();
     }
@@ -79,18 +83,19 @@ internal sealed partial class Accounts(string connection)
         await using var tx = await db.BeginTransactionAsync(ct);
         Account? account = null;
         var hash = dummy;
-        await using (var cmd = new NpgsqlCommand("SELECT password_hash,is_admin,permissions FROM core_accounts WHERE username=$1 AND active FOR SHARE", db))
+        await using (var cmd = new NpgsqlCommand($"SELECT password_hash,is_admin,permissions,{Restriction} FROM core_accounts WHERE username=$1 AND active FOR SHARE", db))
         {
             cmd.Parameters.AddWithValue(username);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             if (await rows.ReadAsync(ct))
             {
                 hash = rows.GetString(0);
-                account = new(username, rows.GetBoolean(1), rows.GetFieldValue<string[]>(2));
+                account = new(username, rows.GetBoolean(1), rows.GetFieldValue<string[]>(2)) { AccessRestricted = rows.GetBoolean(3) };
             }
         }
         if (passwords.VerifyHashedPassword(username, hash, input.Password) == PasswordVerificationResult.Failed || account is null)
             return null;
+        if (!account.IsAdmin && account.AccessRestricted) throw new UserAccessRestrictedException();
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         await using var expired = new NpgsqlCommand("DELETE FROM core_sessions WHERE expires_at <= now()", db);
         await expired.ExecuteNonQueryAsync(ct);
@@ -125,10 +130,10 @@ internal sealed partial class Accounts(string connection)
         if (token.Length != 64) return null;
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand($"SELECT {Columns} FROM core_sessions s JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now() AND a.active", db);
+        await using var cmd = new NpgsqlCommand($"SELECT {Columns},{Restriction} FROM core_sessions s JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now() AND a.active", db);
         cmd.Parameters.AddWithValue(Digest(token));
         await using var rows = await cmd.ExecuteReaderAsync(ct);
-        return await rows.ReadAsync(ct) ? ReadAccount(rows) : null;
+        return await rows.ReadAsync(ct) ? ReadAccount(rows) with { AccessRestricted = rows.GetBoolean(9) } : null;
     }
 
     public async Task LogoutAsync(string token, CancellationToken ct)
@@ -160,5 +165,16 @@ internal sealed partial class Accounts(string connection)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task SetRestrictionAsync(bool restricted, CancellationToken ct)
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("UPDATE core_settings SET value=to_jsonb($1::boolean) WHERE name='access.restricted'", db);
+        cmd.Parameters.AddWithValue(restricted);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     private static byte[] Digest(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 }
+
+internal sealed class UserAccessRestrictedException : Exception;

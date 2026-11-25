@@ -6,6 +6,7 @@ namespace AdminCore.Kernel;
 public sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string Permission,
     bool Enabled, bool Available, string WebTag, string DesktopType, string DesktopSha256, string[] Capabilities)
 {
+    public string Icon { get; init; } = "module";
     public IReadOnlyDictionary<string, string> ActionPermissions { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, string> CapabilityPermissions { get; init; } = new Dictionary<string, string>();
 }
@@ -21,7 +22,7 @@ public sealed class KernelException(int statusCode, string message, Exception? i
 internal sealed record Manifest(string Id, string Name, string Version, int ApiVersion, string Permission,
     string Backend, string BackendType, string Web, string WebTag, string Desktop, string DesktopType,
     string Database, string[] Capabilities, Dictionary<string, string>? ActionPermissions = null,
-    Dictionary<string, string>? CapabilityPermissions = null, Dictionary<string, string>? Upgrades = null)
+    Dictionary<string, string>? CapabilityPermissions = null, Dictionary<string, string>? Upgrades = null, string? Icon = null)
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -37,7 +38,7 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         catch (JsonException) { throw new KernelException(400, "Invalid manifest JSON."); }
 
         if (m is null || !Identifier(m.Id) || m.Id.Contains('.') || m.Id.Length > 40 ||
-            string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 100 ||
+            string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 100 || (m.Icon is not null && !Identifier(m.Icon)) ||
             !System.Version.TryParse(m.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
             m.ApiVersion is not (1 or 2) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
             !TypeName(m.BackendType) || !TypeName(m.DesktopType) ||

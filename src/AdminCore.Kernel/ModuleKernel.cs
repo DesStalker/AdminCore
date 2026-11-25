@@ -15,6 +15,7 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
         internal ModuleInfo Info(bool loaded) => new(Manifest.Id, Manifest.Name, Manifest.Version, Manifest.ApiVersion,
             Manifest.Permission, Enabled, Enabled && loaded, Manifest.WebTag, Manifest.DesktopType, Hash, Manifest.Capabilities.ToArray())
             {
+                Icon = Manifest.Icon ?? "module",
                 ActionPermissions = Manifest.ActionPermissions?.ToDictionary() ?? new(),
                 CapabilityPermissions = Manifest.CapabilityPermissions?.ToDictionary() ?? new()
             };

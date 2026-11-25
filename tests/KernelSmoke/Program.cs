@@ -145,6 +145,7 @@ await using (var kernel = NewKernel())
             Database = $"acdb_{key:N}", Username = $"acrole_{key:N}",
             Password = await Scalar<string>(core, "SELECT db_password FROM ac_installations WHERE module_id=$1", id)
         };
+        if (login.Host?.StartsWith('/') == true) login.Host = "127.0.0.1";
         Assert(await Scalar<bool>(login.ConnectionString, "SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) FROM pg_roles WHERE rolname=current_user"),
             $"{id} can connect to own DB with ordinary privileges");
         foreach (var forbidden in new[] { $"acdb_{otherKey:N}", new NpgsqlConnectionStringBuilder(core).Database!, "postgres", "template1" })
@@ -221,6 +222,7 @@ async Task<int> ProbeValue()
         Password = await Scalar<string>(core, "SELECT db_password FROM ac_installations WHERE module_id='probe'"),
         Pooling = false
     };
+    if (cs.Host?.StartsWith('/') == true) cs.Host = "127.0.0.1";
     return await Scalar<int>(cs.ConnectionString, "SELECT id FROM probe");
 }
 

@@ -1,2 +1,2 @@
--- The 1.1.0 UI adopts the host theme. The 1.0.0 database schema is compatible.
+-- Both prior versions use the same Notes schema.
 SELECT 1;

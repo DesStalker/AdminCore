@@ -1,212 +1,194 @@
-import { accountsPanel, profilePanel } from "./people.js";
-import type { Profile } from "./people.js";
-interface Session { token: string; username: string; isAdmin: boolean; apiVersion: number; permissions:string[] }
-interface ModuleInfo {
-  id: string; name: string; version: string; apiVersion: number; enabled: boolean;
-  available: boolean; webTag: string;
-  permission:string; capabilities:string[]; actionPermissions:Record<string,string>; capabilityPermissions:Record<string,string>;
-}
+import {accountsPanel, profilePanel, settingsPanel, Profile} from './people.js';
+import {catalogPanel} from './catalog.js';
+import {action, brand, element, icon, initials, json, message, ModuleInfo} from './ui.js';
 
-const apiVersion = 2;
-function toggleTheme() {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem("admincore.theme",next);
-}
-document.documentElement.dataset.theme = localStorage.getItem("admincore.theme") ??
-  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-const brand = '<div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AdminCore</div>';
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Не вдалося виконати дію.";
-}
-
-function button(label: string, css: string, press: () => void): HTMLButtonElement {
-  const result = document.createElement("button");
-  result.type = "button";
-  result.textContent = label;
-  result.className = css;
-  result.addEventListener("click", press);
-  return result;
-}
+interface Session {token:string; username:string; isAdmin:boolean; permissions:string[]; apiVersion:number}
+interface Beat {modules:ModuleInfo[]; profile:Profile; apiVersion:number}
+const apiVersion=2;
+document.documentElement.dataset.theme=localStorage.getItem('admincore.theme')??(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
 
 class AdminCoreShell extends HTMLElement {
-  private session?: Session;
-  private modules: ModuleInfo[] = [];
-  private readonly webComponents = new Map<string, {source: string; ready: Promise<void>}>();
-  private view = "";
-  private generation = 0;
-  private polling = false;
+  private session?:Session;
+  private modules:ModuleInfo[]=[];
+  private readonly webComponents=new Map<string,{source:string;ready:Promise<void>}>();
+  private view='';
+  private generation=0;
+  private polling=false;
   private profile?:Profile;
-  private timer = 0;
-
-  connectedCallback() {
+  private workspaceName='Робочий простір';
+  private timer=0;
+  private lastViewKey() {return 'admincore.view.'+this.session?.username;}
+  connectedCallback(){
     this.showLogin();
     this.timer=window.setInterval(()=>void this.heartbeat(),15000);
   }
-  disconnectedCallback() { clearInterval(this.timer); }
-  private async heartbeat() {
+  disconnectedCallback(){clearInterval(this.timer);}
+  private themeButton(){
+    const setIcon=(node:HTMLButtonElement)=>node.innerHTML=icon(document.documentElement.dataset.theme==='dark'?'sun':'moon');
+    const theme=action('','icon-button theme',()=>{
+      const value=document.documentElement.dataset.theme==='dark'?'light':'dark';
+      document.documentElement.dataset.theme=value;localStorage.setItem('admincore.theme',value);
+      this.querySelectorAll<HTMLButtonElement>('button.theme').forEach(setIcon);
+    });
+    theme.title='Змінити тему';theme.setAttribute('aria-label',theme.title);setIcon(theme);
+    return theme;
+  }
+  private async request(path:string,options:RequestInit={}){
+    const headers=new Headers(options.headers);
     const session=this.session;
-    if (!session || this.polling) return;
+    headers.set('X-AdminCore-Api',String(apiVersion));
+    if(session)headers.set('Authorization','Bearer '+session.token);
+    let response:Response;
+    try{response=await fetch(path,{...options,headers,cache:'no-store',redirect:'error'});}
+    catch{this.connection(false);throw new Error('Сервер недоступний. Перевірте підключення.');}
+    this.connection(true);
+    if(response.ok)return response;
+    const detail=await response.json().catch(()=>({}));
+    const msg=detail.code==='access_restricted'?detail.error:
+      response.status===401?(session?'Сеанс завершився. Увійдіть знову.':'Перевірте логін і пароль.'):
+      response.status===429?'Забагато спроб входу. Зачекайте хвилину.':
+      (detail.error??detail.detail??detail.title??('Помилка сервера (HTTP '+response.status+').'));
+    if(session&&session===this.session&&(response.status===401||detail.code==='access_restricted'))this.showLogin(msg);
+    throw new Error(msg);
+  }
+  private connection(ok:boolean){
+    const indicator=this.querySelector<HTMLElement>('.connection');
+    if(ok && indicator?.dataset.online==='false'){
+      const notice=this.querySelector('.content>.feedback');
+      if(notice?.textContent==='Сервер недоступний. Перевірте підключення.')notice.replaceChildren();
+    }
+    if(indicator){indicator.dataset.online=String(ok);indicator.textContent=ok?'Підключено':'Немає зв’язку';}
+  }
+  private async heartbeat(){
+    const session=this.session;
+    if(!session||this.polling)return;
     this.polling=true;
-    try {
-      const beat=await (await this.request("/api/heartbeat")).json();
-      if (session!==this.session) return;
-      if (beat.apiVersion!==apiVersion) { this.showLogin("Потрібно оновити сторінку."); return; }
-      const changed=JSON.stringify(this.modules)!==JSON.stringify(beat.modules) ||
-        JSON.stringify(this.profile)!==JSON.stringify(beat.profile);
-      this.profile=beat.profile;
-      session.isAdmin=beat.profile.isAdmin; session.permissions=beat.profile.permissions;
-      if (changed) await this.loadModules(this.view);
-    } catch(e) { if (session===this.session) this.feedback(e); }
-    finally { this.polling=false; }
+    try{
+      const beat:Beat=await(await this.request('/api/heartbeat')).json();
+      if(session!==this.session)return;
+      if(beat.apiVersion!==apiVersion){this.showLogin('Потрібно оновити вебклієнт. Перезавантажте сторінку.');return;}
+      const catalogChanged=JSON.stringify(this.modules)!==JSON.stringify(this.sorted(beat.modules));
+      const profileChanged=JSON.stringify(this.profile)!==JSON.stringify(beat.profile);
+      if(!catalogChanged&&!profileChanged)return;
+      const old=this.modules.find(m=>m.id===this.view);
+      const rightsChanged=session.isAdmin!==beat.profile.isAdmin||JSON.stringify(session.permissions)!==JSON.stringify(beat.profile.permissions);
+      this.profile=beat.profile;session.permissions=beat.profile.permissions;session.isAdmin=beat.profile.isAdmin;
+      this.modules=this.sorted(beat.modules);this.navigation();
+      const next=this.modules.find(m=>m.id===this.view);
+      if((old&&!next)||(['@admin','@users','@settings'].includes(this.view)&&!session.isAdmin)) {
+        await this.openDefault();this.feedback(new Error('Доступ до попереднього розділу змінився.'));
+      } else if(old&&next&&old.version!==next.version) {
+        this.feedback(new Error('Доступна нова версія модуля. Збережіть чернетку та перезавантажте сторінку.'),true);
+      } else if(this.view==='@profile'&&profileChanged){await this.open('@profile');}
+      else if(next&&(rightsChanged||catalogChanged)){
+        const component=this.querySelector('.body')?.firstElementChild;
+        component?.dispatchEvent(new Event('admincore-access'));
+      } else if(!this.view&&this.modules.length)await this.openDefault();
+    }catch(e){if(session===this.session)this.feedback(e);}
+    finally{this.polling=false;}
   }
-
-  private async request(path: string, options: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(options.headers);
-    const session = this.session;
-    headers.set("X-AdminCore-Api", String(apiVersion));
-    if (session) headers.set("Authorization", "Bearer " + session.token);
-    let res: Response;
-    try {
-      res = await fetch(path, { ...options, headers, cache: "no-store", redirect: "error" });
-    } catch {
-      throw new Error("Не вдалося з’єднатися із сервером. Перевірте підключення.");
+  private sorted(modules:ModuleInfo[]){return modules.filter(m=>m.enabled&&m.available&&m.apiVersion<=apiVersion).sort((a,b)=>a.name.localeCompare(b.name,'uk'));}
+  private showLogin(reason=''){
+    this.generation++;this.session=undefined;this.profile=undefined;this.modules=[];this.view='';
+    document.querySelectorAll('dialog[open]').forEach(d=>(d as HTMLDialogElement).close());
+    this.innerHTML='<main class="login"><header>'+brand+'</header><section class="login-box"><div class="login-emblem" aria-hidden="true">'+brand+'</div><h1>Вхід до системи</h1><div class="login-host">'+icon('server',15)+'<span></span></div><form><label>Ім’я користувача<input name="username" autocomplete="username" required autofocus></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><p class="feedback" role="alert"></p><button class="button primary" type="submit">Увійти'+icon('arrow',17)+'</button></form></section></main>';
+    this.querySelector('.login>header')!.append(this.themeButton());
+    this.querySelector('.login-host span')!.textContent=location.host;
+    const form=this.querySelector('form')!,feedback=form.querySelector('.feedback')!,submit=form.querySelector('button')!;
+    feedback.textContent=reason;
+    form.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled)return;submit.disabled=true;feedback.textContent='';
+      try{
+        const v=await(await this.request('/api/version')).json();
+        if(v.apiVersion!==apiVersion)throw new Error('Несумісна версія API. Оновіть вебклієнт.');
+        const fields=new FormData(form);
+        const auth=json('POST',{username:fields.get('username'),password:fields.get('password')});
+        form.querySelector<HTMLInputElement>('[name=password]')!.value='';
+        const login:Session=await(await this.request('/api/auth/login',auth)).json();
+        if(login.apiVersion!==apiVersion)throw new Error('Несумісна версія API сервера.');
+        this.session=login;
+        const [beat,settings]:[Beat,{platformName:string}]=await Promise.all([
+          this.request('/api/heartbeat').then(r=>r.json()),this.request('/api/settings').then(r=>r.json())]);
+        this.workspaceName=settings.platformName==='AdminCore'?'Робочий простір':settings.platformName;
+        this.profile=beat.profile;this.modules=this.sorted(beat.modules);this.drawShell();
+        await this.openDefault(localStorage.getItem(this.lastViewKey())??'');
+      }catch(err){if(this.session)this.showLogin(message(err));else feedback.textContent=message(err);}
+      finally{submit.disabled=false;}
+    };
+  }
+  private async openDefault(prefer=''){
+    if(this.modules.some(m=>m.id===prefer)||prefer==='@profile'||(this.session?.isAdmin&&['@admin','@users','@settings'].includes(prefer)))await this.open(prefer);
+    else if(this.modules.length)await this.openModule(this.modules[0]);
+    else this.startView('','Робочий простір').innerHTML='<div class="blank">'+icon('layers',32)+'<h2>Поки немає доступних модулів</h2><p>Коли адміністратор надасть доступ, модулі з’являться в меню.</p></div>';
+  }
+  private drawer(open:boolean){
+    const rail=this.querySelector<HTMLElement>('.rail')!,menu=this.querySelector<HTMLButtonElement>('.menu-toggle')!;
+    this.querySelector('.layout')!.classList.toggle('expanded',open);menu.setAttribute('aria-expanded',String(open));
+    if(open) rail.querySelector<HTMLButtonElement>('.nav-button')?.focus();else menu.focus();
+  }
+  private drawShell(){
+    this.innerHTML='<div class="layout"><aside class="rail" id="rail">'+brand+'<div class="nav-region"></div><div class="rail-footer"></div></aside><button class="scrim" aria-label="Закрити меню"></button><div class="workspace"><header class="topbar"><button class="icon-button menu-toggle" aria-label="Меню" aria-controls="rail" aria-expanded="false">'+icon('menu')+'</button><div class="crumb"><span></span><b aria-hidden="true">/</b><strong></strong></div><span class="connection" data-online="true">Підключено</span></header><main class="content"><div class="page-head"><h1></h1></div><p class="feedback" role="alert"></p><div class="body"></div></main></div></div>';
+    this.querySelector('.topbar')!.append(this.themeButton());
+    this.querySelector<HTMLButtonElement>('.menu-toggle')!.onclick=()=>this.drawer(true);
+    this.querySelector<HTMLButtonElement>('.scrim')!.onclick=()=>this.drawer(false);
+    this.onkeydown=e=>{if(e.key==='Escape'&&this.querySelector('.expanded'))this.drawer(false);};
+    this.navigation();
+  }
+  private navigation(){
+    const groups=this.querySelector('.nav-region')!;
+    const foot=this.querySelector('.rail-footer')!;
+    groups.replaceChildren();foot.replaceChildren();
+    const group=(title:string)=>{const label=element('div',title,'nav-caption');const nav=element('nav');nav.setAttribute('aria-label',title);groups.append(label,nav);return nav;};
+    const add=(parent:Element,id:string,label:string,symbol:string)=>{
+      const short:Record<string,string>={'@users':'Користувачі','@admin':'Модулі','@settings':'Налаштування'};
+      const link=action(short[id]??label,'nav-button',()=>void this.open(id),symbol);link.dataset.view=id;
+      link.setAttribute('aria-label',label);link.title=label;
+      if(id===this.view)link.setAttribute('aria-current','page');parent.append(link);
+    };
+    const work=group(this.workspaceName);
+    for(const m of this.modules)add(work,m.id,m.name,m.icon??'module');
+    if(this.session!.isAdmin){
+      const admin=group('Адміністрування');
+      add(admin,'@users','Користувачі та дозволи','people');add(admin,'@admin','Керування модулями','layers');add(admin,'@settings','Налаштування системи','settings');
     }
-    if (res.ok) return res;
-    if (res.status === 401 && session && session === this.session) {
-      this.showLogin("Сеанс завершився. Увійдіть знову.");
-    }
-    const detail = await res.json().catch(() => ({}));
-    const fallback = res.status === 401 ? "Перевірте ім’я користувача та пароль." : "Помилка сервера (HTTP " + res.status + ").";
-    throw new Error([detail.detail, detail.message, detail.error, detail.title].find(x => typeof x === "string") ?? fallback);
+    const user=this.profile!;
+    const profile=action('','account-button',()=>void this.open('@profile'));profile.dataset.view='@profile';profile.setAttribute('aria-label','Профіль і налаштування');
+    const copy=element('span','','account-copy');copy.append(element('strong',user.displayName||user.username,'account'),element('small',user.isAdmin?'Адміністратор':'Користувач'));
+    profile.append(element('span',initials(user.displayName||user.username),'avatar'),copy);
+    const exit=action('','icon-button signout',async()=>{try{await this.request('/api/auth/logout',{method:'POST'});this.showLogin();}catch{this.showLogin('Локальний сеанс завершено.');}},'logout');exit.title='Вийти';exit.setAttribute('aria-label','Вийти');foot.append(profile,exit);
+    this.updateSelected();
   }
-
-  private json(method: string, data: unknown): RequestInit {
-    return {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)};
+  private updateSelected(){this.querySelectorAll<HTMLElement>('[data-view]').forEach(node=>{if(node.dataset.view===this.view)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});}
+  private startView(id:string,title:string){
+    this.generation++;this.view=id;if(id)localStorage.setItem(this.lastViewKey(),id);this.updateSelected();
+    const layout=this.querySelector('.layout')!;layout.classList.remove('expanded');this.querySelector('.menu-toggle')!.setAttribute('aria-expanded','false');
+    this.querySelector('h1')!.textContent=title;this.querySelector('.crumb span')!.textContent=id==='@profile'?'Обліковий запис':id.startsWith('@')?'Адміністрування':this.workspaceName;
+    this.querySelector('.crumb strong')!.textContent=title;
+    this.querySelector('.page-head')!.classList.toggle('module-head',!id.startsWith('@'));
+    this.querySelector('.content>.feedback')!.replaceChildren();
+    const body=element('div','','body');this.querySelector('.body')!.replaceWith(body);return body;
   }
-
-  private showLogin(reason = "") {
-    this.generation++;
-    this.session = undefined;
-    this.profile = undefined;
-    this.modules = [];
-    this.view = "";
-    this.innerHTML = '<main class="login"><section class="login-inner">' + brand +
-      '<form><h1>Вхід до системи</h1><label>Ім’я користувача<input name="username" autocomplete="username" required autofocus></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><p class="feedback" role="alert"></p><button class="button primary" type="submit">Увійти</button></form></section></main>';
-    const theme=button("Змінити тему","theme-login",toggleTheme);
-    this.querySelector(".login-inner")!.append(theme);
-    const form = this.querySelector("form")!;
-    const feedback = form.querySelector(".feedback")!;
-    feedback.textContent = reason;
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const submit = form.querySelector("button")!;
-      if (submit.disabled) return;
-      submit.disabled = true;
-      feedback.textContent = "";
-      try {
-        const version = await (await this.request("/api/version")).json();
-        if (version.apiVersion !== apiVersion) throw new Error("Ця версія вебклієнта несумісна з API сервера.");
-        const fields = new FormData(form);
-        const credentials = this.json("POST", {
-          username: fields.get("username"), password: fields.get("password")
-        });
-        form.querySelector<HTMLInputElement>('input[name="password"]')!.value = "";
-        fields.delete("password");
-        const login: Session = await (await this.request("/api/auth/login", credentials)).json();
-        if (login.apiVersion !== apiVersion) throw new Error("Сервер використовує несумісну версію API.");
-        this.session = login;
-        this.profile=await (await this.request("/api/profile")).json();
-        await this.loadModules();
-      } catch (e) {
-        this.session = undefined;
-        feedback.textContent = message(e);
-      } finally { submit.disabled = false; }
-    });
+  private feedback(error:unknown,reload=false){
+    const note=this.querySelector('.content>.feedback');if(!note)return;
+    note.textContent=message(error);if(reload)note.append(action('Перезавантажити','button',()=>location.reload()));
   }
-
-  private async loadModules(prefer = "") {
-    const session = this.session;
-    const req = await this.request("/api/modules");
-    const modules: ModuleInfo[] = await req.json();
-    if (!session || session !== this.session) return;
-    this.modules = modules.filter(m => m.available && m.enabled && m.apiVersion <= apiVersion);
-    this.drawShell();
-    if (prefer === "@admin" && session.isAdmin) await this.openAdmin();
-    else if (prefer === "@users" && session.isAdmin) await this.openPeople();
-    else if (prefer === "@profile") await this.openProfile();
-    else {
-      const item = this.modules.find(m => m.id === prefer) ?? this.modules[0];
-      if (item) await this.openModule(item);
-      else this.startView("", "Робочий простір").innerHTML = '<section class="panel"><h2>Поки немає доступних модулів</h2><p class="muted">Після встановлення модуля та надання дозволу він з’явиться у меню.</p></section>';
-    }
+  private async open(id:string){
+    const module=this.modules.find(m=>m.id===id);if(module){await this.openModule(module);return;}
+    const names:Record<string,string>={'@profile':'Мій профіль','@admin':'Керування модулями','@users':'Користувачі та дозволи','@settings':'Налаштування системи'};
+    if(!Object.hasOwn(names,id)||(!this.session?.isAdmin&&id!=='@profile'))return;
+    const body=this.startView(id,names[id]);const request=this.request.bind(this);
+    try{
+      if(id==='@users')await accountsPanel(body,request);
+      if(id==='@profile')await profilePanel(body,request);
+      if(id==='@settings')await settingsPanel(body,request,name=>{
+        this.workspaceName=name==='AdminCore'?'Робочий простір':name;
+        this.navigation();
+      });
+      if(id==='@admin')await catalogPanel(body,request,async()=>{
+        this.modules=this.sorted(await(await request('/api/modules')).json());this.navigation();if(body.isConnected)await this.open('@admin');
+      });
+    }catch(error){if(body.isConnected)this.feedback(error);}
   }
-
-  private drawShell() {
-    this.innerHTML = '<div class="layout"><aside class="rail">' + brand +
-      '<div><div class="nav-caption">Модулі</div><nav aria-label="Модулі"></nav></div><div class="admin-nav"></div></aside><div class="workspace"><header class="topbar"><span class="topbar-title">Робочий простір</span><span class="account"></span><button class="signout">Вийти</button></header><main class="content"><div class="page-head"><h1></h1><button class="button refresh">Оновити</button></div><p class="feedback" role="alert"></p><div class="body"></div></main></div></div>';
-    this.querySelector(".account")!.textContent = this.profile?.displayName || this.session!.username;
-    const theme=button("Змінити тему","button theme",toggleTheme);
-    this.querySelector(".topbar")!.prepend(theme);
-    const signout = this.querySelector<HTMLButtonElement>(".signout")!;
-    signout.addEventListener("click", async () => {
-      signout.disabled = true;
-      try {
-        await this.request("/api/auth/logout", {method: "POST"});
-        this.showLogin();
-      } catch {
-        this.showLogin("Локальний сеанс завершено. Сервер не підтвердив вихід.");
-      }
-    });
-    this.querySelector(".refresh")!.addEventListener("click", async () => {
-      try { await this.loadModules(this.view); }
-      catch (e) { this.feedback(e); }
-    });
-    const nav = this.querySelector("nav")!;
-    for (const module of this.modules) this.addNav(nav, module.id, module.name, () => void this.openModule(module));
-    if (!this.modules.length) nav.innerHTML = '<span class="nav-empty">Немає модулів</span>';
-    if (this.session!.isAdmin) {
-      const target = this.querySelector(".admin-nav")!;
-      target.innerHTML = '<div class="nav-caption">Адміністрування</div><nav aria-label="Адміністрування"></nav>';
-      this.addNav(target.querySelector("nav")!, "@admin", "Керування модулями", () => void this.openAdmin());
-      this.addNav(target.querySelector("nav")!, "@users", "Користувачі та дозволи", () => void this.openPeople());
-    }
-    const personal=document.createElement("nav");
-    personal.className="personal"; personal.setAttribute("aria-label","Обліковий запис");
-    this.addNav(personal,"@profile","Профіль і налаштування",()=>void this.openProfile());
-    this.querySelector(".rail")!.append(personal);
-  }
-
-  private addNav(parent: Element, id: string, label: string, press: () => void) {
-    const link = button(label, "nav-button", press);
-    const mark = document.createElement("span");
-    mark.className = "nav-symbol";
-    mark.setAttribute("aria-hidden", "true");
-    link.prepend(mark);
-    link.dataset.view = id;
-    parent.append(link);
-  }
-
-  private startView(id: string, name: string): HTMLElement {
-    this.generation++;
-    this.view = id;
-    this.querySelector("h1")!.textContent = name;
-    this.querySelector(".feedback")!.textContent = "";
-    this.querySelectorAll<HTMLButtonElement>(".nav-button").forEach(link => {
-      if (link.dataset.view === id) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    });
-    const body = this.querySelector<HTMLElement>(".body")!;
-    body.replaceChildren();
-    return body;
-  }
-
-  private feedback(error: unknown) {
-    const node = this.querySelector(".content .feedback");
-    if (node) node.textContent = message(error);
-  }
-
   private async registerComponent(module: ModuleInfo, base: string) {
     const tag = module.webTag;
     const source = module.id + "/" + module.version;
@@ -256,76 +238,9 @@ class AdminCoreShell extends HTMLElement {
       }};
       body.replaceChildren(panel);
     } catch (e) {
-      if (generation === this.generation) { body.replaceChildren(); this.feedback(e); }
+      if (generation === this.generation) { body.replaceChildren(); this.feedback(e, message(e).includes("Перезавантажте сторінку")); }
     }
   }
 
-  private async openPeople() {
-    const body=this.startView("@users","Користувачі та дозволи");
-    try { await accountsPanel(body,(p,o)=>this.request(p,o)); } catch(e) { if(body.isConnected)this.feedback(e); }
-  }
-  private async openProfile() {
-    const body=this.startView("@profile","Профіль і налаштування");
-    try { await profilePanel(body,(p,o)=>this.request(p,o),toggleTheme); } catch(e) { if(body.isConnected)this.feedback(e); }
-  }
-
-  private async openAdmin() {
-    const body = this.startView("@admin", "Керування модулями");
-    const generation = this.generation;
-    body.innerHTML = '<section class="panel"><h2>Імпорт модуля</h2><p class="muted">Виберіть пакет AdminCore у форматі .acmod.</p><form class="import-form"><input type="file" aria-label="Пакет модуля" accept=".acmod" required><button class="button primary" type="submit">Імпортувати</button></form></section><section class="panel"><h2>Встановлені модулі</h2><div class="module-list" aria-live="polite">Завантаження…</div></section>';
-    const form = body.querySelector("form")!;
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const file = form.querySelector("input")!.files?.[0];
-      if (!file) return;
-      await this.adminAction(form.querySelector("button")!, () =>
-        this.request("/api/admin/modules/import", {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file}));
-    });
-    try {
-      const modules: ModuleInfo[] = await (await this.request("/api/admin/modules")).json();
-      if (generation !== this.generation) return;
-      const list = body.querySelector(".module-list")!;
-      list.replaceChildren();
-      if (!modules.length) list.textContent = "Ще немає встановлених модулів.";
-      for (const item of modules) {
-        const row = document.createElement("div");
-        row.className = "module-row";
-        row.innerHTML = '<div class="module-detail"><strong></strong><small></small></div><span class="state"></span>';
-        row.querySelector("strong")!.textContent = item.name;
-        row.querySelector("small")!.textContent = item.id + " · v" + item.version;
-        const state = row.querySelector(".state")!;
-        state.textContent = !item.enabled ? "Вимкнено" : item.available ? "Активний" : "Недоступний";
-        if (!item.available) state.classList.add("warning");
-        const toggle = button(item.enabled ? "Вимкнути" : "Увімкнути", "button", () => {
-          void this.adminAction(toggle, () => this.request("/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled", this.json("PUT", {enabled: !item.enabled})));
-        });
-        row.append(toggle);
-        const upload=document.createElement("input"); upload.type="file"; upload.accept=".acmod"; upload.hidden=true;
-        const update=button("Оновити пакет","button",()=>upload.click());
-        upload.onchange=async ()=>{
-          const file=upload.files?.[0]; if(!file)return;
-          await this.adminAction(update,()=>this.request("/api/admin/modules/"+encodeURIComponent(item.id)+"/package",
-            {method:"PUT",headers:{"Content-Type":"application/octet-stream","X-AdminCore-Module-Version":item.version},body:file}));
-        };
-        const remove=button("Видалити","button danger",()=>{
-          const typed=prompt("Модуль і його дані буде видалено. Для підтвердження введіть "+item.id);
-          if(typed!==item.id)return;
-          void this.adminAction(remove,()=>this.request("/api/admin/modules/"+encodeURIComponent(item.id),
-            {method:"DELETE",headers:{"X-AdminCore-Module-Version":item.version,"X-Confirm-Module":typed}}));
-        });
-        row.append(upload,update,remove);
-        list.append(row);
-      }
-    } catch (e) { if (generation === this.generation) this.feedback(e); }
-  }
-
-  private async adminAction(trigger: HTMLButtonElement, act: () => Promise<Response>) {
-    if (trigger.disabled) return;
-    trigger.disabled = true;
-    try { await act(); if (this.session) await this.loadModules(this.view); }
-    catch (e) { this.feedback(e); }
-    finally { trigger.disabled = false; }
-  }
 }
-
-customElements.define("ac-shell", AdminCoreShell);
+customElements.define('ac-shell',AdminCoreShell);

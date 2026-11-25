@@ -47,6 +47,11 @@ app.Use(async (context, next) =>
     context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     if (context.Request.Path.StartsWithSegments("/api")) context.Response.Headers.CacheControl = "no-store";
     try { await next(context); }
+    catch (UserAccessRestrictedException) when (!context.Response.HasStarted)
+    {
+        await Results.Json(new { code = "access_restricted", error = "Адміністратор тимчасово обмежив доступ користувачів. Спробуйте увійти пізніше." },
+            statusCode: 503).ExecuteAsync(context);
+    }
     catch (KernelException ex) when (!context.Response.HasStarted)
     {
         await Results.Json(new { error = ex.Message }, statusCode: ex.StatusCode).ExecuteAsync(context);
@@ -80,6 +85,8 @@ app.Use(async (context, next) =>
     var account = await accounts.ResolveAsync(token, context.RequestAborted);
     if (account is null) { await Error(context, 401, "Authentication required."); return; }
     if (access.Admin && !account.IsAdmin) { await Error(context, 403, "Administrator access required."); return; }
+    if (!account.IsAdmin && account.AccessRestricted && context.GetEndpoint()?.Metadata.GetMetadata<AllowRestrictedLogout>() is null)
+        throw new UserAccessRestrictedException();
     if (context.Request.Headers["X-AdminCore-Api"].ToString() is not ("1" or "2"))
     {
         await Error(context, 426, "Потрібна сумісна версія API AdminCore (1 або 2)."); return;
@@ -94,7 +101,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.0.0" });
+    minApiVersion = 1, version = "2.1.0" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -102,14 +109,14 @@ app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationTo
     var result = await accounts.LoginAsync(input, ct);
     return result is { } login
         ? Results.Ok(new { login.Token, login.Account.Username, login.Account.IsAdmin, login.Account.Permissions, apiVersion = requested == "2" ? 2 : 1 })
-        : Results.Json(new { error = "Invalid login or password." }, statusCode: 401);
+        : Results.Json(new { error = "Перевірте логін і пароль." }, statusCode: 401);
 }).RequireRateLimiting("login");
 var user = app.MapGroup("/api").WithMetadata(new Access(false));
 user.MapPost("/auth/logout", async (HttpContext h, CancellationToken ct) =>
 {
     await accounts.LogoutAsync(h.Request.Headers.Authorization.ToString()[7..], ct);
     return Results.NoContent();
-});
+}).WithMetadata(new AllowRestrictedLogout());
 user.MapGet("/settings", async (CancellationToken ct) => new { platformName = await accounts.GetNameAsync(ct) });
 IEnumerable<ModuleInfo> Catalog(HttpContext h) => kernel.List().Where(m => m.Available && m.Enabled &&
     (m.ApiVersion == 1 || h.Request.Headers["X-AdminCore-Api"] == "2") && Current(h).Allows(m.Permission));
@@ -133,7 +140,7 @@ string? ModuleVersion(HttpContext h,string id)
 user.MapGet("/modules", Catalog);
 user.MapGet("/profile", (HttpContext h) => Current(h));
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.0.0", profile = Current(h), modules = Catalog(h) });
+    serverVersion = "2.1.0", profile = Current(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
     var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct);
@@ -144,6 +151,13 @@ user.MapPost("/modules/{id}/actions/{action}", (string id, string action, JsonEl
 user.MapPost("/broker/{id}/{capability}", (string id, string capability, JsonElement input, HttpContext h, CancellationToken ct) =>
     kernel.InvokeCapabilityAsync(id, capability, input, Actor(h), ModuleVersion(h,id), ct));
 var admin = app.MapGroup("/api/admin").WithMetadata(new Access(true));
+admin.MapGet("/access", (HttpContext h) => new { restricted = Current(h).AccessRestricted });
+admin.MapPut("/access", async (AccessSetting input, CancellationToken ct) =>
+{
+    if (input.Restricted is not bool restricted) return Results.BadRequest(new { error = "Вкажіть режим доступу." });
+    await accounts.SetRestrictionAsync(restricted, ct);
+    return Results.Ok(new { restricted });
+});
 admin.MapPut("/settings/platform-name", async (JsonElement input, CancellationToken ct) =>
 {
     var name = input.ValueKind == JsonValueKind.Object && input.TryGetProperty("value", out var value)
@@ -186,4 +200,6 @@ await app.RunAsync();
 static Account Current(HttpContext h) => (Account)h.Items[typeof(Account)]!;
 static Task Error(HttpContext h, int status, string error) => Results.Json(new { error }, statusCode: status).ExecuteAsync(h);
 internal sealed record Access(bool Admin);
+internal sealed record AllowRestrictedLogout;
+internal sealed record AccessSetting(bool? Restricted);
 internal sealed record Toggle(bool? Enabled);
