@@ -5,6 +5,22 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot
 $storage = Join-Path $env:LOCALAPPDATA 'AdminCore/operator'
 $database = Join-Path $storage 'local-db.xml'
+$clusters = @(wsl -d Ubuntu -u root --exec pg_lsclusters --no-header | ForEach-Object {
+    $values = $_.Trim() -split '\s+'
+    if ($values.Count -ge 4) {
+        [pscustomobject]@{Version=$values[0]; Name=$values[1]; Port=$values[2]; Status=$values[3]}
+    }
+})
+$existing = @($clusters | Where-Object Name -eq 'admincore_dev')
+if ($existing.Count -gt 1 -or ($existing.Count -eq 1 -and $existing[0].Port -ne '55432')) {
+    throw 'Expected one admincore_dev cluster on port 55432.'
+}
+if ($existing.Count -eq 0 -and ($clusters | Where-Object Port -eq '55432')) {
+    throw 'The local AdminCore port is already assigned to a different PostgreSQL cluster.'
+}
+if ($existing.Count -eq 1 -and $existing[0].Status -notlike 'online*') {
+    wsl -d Ubuntu -u root --exec pg_ctlcluster $existing[0].Version admincore_dev start
+}
 
 if ($Action -eq 'Prepare') {
     New-Item -ItemType Directory -Force $storage | Out-Null
@@ -15,14 +31,17 @@ if ($Action -eq 'Prepare') {
     }
     $secret = (Import-Clixml $database).GetNetworkCredential().Password
     # Dedicated WSL cluster; leave the distribution's main cluster untouched.
-    $v = (wsl -d Ubuntu -- sh -c 'ls -1 /usr/lib/postgresql | sort -V | tail -1').Trim()
-    if ($v -notmatch '^\d+$' -or [int]$v -lt 16) { throw 'Install PostgreSQL 16+ in WSL Ubuntu first.' }
-    wsl -d Ubuntu -u root -- bash -c "if ! test -d /etc/postgresql/$v/admincore_dev; then pg_createcluster $v admincore_dev -p 55432; fi; pg_ctlcluster $v admincore_dev status >/dev/null || pg_ctlcluster $v admincore_dev start"
+    if (!$existing.Count) {
+        $v = (wsl -d Ubuntu -- sh -c 'ls -1 /usr/lib/postgresql | sort -V | tail -1').Trim()
+        if ($v -notmatch '^\d+$' -or [int]$v -lt 16) { throw 'Install PostgreSQL 16+ in WSL Ubuntu first.' }
+        wsl -d Ubuntu -u root --exec pg_createcluster $v admincore_dev -p 55432 --start
+    }
     $sql = Get-Content -LiteralPath "$PSScriptRoot/db/setup.sql" -Raw
     $sql += "`nALTER ROLE admincore PASSWORD '$secret';`nALTER ROLE admincore_provisioner PASSWORD '$secret';"
-    $sql | wsl -d Ubuntu -u root -- runuser -u postgres -- psql -X -p 55432 -d postgres -v ON_ERROR_STOP=1
+    $sql | wsl -d Ubuntu -u root --exec /usr/sbin/runuser -u postgres -- psql -X -p 55432 -d postgres -v ON_ERROR_STOP=1
     return
 }
+if (!$existing.Count) { throw 'Initialize the local cluster with Local.ps1 Prepare first.' }
 $secret = (Import-Clixml $database).GetNetworkCredential().Password
 $env:AdminCore__CoreConnection = "Host=127.0.0.1;Port=55432;Database=admincore;Username=admincore;Password=$secret"
 $env:AdminCore__ProvisionerConnection = "Host=127.0.0.1;Port=55432;Database=postgres;Username=admincore_provisioner;Password=$secret"
