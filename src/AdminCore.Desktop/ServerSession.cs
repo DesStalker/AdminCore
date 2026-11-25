@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,21 +7,35 @@ using AdminCore.Desktop.Contracts;
 namespace AdminCore.Desktop;
 
 internal sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string DesktopType,
-    string DesktopSha256, bool Enabled, bool Available, string Permission, string[] Capabilities, Dictionary<string,string> CapabilityPermissions);
+    string DesktopSha256, bool Enabled, bool Available, string Permission, string[] Capabilities, Dictionary<string, string> CapabilityPermissions,
+    string? Icon = null);
 
 internal sealed record SignedInUser(string Token, string Username, bool IsAdmin, int ApiVersion);
 internal sealed record UserProfile(string Username, bool IsAdmin, string[] Permissions, string DisplayName, string Workplace,
     string Contact, string Notes, bool Active, long Revision);
-internal sealed record Heartbeat(int ApiVersion,string ServerVersion,UserProfile Profile,ModuleInfo[] Modules);
+internal sealed record Heartbeat(int ApiVersion, string ServerVersion, UserProfile Profile, ModuleInfo[] Modules);
+
+internal sealed class RestrictedAccessException() : HttpRequestException(
+    "Адміністратор тимчасово обмежив доступ до платформи. Спробуйте увійти пізніше.", null,
+    System.Net.HttpStatusCode.ServiceUnavailable);
 
 internal sealed class ServerSession : IDisposable
 {
     private sealed record ServerVersion(int ApiVersion);
     public const int ApiVersion = 2;
-    public UserProfile? Profile { get; private set; }
-    private ModuleInfo[] available=[];
-    public Func<string, JsonElement, Task>? Navigate { get; set; }
-    public Uri Origin { get; }
+    public UserProfile? Profile
+    {
+        get; private set;
+    }
+    private ModuleInfo[] available = [];
+    public Func<string, JsonElement, Task>? Navigate
+    {
+        get; set;
+    }
+    public Uri Origin
+    {
+        get;
+    }
     private readonly HttpClient http;
 
     public ServerSession(string address)
@@ -44,7 +59,11 @@ internal sealed class ServerSession : IDisposable
         using var version = await http.GetAsync("api/version");
         if ((await ReadAsync<ServerVersion>(version)).ApiVersion != ApiVersion)
             throw new InvalidOperationException("Ця версія клієнта несумісна з API сервера.");
-        using var response = await http.PostAsJsonAsync("api/auth/login", new { username, password });
+        using var response = await http.PostAsJsonAsync("api/auth/login", new
+        {
+            username,
+            password
+        });
         var user = await ReadAsync<SignedInUser>(response);
         if (user.ApiVersion != ApiVersion || string.IsNullOrEmpty(user.Token))
             throw new InvalidDataException("Сервер повернув несумісний сеанс.");
@@ -58,39 +77,45 @@ internal sealed class ServerSession : IDisposable
         return await ReadAsync<ModuleInfo[]>(response);
     }
 
-    public async Task LogoutAsync()
+    public async Task LogoutAsync(CancellationToken cancellationToken = default)
     {
-        using var response = await http.PostAsync("api/auth/logout", null);
-        await EnsureSuccessAsync(response, default);
+        using var response = await http.PostAsync("api/auth/logout", null, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
     }
-    public async Task<T> GetAsync<T>(string relativePath) {
-        using var response=await http.GetAsync(relativePath);
+    public async Task<T> GetAsync<T>(string relativePath)
+    {
+        using var response = await http.GetAsync(relativePath);
         return await ReadAsync<T>(response);
     }
-    public async Task<JsonElement?> SendAsync(HttpMethod method,string relativePath,HttpContent? content=null,Dictionary<string,string>? headers=null) {
-        using var request=new HttpRequestMessage(method,relativePath){Content=content};
-        if(headers is not null) foreach(var (name,value) in headers) request.Headers.Add(name,value);
-        using var response=await http.SendAsync(request);
-        await EnsureSuccessAsync(response,default);
-        if(response.StatusCode==System.Net.HttpStatusCode.NoContent || response.Content.Headers.ContentLength==0) return null;
-        var bytes=await response.Content.ReadAsByteArrayAsync();
-        return bytes.Length==0?null:JsonSerializer.Deserialize<JsonElement>(bytes);
+    public async Task<JsonElement?> SendAsync(HttpMethod method, string relativePath, HttpContent? content = null, Dictionary<string, string>? headers = null)
+    {
+        using var request = new HttpRequestMessage(method, relativePath) { Content = content };
+        if (headers is not null)
+        foreach (var (name, value) in headers)
+            request.Headers.Add(name, value);
+        using var response = await http.SendAsync(request);
+        await EnsureSuccessAsync(response, default);
+        if (response.StatusCode == System.Net.HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
+            return null;
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        return bytes.Length == 0 ? null : JsonSerializer.Deserialize<JsonElement>(bytes);
     }
 
     public async Task<Heartbeat> HeartbeatAsync()
     {
         using var response = await http.GetAsync("api/heartbeat");
         var beat = await ReadAsync<Heartbeat>(response);
-        if (beat.ApiVersion != ApiVersion) throw new InvalidDataException("Сервер вимагає оновити клієнт.");
-        Profile=beat.Profile;
-        available=beat.Modules;
+        if (beat.ApiVersion != ApiVersion)
+            throw new InvalidDataException("Сервер вимагає оновити клієнт.");
+        Profile = beat.Profile;
+        available = beat.Modules;
         return beat;
     }
     public async Task<byte[]> DownloadDesktopAsync(ModuleInfo module)
     {
         const int limit = 32 * 1024 * 1024;
-        using var request = new HttpRequestMessage(HttpMethod.Get,$"api/modules/{Uri.EscapeDataString(module.Id)}/assets/desktop");
-        request.Headers.Add("X-AdminCore-Module-Version",module.Version);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/modules/{Uri.EscapeDataString(module.Id)}/assets/desktop");
+        request.Headers.Add("X-AdminCore-Module-Version", module.Version);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         await EnsureSuccessAsync(response, default);
         if (response.Content.Headers.ContentLength > limit)
@@ -109,23 +134,23 @@ internal sealed class ServerSession : IDisposable
         return output.ToArray();
     }
 
-    public IModuleClient Bind(ModuleInfo module, JsonElement? context) => new ModuleClient(this, module,context);
+    public IModuleClient Bind(ModuleInfo module, JsonElement? context) => new ModuleClient(this, module, context);
 
     private sealed class ModuleClient(ServerSession session, ModuleInfo module, JsonElement? context) : IModuleClient
     {
         public JsonElement? Context => context;
         public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Permissions.Contains(permission));
-        public bool HasCapability(string moduleId,string capability) => session.available.FirstOrDefault(m=>m.Id==moduleId) is { } target &&
-            target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability,target.Permission));
-        public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId,data.Clone())
+        public bool HasCapability(string moduleId, string capability) => session.available.FirstOrDefault(m => m.Id == moduleId) is { } target &&
+            target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability, target.Permission));
+        public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId, data.Clone())
             ?? throw new InvalidOperationException("Навігація недоступна.");
         public async Task<T> InvokeAsync<T>(string operation, object? arguments = null,
             CancellationToken cancellationToken = default)
         {
             string path = $"api/modules/{Uri.EscapeDataString(module.Id)}/actions/{Uri.EscapeDataString(operation)}";
-            using var request = new HttpRequestMessage(HttpMethod.Post,path) { Content=JsonContent.Create(arguments ?? new object()) };
-            request.Headers.Add("X-AdminCore-Module-Version",module.Version);
-            using var response = await session.http.SendAsync(request,cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(arguments ?? new object()) };
+            request.Headers.Add("X-AdminCore-Module-Version", module.Version);
+            using var response = await session.http.SendAsync(request, cancellationToken);
             return await ReadAsync<T>(response, cancellationToken);
         }
     }
@@ -139,11 +164,15 @@ internal sealed class ServerSession : IDisposable
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        if (response.IsSuccessStatusCode) return;
+        if (response.IsSuccessStatusCode)
+            return;
         string message = $"Помилка сервера HTTP {(int)response.StatusCode}.";
         try
         {
             var data = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (data.ValueKind == JsonValueKind.Object && new[] { "code", "error" }.Any(key =>
+                data.TryGetProperty(key, out var code) && code.ValueKind == JsonValueKind.String && code.GetString() == "access_restricted"))
+                throw new RestrictedAccessException();
             foreach (var name in new[] { "detail", "message", "error", "title" })
             {
                 if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) &&
@@ -155,7 +184,34 @@ internal sealed class ServerSession : IDisposable
             }
         }
         catch (JsonException) { }
-        throw new HttpRequestException(message, null, response.StatusCode);
+        var localized = message switch
+        {
+            "Invalid login or password." => "Перевірте логін і пароль.",
+            "Administrator access required." => "Потрібні права адміністратора.",
+            "Authentication required." => "Сеанс завершився. Увійдіть знову.",
+            "Module permission required." or "Operation permission required." => "Для цієї дії бракує дозволу.",
+            "Module is disabled or unavailable." => "Модуль тимчасово недоступний.",
+            "Module is not installed." => "Модуль не встановлено.",
+            "Module version changed or was not supplied. Refresh the module catalog." => "Змінилася версія модуля. Відкрийте його знову.",
+            "Module initialization failed. Check migration, package and provisioning access." => "Не вдалося встановити пакет. Перевірте сумісність і журнал сервера.",
+            "Invalid .acmod archive or component." or "Invalid manifest JSON." or "Unsupported or incomplete module manifest." =>
+                "Пакет не пройшов перевірку. Перевірте формат .acmod, маніфест і сумісність версії.",
+            "Upgrade failed. The previous module and database were retained." =>
+                "Оновлення не вдалося. Попередня версія модуля та його дані збережені.",
+            "Module is already installed." => "Модуль уже встановлено. Для нової версії оберіть «Оновити пакет».",
+            "Username already exists." => "Цей логін вже використовується.",
+            _ when message.All(c => c < 128) => response.StatusCode switch
+            {
+                HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => "Сервер відхилив запит. Перевірте введені дані або сумісність пакета.",
+                HttpStatusCode.Conflict => "Стан даних змінився або операція конфліктує з наявним записом. Перечитайте картку чи список модулів.",
+                HttpStatusCode.Forbidden => "Для цієї дії бракує дозволу.",
+                HttpStatusCode.NotFound => "Запитаний ресурс недоступний.",
+                HttpStatusCode.TooManyRequests => "Забагато спроб. Зачекайте й повторіть дію.",
+                _ => $"Сервер не виконав операцію (HTTP {(int)response.StatusCode})."
+            },
+            _ => message
+        };
+        throw new HttpRequestException(localized, null, response.StatusCode);
     }
 
     public void Dispose() => http.Dispose();

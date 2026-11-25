@@ -1,0 +1,120 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:AdminCore.Desktop">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AcCanvas">#F6F5F2</SolidColorBrush>
+          <SolidColorBrush x:Key="AcPanel">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInk">#25232A</SolidColorBrush>
+          <SolidColorBrush x:Key="AcMuted">#675F69</SolidColorBrush>
+          <SolidColorBrush x:Key="AcLine">#DEDADD</SolidColorBrush>
+          <SolidColorBrush x:Key="AcAccent">#852441</SolidColorBrush>
+          <SolidColorBrush x:Key="AcAccentInk">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AcSoft">#F4E6EC</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWash">#F7F4F5</SolidColorBrush>
+          <SolidColorBrush x:Key="AcSuccess">#24674B</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDanger">#A6333F</SolidColorBrush>
+          <SolidColorBrush x:Key="AcGoodFill">#E8F3EB</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AcCanvas">#1C191E</SolidColorBrush>
+          <SolidColorBrush x:Key="AcPanel">#29252C</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInk">#F7F2F5</SolidColorBrush>
+          <SolidColorBrush x:Key="AcMuted">#C2B6BF</SolidColorBrush>
+          <SolidColorBrush x:Key="AcLine">#49424B</SolidColorBrush>
+          <SolidColorBrush x:Key="AcAccent">#F4A4BC</SolidColorBrush>
+          <SolidColorBrush x:Key="AcAccentInk">#331322</SolidColorBrush>
+          <SolidColorBrush x:Key="AcSoft">#4C2C3C</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWash">#322C34</SolidColorBrush>
+          <SolidColorBrush x:Key="AcSuccess">#A1DAB8</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDanger">#FFACB5</SolidColorBrush>
+          <SolidColorBrush x:Key="AcGoodFill">#294035</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource AcCanvas}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="FontSize" Value="14"/>
+  </Style>
+  <Style Selector="Button">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcAccentInk}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Button.flat, Button.nav, Button.directory">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource AcDanger}"/></Style>
+  <Style Selector="Button.nav,Button.directory">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="10,7"/>
+  </Style>
+  <Style Selector="Button.nav.selected">
+    <Setter Property="Foreground" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter,Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcAccent}"/><Setter Property="Foreground" Value="{DynamicResource AcAccentInk}"/>
+    <Setter Property="Opacity" Value=".88"/>
+  </Style>
+  <Style Selector="Button.nav.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/><Setter Property="Foreground" Value="{DynamicResource AcAccent}"/>
+  </Style>
+  <Style Selector="TextBox,ComboBox">
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter, ListBoxItem:selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="Border.card,Border.rail,Border.rule,Border.strip">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="Border.card">
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="18"/>
+  </Style>
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/><Setter Property="CornerRadius" Value="5"/><Setter Property="Padding" Value="8,3"/>
+  </Style>
+  <Style Selector="Border.good"><Setter Property="Background" Value="{DynamicResource AcGoodFill}"/></Style>
+  <Style Selector="Border.tint"><Setter Property="Background" Value="{DynamicResource AcSoft}"/></Style>
+  <Style Selector="Border.iconbox"><Setter Property="Background" Value="{DynamicResource AcSoft}"/><Setter Property="CornerRadius" Value="7"/></Style>
+  <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
+  <Style Selector="TextBlock.accent"><Setter Property="Foreground" Value="{DynamicResource AcAccent}"/></Style>
+  <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{DynamicResource AcSuccess}"/></Style>
+  <Style Selector="TextBlock.danger"><Setter Property="Foreground" Value="{DynamicResource AcDanger}"/></Style>
+  <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="10.5"/><Setter Property="LetterSpacing" Value="1.2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
+  <Style Selector="local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
+  <Style Selector="Button.primary local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcAccentInk}"/></Style>
+  <Style Selector="Button.nav.selected local|Glyph,Border.iconbox local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcAccent}"/></Style>
+</Styles>

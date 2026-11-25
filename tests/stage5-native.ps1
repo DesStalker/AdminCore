@@ -1,0 +1,120 @@
+#requires -Version 5.1
+param(
+    [Parameter(Mandatory)][string]$Executable,
+    [Parameter(Mandatory)][string]$Server,
+    [Parameter(Mandatory)][pscredential]$Credential,
+    [Parameter(Mandatory)][string]$EvidenceDirectory
+)
+# Run a real, read-only client session and capture only the test application's own window.
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+if(!('AcNativeFrame' -as [type])){
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+public static class AcNativeFrame {
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr w,out Rect r);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr w,IntPtr dc,uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    public static void Save(IntPtr w,string path){
+        var old=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+        Rect r;if(!GetWindowRect(w,out r))throw new InvalidOperationException("Native bounds unavailable");
+        using(var b=new Bitmap(r.Right-r.Left,r.Bottom-r.Top)){
+            using(var g=Graphics.FromImage(b)){var dc=g.GetHdc();try{
+                if(!PrintWindow(w,dc,2))throw new InvalidOperationException("Native window capture failed");
+            }finally{g.ReleaseHdc(dc);}}
+            b.Save(path,ImageFormat.Png);
+        }
+        } finally { if(old!=IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
+}
+'@
+}
+if($Server -notmatch '^https?://[A-Za-z0-9._:\[\]-]+/?$'){throw 'Expected a server origin.'}
+$ae=[Windows.Automation.AutomationElement]
+$desc=[Windows.Automation.TreeScope]::Descendants
+$evidence=New-Item -Path $EvidenceDirectory -ItemType Directory -Force
+$preference=Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'
+function Get-Theme {
+    if((Test-Path $preference) -and ([IO.File]::ReadAllText($preference).Trim() -eq 'dark')){'dark'}else{'light'}
+}
+function Wait-For($probe,$failure) {
+    $end=[datetime]::UtcNow.AddSeconds(22)
+    do{$x=& $probe;if($x){return $x};Start-Sleep -Milliseconds 120}while([datetime]::UtcNow -lt $end -and !$process.HasExited)
+    throw $failure
+}
+function Id($id){$window.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,$id)))}
+function Find-Id($id){Wait-For {Id $id} "Missing native control $id"}
+function Invoke-Id($id){(Find-Id $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
+function Select-Tab($id){(Find-Id $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()}
+function Fill($id,$value){(Find-Id $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)}
+function Read-Value($id){(Find-Id $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value}
+function Ensure-Theme($target) {
+    if((Get-Theme) -ne $target){Invoke-Id Theme;$null=Wait-For {(Get-Theme) -eq $target} 'Theme did not change'}
+}
+function Capture($name) {
+    Start-Sleep -Milliseconds 300
+    [AcNativeFrame]::Save($process.MainWindowHandle,(Join-Path $evidence.FullName ($name+'.png')))
+}
+function Resize-Window($width,$height) {
+    $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize($width,$height)
+    Start-Sleep -Milliseconds 280
+}
+$initialTheme=Get-Theme
+$process=Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
+try {
+    $filter=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
+    $window=Wait-For {$ae::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$filter)} 'Published native window did not start'
+    Resize-Window 1220 840
+    Ensure-Theme light
+    Capture native-login-light
+    Ensure-Theme dark
+    Capture native-login-dark
+    Ensure-Theme light
+    Fill Username $Credential.UserName
+    Fill Password $Credential.GetNetworkCredential().Password
+    Invoke-Id Login
+    $null=Find-Id Home
+    Capture native-home-light
+    Invoke-Id Profile
+    Capture native-profile-light
+    Ensure-Theme dark
+    Capture native-profile-dark
+    Invoke-Id Admin
+    $null=Find-Id AdminUserSearch
+    Fill AdminUserSearch 'demo'
+    $directory=Find-Id AdminUserChoice
+    $entry=Wait-For {$directory.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)))} 'Fixture user not found'
+    $entry.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Capture native-admin-users-dark
+    $draft='Unsaved acceptance draft'
+    Fill AdminUserDisplayName $draft
+    Invoke-Id RefreshModules
+    Start-Sleep -Milliseconds 400
+    if((Read-Value AdminUserDisplayName) -cne $draft){throw 'Menu refresh discarded an open administrative draft'}
+    Select-Tab AdminModulesTab
+    $null=Find-Id AdminModuleImport
+    Capture native-admin-modules-dark
+    Select-Tab AdminSettingsTab
+    $null=Find-Id AdminPlatformName
+    Capture native-admin-settings-dark
+    Ensure-Theme light
+    Resize-Window 680 640
+    Invoke-Id Home
+    Capture native-home-compact
+    Invoke-Id Admin
+    $null=Find-Id AdminUserSearch
+    Capture native-admin-compact
+    Ensure-Theme $initialTheme
+    Invoke-Id Logout
+    $null=Find-Id Login
+    Write-Output 'PASS native login, workspace, profile, administration, draft preservation, two themes, compact layout and logout'
+} finally {
+    if($window -and !$process.HasExited -and (Get-Theme) -ne $initialTheme -and (Id Theme)){Ensure-Theme $initialTheme}
+    if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(2500)){$process.Kill()}}
+    $process.Dispose()
+}
