@@ -1,6 +1,6 @@
 #requires -Version 7
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?$')][string]$Version='2.1.0-rc.2',
-      [string]$ServerPublishDirectory='artifacts/rc2/server-linux-x64')
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?$')][string]$Version='2.1.0-rc.3',
+      [string]$ServerPublishDirectory='artifacts/rc3/server-linux-x64')
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 $root=Split-Path $PSScriptRoot
@@ -10,7 +10,7 @@ try {
     $output=Join-Path $artifacts "release-$Version"
     $null=New-Item -ItemType Directory -Force -Path $output
     $server=(Resolve-Path -LiteralPath $ServerPublishDirectory).Path
-    $desktop=(Resolve-Path 'artifacts/rc2/desktop-win-x64').Path
+    $desktop=(Resolve-Path 'artifacts/rc3/desktop-win-x64').Path
     $commit=(git rev-parse HEAD).Trim()
     $toolsVersion=([xml](Get-Content modules/Printers/collector/PrinterCollector.csproj -Raw)).Project.PropertyGroup.Version
     $toolsFile="AdminCore-PrinterCollector-$toolsVersion-win-x64.zip"
@@ -18,7 +18,7 @@ try {
         $manifest=Get-Content "modules/$folder/manifest.json" -Raw | ConvertFrom-Json
         "$folder-$($manifest.version).acmod"
     }
-    $packages+= 'ReferenceFixture-1.0.0.acmod'
+    $packages+= 'ReferenceFixture-1.1.0.acmod'
     foreach($dir in @($server,$desktop)){
         if(!(Test-Path (Join-Path $dir 'AdminCore.Server.dll')) -and !(Test-Path (Join-Path $dir 'AdminCore.Desktop.exe'))){throw "Missing publish output in $dir"}
     }
@@ -31,8 +31,8 @@ try {
         'src/AdminCore.Contracts/ReferenceProviders.md','modules/Notes/README.md','modules/Tasks/README.md','modules/Printers/README.md','modules/Printers/COLLECTOR-FIELD-GUIDE.md','modules/Printers/collector/fleet.local.json',
         'modules/Printers/collector/fleet.oci.json','modules/Printers/collector/ipp.example.json','modules/Printers/collector/simulator.local.json','modules/Printers/collector/simulator.oci.json')
     git archive --format=zip "--output=$output/$kit" $commit -- @tracked
-    Copy-Item -LiteralPath "$artifacts/rc2/$toolsFile" -Destination "$output/$toolsFile" -Force
-    foreach($name in $packages){Copy-Item -LiteralPath "$artifacts/rc2/modules/$name" -Destination "$output/$name" -Force}
+    Copy-Item -LiteralPath "$artifacts/rc3/$toolsFile" -Destination "$output/$toolsFile" -Force
+    foreach($name in $packages){Copy-Item -LiteralPath "$artifacts/rc3/modules/$name" -Destination "$output/$name" -Force}
     $names=@($serverFile,$desktopFile,$toolsFile)+$packages+@($kit)
     $sums=foreach($name in $names){
         $contents=tar -tf "$output/$name"

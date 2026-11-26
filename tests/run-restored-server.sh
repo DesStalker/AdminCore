@@ -9,7 +9,7 @@ publish=$(realpath -e "$1")
 restore=$(realpath -e "$2")
 cluster=$3
 http=$4
-[[ $cluster =~ ^ac_rc2_[a-z0-9_]+$ && $http =~ ^[0-9]{4,5}$ && $http -le 65535 ]]
+[[ $cluster =~ ^ac_rc[23]_[a-z0-9_]+$ && $http =~ ^[0-9]{4,5}$ && $http -le 65535 ]]
 [[ -f "$publish/AdminCore.Server.dll" && -f "$restore/installed-count.txt" && -d "$restore/shared/modules" ]]
 read -r pg name port status _ < <(pg_lsclusters -h | awk -v c="$cluster" '$2==c')
 [[ $name == "$cluster" && $port =~ ^[0-9]+$ ]]

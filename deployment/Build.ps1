@@ -8,13 +8,13 @@ try {
     npm.cmd --prefix src/AdminCore.Web ci --ignore-scripts --no-audit --no-fund
     npm.cmd --prefix src/AdminCore.Web run build
     dotnet build AdminCore.slnx -c Release
-    dotnet publish src/AdminCore.Server -c Release -r linux-x64 --no-self-contained -o artifacts/rc2/server-linux-x64
-    dotnet publish src/AdminCore.Server -c Release --no-self-contained -o artifacts/rc2/local
-    dotnet publish src/AdminCore.Desktop -c Release -r win-x64 --self-contained true -o artifacts/rc2/desktop-win-x64
-    $packages=Join-Path $root 'artifacts/rc2/modules'
+    dotnet publish src/AdminCore.Server -c Release -r linux-x64 --no-self-contained -o artifacts/rc3/server-linux-x64
+    dotnet publish src/AdminCore.Server -c Release --no-self-contained -o artifacts/rc3/local
+    dotnet publish src/AdminCore.Desktop -c Release -r win-x64 --self-contained true -o artifacts/rc3/desktop-win-x64
+    $packages=Join-Path $root 'artifacts/rc3/modules'
     foreach ($module in 'Notes','Tasks','Printers') {
         dotnet msbuild "modules/$module/$module.Package.proj" "-p:ArtifactDir=$packages"
     }
-    dotnet msbuild tests/fixture/ReferenceFixture/ReferenceFixture.Package.proj "-p:PackageOutput=$packages/ReferenceFixture-1.0.0.acmod"
+    dotnet msbuild tests/fixture/ReferenceFixture/ReferenceFixture.Package.proj "-p:PackageOutput=$packages/ReferenceFixture-1.1.0.acmod"
     & "$root/modules/Printers/Build-Collector.ps1"
 } finally { Pop-Location }

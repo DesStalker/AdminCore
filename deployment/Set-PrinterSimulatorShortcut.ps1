@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 if (!$Directory) {
     $Directory=$PSScriptRoot
     if (!(Test-Path -LiteralPath (Join-Path $Directory 'AdminCore.PrinterSimulator.exe'))) {
-        $Directory=Join-Path (Split-Path $PSScriptRoot) 'artifacts/printer-tools-2.1.0-win-x64'
+        $Directory=Join-Path (Split-Path $PSScriptRoot) 'artifacts/rc3/printer-tools-2.1.0-win-x64'
     }
 }
 $exe=(Get-Item -LiteralPath (Join-Path $Directory 'AdminCore.PrinterSimulator.exe')).FullName

@@ -1,13 +1,13 @@
-# RC.2. Перевірка незалежного Reference Provider
+# Перевірка незалежного Reference Provider
 
-Пакет **ReferenceFixture-1.0.0.acmod** містить тип `reference-fixture/room` і власну PostgreSQL-таблицю приміщень. Для нього потрібен дозвіл `reference-fixture.view`. На постійний демонстраційний сервер встановлюють бізнес-модулі. Наведений сценарій використовує тимчасову локальну інсталяцію.
+Пакет **ReferenceFixture-1.1.0.acmod** містить тип `reference-fixture/room` і власну PostgreSQL-таблицю приміщень. Для нього потрібен дозвіл `reference-fixture.view`. На постійний демонстраційний сервер встановлюють бізнес-модулі. Наведений сценарій використовує тимчасову локальну інсталяцію.
 
 1. На локальній копії встановіть готові Tasks 1.2.0 і Printers 2.2.1 з демонстраційним каталогом. Збережіть оригінальний файл Tasks.
 2. Зберіть тільки незалежний пакет командою `dotnet msbuild tests/fixture/ReferenceFixture/ReferenceFixture.Package.proj`.
 3. Передайте Python-процесу локальні облікові дані адміністратора у змінних `ADMINCORE_TEST_USERNAME` та `ADMINCORE_TEST_PASSWORD`. У команді нижче підставте свою адресу та шлях до оригінального пакета. Потрібні Python, Playwright і Chromium.
 
 ```powershell
-python tests/fixture/references-acceptance.py --server http://127.0.0.1:5088 --tasks artifacts/rc2/modules/Tasks-1.2.0.acmod --fixture artifacts/ReferenceFixture-1.0.0.acmod --screenshot artifacts/at-independent-provider.png
+python tests/fixture/references-acceptance.py --server http://127.0.0.1:5088 --tasks artifacts/rc3/modules/Tasks-1.3.0.acmod --fixture artifacts/rc3/modules/ReferenceFixture-1.1.0.acmod --screenshot artifacts/at-independent-provider.png
 ```
 
 Сценарій обчислює SHA-256 пакета Tasks і порівнює його Web JS та Desktop DLL з файлами, які віддає сервер. Далі перевіряє початковий пошук принтера, імпортує незалежний пакет і додає дозвіл тимчасовому користувачу. Справжня форма у Chromium знаходить «Лабораторія 204» за введенням `@204`. Користувач вибирає пропозицію клавішею Enter та підтверджує створення заявки. Після вимкнення довідника залишаються доступними збережена назва та ідентичність у заявці. Скрипт повторно звіряє початковий SHA-256 і віддані клієнтські компоненти. Тимчасовий користувач завершує перевірку деактивованим, а пакет — вимкненим.
