@@ -28,8 +28,7 @@ internal static class DesktopComponent
         string origin = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(session.Origin.AbsoluteUri)));
         if (!Assemblies.TryGetValue((origin, digest), out var assembly))
         {
-            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "AdminCore", "Desktop", "components", origin);
+            string folder = Path.Combine(ClientPreferences.DirectoryName, "components", origin);
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, digest + ".dll");
             byte[]? bytes = null;

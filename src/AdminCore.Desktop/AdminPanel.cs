@@ -16,7 +16,8 @@ namespace AdminCore.Desktop;
 internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
 {
     private sealed record Module(string Id, string Name, string Version, bool Enabled, bool Available, string Permission,
-        Dictionary<string, string> ActionPermissions, Dictionary<string, string> CapabilityPermissions, string? Icon = null);
+        Dictionary<string, string> ActionPermissions, Dictionary<string, string> CapabilityPermissions, string? Icon = null,
+        Dictionary<string, PermissionLabel>? PermissionLabels = null, ModuleFeature[]? Features = null);
     private sealed record Settings(string PlatformName);
     private sealed record Access(bool Restricted);
     private readonly ServerSession session;
@@ -79,7 +80,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         var tab = Id(new TabItem
         {
             Header = Row(7, new Glyph(glyph, 16), label),
-            Content = new ScrollViewer
+            Content = content is DirectoryEditor ? content : new ScrollViewer
             {
                 Content = new Border { Padding = new Thickness(0, 12, 5, 6), Child = content },
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
@@ -146,7 +147,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         Edit(first);
         if (first is not null)
             people.SelectedItem = first;
-        return new AdaptivePair(directory, editor, 720, 14, .29);
+        return new DirectoryEditor(directory, editor, 720, .29);
     }
     private void Filter()
     {
@@ -198,60 +199,58 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         editor.Children.Add(Card(identity, 15));
 
         var selectedGroups = (user?.GroupIds ?? []).ToHashSet(StringComparer.Ordinal);
-        var memberForm = Stack(7);
-        var assigned = new ContentControl();
-        var current = new ContentControl();
-        var grantEditor = BuildGrants(user?.Permissions ?? [], "AdminGrant-", "Індивідуальні дозволи",
+        var preferences = new Dictionary<string, bool>(user?.FeatureVisibility ?? []);
+        var pending = Id(Text("", 12, "warning"), "AccountAccessPending");
+        var grantEditor = BuildGrants(user?.Permissions ?? [], "AdminGrant-", "Права доступу",
             grant => groups.Any(g => selectedGroups.Contains(g.Id) && g.Permissions.Contains(grant)));
+        var featureRows = new Dictionary<string, TextBlock>();
+        var featureForm = FeatureForm(preferences, featureRows, Explain);
+        bool PreferencesDirty() => preferences.Count != (user?.FeatureVisibility?.Count ?? 0) ||
+            preferences.Any(p => user?.FeatureVisibility?.TryGetValue(p.Key, out var value) != true || value != p.Value);
         void Explain()
         {
+            var direct = grantEditor.Selected();
             var memberOf = groups.Where(g => selectedGroups.Contains(g.Id)).ToArray();
-            assigned.Content = GroupBadges(memberOf.Select(g => g.Tag));
-            var combined = Stack(5);
-            foreach (var mod in modules.OrderBy(m => m.Name))
+            bool Has(string key) => isAdmin.IsChecked == true || direct.Contains(key) || memberOf.Any(g => g.Permissions.Contains(key));
+            bool dirty = !direct.SetEquals(user?.Permissions ?? []) || !selectedGroups.SetEquals(user?.GroupIds ?? []) ||
+                isAdmin.IsChecked != (user?.IsAdmin ?? false) || PreferencesDirty();
+            pending.Text = dirty ? "Є незбережені налаштування доступу" : "";
+            pending.IsVisible = dirty;
+            foreach (var mod in modules)
             {
-                var grantKeys = mod.ActionPermissions.Values.Concat(mod.CapabilityPermissions.Values).Append(mod.Permission).Distinct().ToList();
-                bool Can(string grant) => grantEditor.Selected().Contains(grant) || memberOf.Any(g => g.Permissions.Contains(grant));
-                if (!Can(mod.Permission) && isAdmin.IsChecked != true) continue;
-                combined.Children.Add(Text(mod.Name, 14, weight: FontWeight.SemiBold));
-                foreach (var grant in grantKeys.Order())
+                foreach (var key in mod.ActionPermissions.Values.Concat(mod.CapabilityPermissions.Values).Append(mod.Permission).Distinct())
                 {
-                    var sources = memberOf.Where(g => g.Permissions.Contains(grant)).Select(g => g.Name).ToList();
-                    if (grantEditor.Selected().Contains(grant)) sources.Insert(0, "індивідуально");
+                    if (!grantEditor.Sources.TryGetValue(key, out var line)) continue;
+                    var sources = memberOf.Where(g => g.Permissions.Contains(key)).Select(g => g.Name).ToList();
+                    if (direct.Contains(key)) sources.Insert(0, "індивідуально");
                     if (isAdmin.IsChecked == true) sources.Add("адміністратор");
-                    if (sources.Count > 0)
-                    {
-                        var label = grant == mod.Permission ? "Доступ до модуля" : GrantTitle(grant);
-                        combined.Children.Add(Id(Text(label + " · " + string.Join(", ", sources), 13), "Effective-" + grant));
-                    }
+                    bool allowed = Has(key) && Has(mod.Permission);
+                    line.Text = allowed ? "Надано · " + string.Join(", ", sources) :
+                        sources.Count == 0 ? "Не надано" : string.Join(", ", sources) + " · потрібен доступ до модуля";
+                    line.Classes.Set("good", allowed);
+                    line.Classes.Set("muted", !allowed);
+                }
+                foreach (var f in mod.Features ?? [])
+                {
+                    if (!featureRows.TryGetValue(f.Id, out var line)) continue;
+                    line.Text = !mod.Enabled || !mod.Available ? "Модуль недоступний" :
+                        !Has(mod.Permission) || !Has(f.Permission) ? "Недоступно без дозволу" :
+                        preferences.GetValueOrDefault(f.Id, f.DefaultVisible) ? "Видно в інтерфейсі" : "Приховано в інтерфейсі";
                 }
             }
-            if (combined.Children.Count == 0) combined.Children.Add(Text("Немає доступу до бізнес-модулів.", 13, "muted"));
-            current.Content = combined;
         }
-        updateMembership = () =>
-        {
-            memberForm.Children.Clear();
-            selectedGroups.IntersectWith(groups.Select(g => g.Id));
-            foreach (var g in groups.OrderBy(x => x.Name))
-            {
-                var check = Check(g.Name, "UserGroup-" + g.Id, selectedGroups.Contains(g.Id));
-                check.IsCheckedChanged += (_, _) => { if (check.IsChecked == true) selectedGroups.Add(g.Id); else selectedGroups.Remove(g.Id); Explain(); };
-                memberForm.Children.Add(check);
-            }
-            Explain();
-        };
+        var membership = MembershipForm(selectedGroups, Explain, out updateMembership);
         updateMembership();
         isAdmin.IsCheckedChanged += (_, _) => Explain();
         foreach (var choice in grantEditor.Boxes.Values) choice.IsCheckedChanged += (_, _) => Explain();
-        editor.Children.Add(Card(Stack(8, Section("Групи доступу"), assigned, memberForm), 15));
+        editor.Children.Add(Card(Stack(9, Section("Членство у групах"), membership, pending), 15));
         editor.Children.Add(Card(grantEditor.Layout, 15));
-        editor.Children.Add(Card(Stack(8, Section("Фактичний доступ і джерела"), current), 15));
+        if (featureForm is not null) editor.Children.Add(Card(featureForm, 15));
         accountDirty = () => (login.Text ?? "") != (user?.Username ?? "") || (display.Text ?? "") != (user?.DisplayName ?? "") ||
             (workplace.Text ?? "") != (user?.Workplace ?? "") || (contacts.Text ?? "") != (user?.Contact ?? "") ||
             (notes.Text ?? "") != (user?.Notes ?? "") || !string.IsNullOrEmpty(password.Text) ||
             enabled.IsChecked != (user?.Active ?? true) || isAdmin.IsChecked != (user?.IsAdmin ?? false) ||
-            !selectedGroups.SetEquals(user?.GroupIds ?? []) || !grantEditor.Selected().SetEquals(user?.Permissions ?? []);
+            !selectedGroups.SetEquals(user?.GroupIds ?? []) || !grantEditor.Selected().SetEquals(user?.Permissions ?? []) || PreferencesDirty();
         var save = Command(user is null ? "Створити користувача" : "Зберегти зміни", "AdminUserSave", "check", async () =>
         {
             var username = login.Text?.Trim() ?? "";
@@ -270,6 +269,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                 active = enabled.IsChecked == true,
                 permissions = grantEditor.Selected(),
                 groupIds = selectedGroups.ToArray(),
+                featureVisibility = preferences,
                 revision = user?.Revision,
                 password = string.IsNullOrEmpty(password.Text) ? null : password.Text
             };
@@ -292,12 +292,22 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         }, "primary");
         var buttons = Actions(save);
         if (user is not null)
-            buttons.Children.Add(Command("Перечитати картку", "AdminUserReload", "refresh", async () =>
+            buttons.Children.Add(Command("Скасувати зміни", "AdminUserDiscard", "close", async () =>
             {
+                if (!accountDirty()) return;
+                var dialog = new Window { Title = "Скасування змін", Width = 370, SizeToContent = SizeToContent.Height,
+                    CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var keep = Button("Продовжити редагування", "KeepAccountDraft");
+                var discard = Button("Скасувати зміни", "DiscardAccountDraft", style: "danger");
+                keep.IsCancel = true;
+                keep.Click += (_, _) => dialog.Close(false);
+                discard.Click += (_, _) => dialog.Close(true);
+                dialog.Content = new Border { Padding = new Thickness(18), Child = Stack(12, Section("Скасувати незбережені зміни?"), Actions(keep, discard)) };
+                if (!await dialog.ShowDialog<bool>(owner)) return;
                 users = await session.GetAsync<UserProfile[]>("api/admin/users");
                 Edit(users.First(x => x.Username == user.Username));
                 Filter();
-                Success(feedback, "Завантажено збережені дані.");
+                Report(feedback, "Відновлено збережену картку.");
             }));
         editor.Children.Add(buttons);
     }
@@ -308,7 +318,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         "use" => "Користуватися модулем",
         "create" => "Створювати записи",
         "manage" => "Обробляти й редагувати записи",
-        "ingest" => "Приймати звіти від джерел",
+        "ingest" => "Передавати дані від джерел",
         "edit" => "Редагувати записи",
         "delete" => "Видаляти записи",
         "export" => "Експортувати дані",
@@ -359,7 +369,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             }));
             await ReloadModules();
             Success(feedback, m.Enabled ? "Модуль вимкнено. Дані збережено." : "Модуль увімкнено.");
-        }, m.Enabled ? "danger" : "good"), Command("Оновити пакет", "AdminUpgrade-" + m.Id, "upload", () => Upload(m)),
+        }, m.Enabled ? null : "good"), Command("Оновити пакет", "AdminUpgrade-" + m.Id, "upload", () => Upload(m)),
         Command("Видалити", "AdminDelete-" + m.Id, "trash", async () =>
         {
             if (!await ConfirmDelete(m))
@@ -374,14 +384,21 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             });
             await ReloadModules();
             Report(feedback, "Модуль і його дані видалено.");
-        }, "danger"));
+        }, "destructive"));
         return Card(Stack(10, title, Rule(), commands), 14);
     }
     private async Task ReloadModules()
     {
-        modules = await session.GetAsync<Module[]>("api/admin/modules");
+        var refreshed = await session.GetAsync<Module[]>("api/admin/modules");
+        bool changed = !modules.Select(m => (m.Id, m.Version, m.Enabled, m.Available))
+            .SequenceEqual(refreshed.Select(m => (m.Id, m.Version, m.Enabled, m.Available)));
+        modules = refreshed;
         RenderModules();
-        // The account editor owns its controls until the operator opens or reloads that account.
+        if (changed)
+        {
+            if (!accountDirty()) Edit(users.FirstOrDefault(u => u.Username == editing));
+            if (!groupDirty()) EditGroup(groups.FirstOrDefault(g => g.Id == selectedGroup));
+        }
     }
     private async Task Upload(Module? current)
     {
@@ -423,7 +440,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         var check = Input("AdminDeleteConfirmation", max: 64);
         var cancel = Button("Скасувати", "AdminDeleteCancel");
         cancel.IsCancel = true;
-        var remove = Button("Видалити дані", "AdminDeleteConfirm", "trash", "danger");
+        var remove = Button("Видалити дані", "AdminDeleteConfirm", "trash", "destructive");
         remove.IsEnabled = false;
         check.TextChanged += (_, _) => remove.IsEnabled = check.Text == m.Id;
         cancel.Click += (_, _) => dialog.Close(false);

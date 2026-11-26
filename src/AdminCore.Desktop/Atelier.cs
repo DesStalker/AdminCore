@@ -200,28 +200,34 @@ internal static class Atelier
         return box;
     }
 
+    public static Border GroupDot(string color, int size = 11) => new()
+    {
+        Width = size, Height = size, CornerRadius = new CornerRadius(size / 2.0),
+        Background = new SolidColorBrush(Color.TryParse(color, out var c) ? c : Colors.Gray),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     public static Control GroupBadges(IEnumerable<GroupTag> groups)
     {
         var tags = new WrapPanel();
         foreach (var group in groups)
         {
-            var dot = new Border
-            {
-                Width = 10,
-                Height = 10,
-                CornerRadius = new CornerRadius(5),
-                Background = new SolidColorBrush(Color.TryParse(group.Color, out var c) ? c : Colors.Gray)
-            };
+            var dot = GroupDot(group.Color);
+            var color = ((SolidColorBrush)dot.Background!).Color;
+            var label = Text(group.Name, 12, weight: FontWeight.Medium);
+            label.MaxWidth = 240;
             var chip = new Border
             {
-                Child = Row(6, dot, Text(group.Name, 12)),
-                Padding = new Thickness(7, 3),
+                Child = Row(6, dot, label),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(38, color.R, color.G, color.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(130, color.R, color.G, color.B)),
+                BorderThickness = new Thickness(1), Padding = new Thickness(9, 3),
                 Margin = new Thickness(0, 0, 5, 3)
             };
-            chip.Classes.Add("badge");
             tags.Children.Add(chip);
         }
-        return tags.Children.Count == 0 ? Text("Без груп", 13, "muted") : tags;
+        return tags.Children.Count == 0 ? Text("Груп не призначено", 12, "muted") : tags;
     }
 
     public static void Cell(Grid parent, Control child, int col, int row = 0)

@@ -8,14 +8,20 @@ namespace AdminCore.Desktop;
 
 internal sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string DesktopType,
     string DesktopSha256, bool Enabled, bool Available, string Permission, string[] Capabilities, Dictionary<string, string> CapabilityPermissions,
-    string? Icon = null);
+    string? Icon = null, ModuleFeature[]? Features = null);
+
+internal sealed record ModuleFeature(string Id, string DisplayName, string Permission, bool DefaultVisible,
+    string? Description = null, string? Category = null);
+internal sealed record PermissionLabel(string DisplayName, string? Description);
 
 internal sealed record SignedInUser(string Token, string Username, bool IsAdmin, int ApiVersion);
 internal sealed record GroupTag(string Id, string Name, string Color);
 internal sealed record UserProfile(string Username, bool IsAdmin, string[] Permissions, string DisplayName, string Workplace,
-    string Contact, string Notes, bool Active, long Revision, string[]? GroupIds = null, string[]? EffectivePermissions = null, GroupTag[]? Groups = null)
+    string Contact, string Notes, bool Active, long Revision, string[]? GroupIds = null, string[]? EffectivePermissions = null, GroupTag[]? Groups = null,
+    Dictionary<string, bool>? FeatureVisibility = null)
 {
     public string[] Grants => EffectivePermissions ?? Permissions;
+    public override string ToString() => string.IsNullOrWhiteSpace(DisplayName) ? Username : $"{DisplayName} ({Username})";
 }
 internal sealed record Heartbeat(int ApiVersion, string ServerVersion, UserProfile Profile, ModuleInfo[] Modules);
 
@@ -56,7 +62,7 @@ internal sealed class ServerSession : IDisposable
             Timeout = TimeSpan.FromSeconds(30)
         };
         http.DefaultRequestHeaders.Add("X-AdminCore-Api", ApiVersion.ToString());
-        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "2");
+        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "3");
     }
 
     public async Task<SignedInUser> LoginAsync(string username, string password)
@@ -145,6 +151,17 @@ internal sealed class ServerSession : IDisposable
     {
         public JsonElement? Context => context;
         public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Grants.Contains(permission));
+        public bool IsFeatureVisible(string featureId)
+        {
+            foreach (var target in session.available)
+            {
+                var feature = target.Features?.FirstOrDefault(f => f.Id == featureId);
+                if (feature is not null)
+                    return target.Enabled && target.Available && Can(target.Permission) && Can(feature.Permission) &&
+                        (session.Profile?.FeatureVisibility?.GetValueOrDefault(featureId, feature.DefaultVisible) ?? feature.DefaultVisible);
+            }
+            return false;
+        }
         public bool HasCapability(string moduleId, string capability) => session.available.FirstOrDefault(m => m.Id == moduleId) is { } target &&
             target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability, target.Permission));
         public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId, data.Clone())

@@ -1,0 +1,106 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using static AdminCore.Desktop.Atelier;
+
+namespace AdminCore.Desktop;
+
+internal sealed partial class AdminPanel
+{
+    private Control MembershipForm(HashSet<string> selected, Action changed, out Action refresh)
+    {
+        var chips = new WrapPanel();
+        var add = Button("Додати групу", "MembershipAdd", "plus");
+        var searchBox = Input("MembershipSearch", max: 80);
+        searchBox.Watermark = "Пошук за назвою групи";
+        AutomationProperties.SetName(searchBox, "Пошук груп для призначення");
+        var options = Stack(2);
+        var picker = Stack(7, searchBox, new ScrollViewer { Content = options, MaxHeight = 180 });
+        picker.IsVisible = false;
+        var empty = Text("Груп не призначено", 13, "muted");
+        void ListOptions()
+        {
+            options.Children.Clear();
+            var query = searchBox.Text?.Trim() ?? "";
+            foreach (var g in groups.Where(g => !selected.Contains(g.Id) && g.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)).OrderBy(g => g.Name))
+            {
+                var option = Button(g.Name, "MemberAdd-" + g.Id, style: "directory");
+                option.Content = Row(9, GroupDot(g.Color), Text(g.Name, 13));
+                option.Click += (_, _) =>
+                {
+                    selected.Add(g.Id);
+                    picker.IsVisible = false;
+                    Render();
+                    add.Focus();
+                };
+                options.Children.Add(option);
+            }
+            if (options.Children.Count == 0) options.Children.Add(Text("Збігів немає", 12, "muted"));
+        }
+        void Render()
+        {
+            selected.IntersectWith(groups.Select(g => g.Id));
+            chips.Children.Clear();
+            foreach (var g in groups.Where(g => selected.Contains(g.Id)).OrderBy(g => g.Name))
+            {
+                var remove = Button("Вилучити з групи «" + g.Name + "»", "MemberRemove-" + g.Id);
+                remove.Content = Row(7, GroupDot(g.Color), Text(g.Name, 12), new Glyph("close", 13));
+                remove.Classes.Add("chip");
+                remove.Margin = new Thickness(0, 0, 5, 4);
+                remove.Click += (_, _) => { selected.Remove(g.Id); Render(); add.Focus(); };
+                chips.Children.Add(remove);
+            }
+            empty.IsVisible = selected.Count == 0;
+            add.IsEnabled = selected.Count < groups.Length;
+            if (!add.IsEnabled) picker.IsVisible = false;
+            ListOptions();
+            changed();
+        }
+        searchBox.TextChanged += (_, _) => ListOptions();
+        add.Click += (_, _) =>
+        {
+            picker.IsVisible = !picker.IsVisible;
+            if (picker.IsVisible) { searchBox.Text = ""; ListOptions(); searchBox.Focus(); }
+        };
+        refresh = Render;
+        return Stack(6, empty, chips, Actions(add), picker);
+    }
+
+    private Control? FeatureForm(Dictionary<string, bool> overrides, Dictionary<string, TextBlock> rows, Action changed)
+    {
+        if (!modules.Any(m => m.Features is { Length: > 0 })) return null;
+        var form = Stack(8, Section("Видимість функцій"),
+            Text("Налаштовує точки входу в обох клієнтах. Для виконання дії потрібен відповідний дозвіл.", 13, "muted"));
+        foreach (var module in modules.Where(m => m.Features is { Length: > 0 }).OrderBy(m => m.Name))
+        {
+            form.Children.Add(Rule());
+            form.Children.Add(Row(8, IconBox(module.Icon ?? "module", 26), Text(module.Name, 15, weight: FontWeight.SemiBold)));
+            foreach (var feature in module.Features!.OrderBy(f => f.DisplayName))
+            {
+                var current = Id(Text("", 12, "muted"), "VisibleState-" + feature.Id);
+                rows.Add(feature.Id, current);
+                var choose = Id(new ComboBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    ItemsSource = new[] { feature.DefaultVisible ? "Типово · показувати" : "Типово · приховувати", "Показувати", "Приховувати" },
+                    SelectedIndex = overrides.TryGetValue(feature.Id, out var on) ? (on ? 1 : 2) : 0
+                }, "FeatureChoice-" + feature.Id);
+                AutomationProperties.SetName(choose, feature.DisplayName);
+                ToolTip.SetTip(choose, feature.Id);
+                choose.SelectionChanged += (_, _) =>
+                {
+                    if (choose.SelectedIndex == 0) overrides.Remove(feature.Id);
+                    else if (choose.SelectedIndex > 0) overrides[feature.Id] = choose.SelectedIndex == 1;
+                    changed();
+                };
+                var heading = Stack(3, Text(feature.DisplayName, 14, weight: FontWeight.SemiBold));
+                if (!string.IsNullOrWhiteSpace(feature.Description)) heading.Children.Add(Text(feature.Description, 12, "muted"));
+                heading.Children.Add(current);
+                form.Children.Add(new AdaptivePair(heading, choose, 382, 8, .53));
+            }
+        }
+        return form;
+    }
+}

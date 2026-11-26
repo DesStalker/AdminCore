@@ -1,0 +1,253 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:AdminCore.Desktop">
+
+  <!-- Retain Fluent's control behaviour, including validation, keyboard focus and automation peers. -->
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="Button.destructive:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcDestructive}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDestructive}"/>
+  </Style>
+  <Style Selector="Button.destructive:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Opacity" Value=".9"/>
+  </Style>
+  <Style Selector="Button.destructive:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Opacity" Value=".78"/>
+  </Style>
+  <Style Selector="Button.destructive local|Glyph">
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+  <Style Selector="Button.good:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcGoodFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcSuccess}"/>
+  </Style>
+  <Style Selector="Button.chip">
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="Padding" Value="8,3"/>
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+  </Style>
+  <Style Selector="Button.swatch">
+    <Setter Property="MinWidth" Value="36"/>
+    <Setter Property="Width" Value="36"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.swatch.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+  </Style>
+  <Style Selector="TextBlock.info">
+    <Setter Property="Foreground" Value="{DynamicResource AcInfo}"/>
+  </Style>
+  <Style Selector="Border.badge.info">
+    <Setter Property="Background" Value="{DynamicResource AcInfoFill}"/>
+  </Style>
+
+  <!-- Inputs keep their surface color while focused. A two-pixel accent identifies keyboard focus. -->
+  <Style Selector="TextBox, ComboBox">
+    <Setter Property="Padding" Value="10,6"/>
+  </Style>
+  <Style Selector="TextBox"><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  <Style Selector="ComboBox"><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  <Style Selector="TextBox[AcceptsReturn=True]">
+    <Setter Property="VerticalContentAlignment" Value="Top"/>
+  </Style>
+  <Style Selector="TextBox:focus, TextBox:pointerover, ComboBox:focus">
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement, ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcMuted}"/>
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, ComboBox:focus /template/ Border#HighlightBackground">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="CornerRadius" Value="6"/>
+  </Style>
+  <Style Selector="TextBox:error /template/ Border#PART_BorderElement, ComboBox:error /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDanger}"/>
+  </Style>
+  <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement, ComboBox:disabled /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource AcCanvas}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+
+  <!-- The contrast of the white check mark is independent of the lighter dark-theme accent used for text. -->
+  <Style Selector="CheckBox,RadioButton">
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="CheckBox:unchecked:not(:disabled) /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcMuted}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#NormalRectangle, CheckBox:indeterminate /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcChoice}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcChoice}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="RadioButton:checked /template/ Ellipse#CheckOuterEllipse">
+    <Setter Property="Fill" Value="{DynamicResource AcChoice}"/>
+    <Setter Property="Stroke" Value="{DynamicResource AcChoice}"/>
+  </Style>
+  <Style Selector="CheckBox:checked:pointerover /template/ Border#NormalRectangle, CheckBox:indeterminate:pointerover /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcChoiceHover}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcChoiceHover}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="RadioButton:checked:pointerover /template/ Ellipse#CheckOuterEllipse">
+    <Setter Property="Fill" Value="{DynamicResource AcChoiceHover}"/>
+    <Setter Property="Stroke" Value="{DynamicResource AcChoiceHover}"/>
+  </Style>
+  <Style Selector="CheckBox:checked:pressed /template/ Border#NormalRectangle, CheckBox:indeterminate:pressed /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcChoiceDown}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcChoiceDown}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="RadioButton:checked:pressed /template/ Ellipse#CheckOuterEllipse">
+    <Setter Property="Fill" Value="{DynamicResource AcChoiceDown}"/>
+    <Setter Property="Stroke" Value="{DynamicResource AcChoiceDown}"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Path#CheckGlyph, CheckBox:indeterminate /template/ Path#CheckGlyph">
+    <Setter Property="Fill" Value="White"/>
+  </Style>
+  <Style Selector="RadioButton:checked /template/ Ellipse#CheckGlyph">
+    <Setter Property="Fill" Value="White"/>
+    <Setter Property="Stroke" Value="White"/>
+  </Style>
+  <Style Selector="CheckBox:disabled,RadioButton:disabled">
+    <Setter Property="Opacity" Value=".58"/>
+  </Style>
+  <Style Selector="ToggleButton:not(:disabled):checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="ToggleButton:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcChoice}"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+  <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcChoiceDown}"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+
+  <!-- Selection popup, section disclosure and menu surfaces. -->
+  <Style Selector="ComboBox:not(:disabled) /template/ Border#PopupBorder">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+  </Style>
+  <Style Selector="ComboBox:focus-visible /template/ ContentControl#ContentPresenter, ComboBox:focus-visible /template/ PathIcon#DropDownGlyph">
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="ComboBox:pressed /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+  </Style>
+  <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="ComboBoxItem:selected /template/ ContentPresenter,ComboBoxItem:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="Expander">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="MinHeight" Value="38"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="12"/>
+  </Style>
+  <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader">
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="MinHeight" Value="38"/>
+    <Setter Property="Padding" Value="11,6"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground,Expander /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ Path#ExpandCollapseChevron">
+    <Setter Property="Stroke" Value="{DynamicResource AcMuted}"/>
+  </Style>
+  <Style Selector="Expander:expanded /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+  <Style Selector="ToolTip, ContextMenu">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="CornerRadius" Value="7"/>
+  </Style>
+  <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot,MenuItem:pressed /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource AcSoft}"/>
+  </Style>
+  <Style Selector="MenuItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+  </Style>
+
+  <!-- A wide hit target surrounds a slim rounded thumb. Track and page buttons retain their native behaviour. -->
+  <Style Selector="ScrollBar:vertical">
+    <Setter Property="Width" Value="12"/>
+    <Setter Property="MinWidth" Value="12"/>
+  </Style>
+  <Style Selector="ScrollBar:horizontal">
+    <Setter Property="Height" Value="12"/>
+    <Setter Property="MinHeight" Value="12"/>
+  </Style>
+  <Style Selector="ScrollBar /template/ RepeatButton#PART_LineUpButton, ScrollBar /template/ RepeatButton#PART_LineDownButton, ScrollBar /template/ RepeatButton#PART_LineLeftButton, ScrollBar /template/ RepeatButton#PART_LineRightButton">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="ScrollBar[IsExpanded=True] /template/ Grid#Root">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Border#VerticalRoot,ScrollBar:horizontal /template/ Border#HorizontalRoot">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="ScrollBar[IsExpanded=True] /template/ Rectangle#TrackRect">
+    <Setter Property="Opacity" Value="0"/>
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Thumb,ScrollBar:horizontal /template/ Thumb">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="RenderTransform" Value="none"/>
+    <Setter Property="CornerRadius" Value="4"/>
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Thumb /template/ Border">
+    <Setter Property="Margin" Value="3,1"/>
+    <Setter Property="Background" Value="{DynamicResource AcThumb}"/>
+    <Setter Property="CornerRadius" Value="4"/>
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Thumb /template/ Border">
+    <Setter Property="Margin" Value="1,3"/>
+    <Setter Property="Background" Value="{DynamicResource AcThumb}"/>
+    <Setter Property="CornerRadius" Value="4"/>
+  </Style>
+  <Style Selector="ScrollBar:pointerover /template/ Thumb /template/ Border">
+    <Setter Property="Background" Value="{DynamicResource AcMuted}"/>
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb:pressed /template/ Border">
+    <Setter Property="Background" Value="{DynamicResource AcAccent}"/>
+  </Style>
+</Styles>

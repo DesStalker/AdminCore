@@ -49,8 +49,9 @@ public sealed class DesktopApp : Application
         fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#F4A4BC") };
         Styles.Add(fluent);
         Styles.Add(new StyleInclude(new Uri("avares://AdminCore.Desktop/")) { Source = new Uri("avares://AdminCore.Desktop/Atelier.axaml") });
+        Styles.Add(new StyleInclude(new Uri("avares://AdminCore.Desktop/")) { Source = new Uri("avares://AdminCore.Desktop/Controls.axaml") });
     }
-    private static string Preference => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AdminCore", "Desktop", "appearance.txt");
+    private static string Preference => Path.Combine(ClientPreferences.DirectoryName, "appearance.txt");
     internal static void SwitchTheme()
     {
         var app = Application.Current!;

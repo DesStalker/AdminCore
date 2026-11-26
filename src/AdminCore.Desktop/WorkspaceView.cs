@@ -119,7 +119,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         connectionBadge.Classes.Add("badge");
         AutomationProperties.SetLiveSetting(connection, AutomationLiveSetting.Polite);
         connectionBadge.Classes.Add("good");
-        Cell(top, Row(7, connectionBadge, refresh, ShellWindow.ThemeButton()), 1);
+        Cell(top, Row(7, connectionBadge, refresh), 1);
         var bar = new Border { Child = top, BorderThickness = new Thickness(0, 0, 0, 1) };
         bar.Classes.Add("strip");
         right.Children.Add(bar);
@@ -155,7 +155,11 @@ internal sealed class WorkspaceView : Grid, IDisposable
         var label = Text(text, 13, weight: FontWeight.Medium);
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         label.TextWrapping = TextWrapping.NoWrap;
-        b.Content = Row(10, new Glyph(icon, 18), label);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), VerticalAlignment = VerticalAlignment.Center };
+        label.Margin = new Thickness(10, 0, 0, 0);
+        Cell(row, new Glyph(icon, 18), 0);
+        Cell(row, label, 1);
+        b.Content = row;
         label.IsVisible = !compact;
         b.Tag = label;
         ToolTip.SetTip(b, text);
@@ -318,6 +322,10 @@ internal sealed class WorkspaceView : Grid, IDisposable
             bool rightsChanged = !profile.Grants.SequenceEqual(beat.Profile.Grants);
             bool profileChanged = profile.Revision != beat.Profile.Revision || rightsChanged ||
                 !(profile.Groups ?? []).SequenceEqual(beat.Profile.Groups ?? []);
+            var visibility = profile.FeatureVisibility ?? [];
+            var nextVisibility = beat.Profile.FeatureVisibility ?? [];
+            bool visibilityChanged = visibility.Count != nextVisibility.Count ||
+                visibility.Any(pref => !nextVisibility.TryGetValue(pref.Key, out var value) || pref.Value != value);
             bool actorChanged = rightsChanged || profile.IsAdmin != beat.Profile.IsAdmin;
             profile = beat.Profile;
             entries = beat.Modules;
@@ -347,7 +355,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
                 (active.Version != old.Version || active.DesktopSha256 != old.DesktopSha256 ||
                  actorChanged && body.Content is not IRefreshableModuleView))
                 await OpenModule(active.Id, null);
-            else if ((manual || active is not null && (actorChanged || catalogChanged)) && body.Content is IRefreshableModuleView view)
+            else if ((manual || active is not null && (actorChanged || catalogChanged || visibilityChanged)) && body.Content is IRefreshableModuleView view)
             {
                 var token = pageScope.Token;
                 try

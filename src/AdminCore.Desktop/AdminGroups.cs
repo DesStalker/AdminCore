@@ -16,65 +16,100 @@ internal sealed partial class AdminPanel
     {
         public GroupTag Tag => new(Id, Name, Color);
     }
-    private sealed record GrantEditor(StackPanel Layout, Dictionary<string, CheckBox> Boxes, string[] Original)
+    private sealed record GrantEditor(StackPanel Layout, Dictionary<string, CheckBox> Boxes,
+        Dictionary<string, TextBlock> Sources, string[] Original)
     {
         public HashSet<string> Selected() => Original.Where(p => !Boxes.ContainsKey(p))
             .Concat(Boxes.Where(p => p.Value.IsChecked == true).Select(p => p.Key)).ToHashSet(StringComparer.Ordinal);
     }
+
     private GrantEditor BuildGrants(string[] assigned, string prefix, string title, Func<string, bool>? inherited = null)
     {
-        var pane = Stack(8, Section(title));
+        var pane = Stack(9, Section(title));
+        if (inherited is not null)
+            pane.Children.Add(Text("Позначка призначає право індивідуально. Під кожним правом показано його фактичні джерела.", 12, "muted"));
         var choices = new Dictionary<string, CheckBox>();
+        var sources = new Dictionary<string, TextBlock>();
         foreach (var module in modules.OrderBy(m => m.Name))
         {
             pane.Children.Add(Rule());
-            pane.Children.Add(Row(7, IconBox(module.Icon ?? "module", 25), Text(module.Name, 14, weight: FontWeight.SemiBold)));
-            CheckBox Choice(string grant, string label)
+            pane.Children.Add(Row(8, IconBox(module.Icon ?? "module", 26), Text(module.Name, 15, weight: FontWeight.SemiBold)));
+            CheckBox Choice(string key, bool basic)
             {
-                var box = Check(label, prefix + grant, assigned.Contains(grant));
-                choices[grant] = box;
-                ToolTip.SetTip(box, grant);
-                pane.Children.Add(box);
+                var metadata = module.PermissionLabels?.GetValueOrDefault(key);
+                var label = metadata?.DisplayName ?? (basic ? "Доступ до модуля" : GrantTitle(key));
+                var box = Check(label, prefix + key, assigned.Contains(key));
+                choices.Add(key, box);
+                ToolTip.SetTip(box, key);
+                var row = Stack(2, box);
+                if (metadata?.Description is { Length: > 0 } description)
+                {
+                    var explanation = Text(description, 12, "muted");
+                    explanation.Margin = new Thickness(30, 0, 0, 1);
+                    row.Children.Add(explanation);
+                }
+                if (inherited is not null)
+                {
+                    var source = Id(Text("", 12, "muted"), "Effective-" + key);
+                    source.Margin = new Thickness(30, 0, 0, 3);
+                    sources.Add(key, source);
+                    row.Children.Add(source);
+                }
+                pane.Children.Add(row);
                 return box;
             }
-            var basic = Choice(module.Permission, "Доступ до модуля");
+            var basic = Choice(module.Permission, true);
             var children = new List<CheckBox>();
-            foreach (var grant in module.ActionPermissions.Values.Concat(module.CapabilityPermissions.Values)
+            foreach (var key in module.ActionPermissions.Values.Concat(module.CapabilityPermissions.Values)
                          .Where(g => g != module.Permission).Distinct().Order())
             {
-                var box = Choice(grant, GrantTitle(grant));
-                box.Margin = new Thickness(17, 0, 0, 0);
-                box.IsCheckedChanged += (_, _) => { if (box.IsChecked == true && inherited?.Invoke(module.Permission) != true) basic.IsChecked = true; };
+                var box = Choice(key, false);
+                box.IsCheckedChanged += (_, _) =>
+                {
+                    if (box.IsChecked == true && inherited?.Invoke(module.Permission) != true) basic.IsChecked = true;
+                };
                 children.Add(box);
             }
-            basic.IsCheckedChanged += (_, _) => { if (basic.IsChecked == false && inherited?.Invoke(module.Permission) != true) foreach (var child in children) child.IsChecked = false; };
+            basic.IsCheckedChanged += (_, _) =>
+            {
+                if (basic.IsChecked == false && inherited?.Invoke(module.Permission) != true)
+                    foreach (var child in children) child.IsChecked = false;
+            };
         }
         if (modules.Length == 0) pane.Children.Add(Text("Немає встановлених модулів.", 13, "muted"));
-        return new GrantEditor(pane, choices, assigned);
+        return new GrantEditor(pane, choices, sources, assigned);
     }
 
     private readonly StackPanel groupRows = Stack(4), groupEditor = Stack(10);
+    private readonly TextBox groupSearch = Input("GroupCatalogSearch", max: 80);
     private string? selectedGroup;
     private Control GroupsTab()
     {
         var add = Command("Створити групу", "AdminGroupNew", "plus", () => { EditGroup(null); return Task.CompletedTask; }, "primary");
-        var directory = Card(Stack(10, Section("Групи доступу"), groupRows, Actions(add)), 14);
+        groupSearch.Watermark = "Пошук груп";
+        AutomationProperties.SetName(groupSearch, "Пошук груп у каталозі");
+        groupSearch.TextChanged += (_, _) => RenderGroupRows();
+        var directory = Card(Stack(10, Section("Групи доступу"), groupSearch, groupRows, Actions(add)), 14);
         directory.VerticalAlignment = VerticalAlignment.Top;
         EditGroup(groups.FirstOrDefault());
-        return new AdaptivePair(directory, groupEditor, 700, 14, .32);
+        return new DirectoryEditor(directory, groupEditor, 700, .32);
     }
     private void RenderGroupRows()
     {
         groupRows.Children.Clear();
-        foreach (var g in groups.OrderBy(g => g.Name))
+        foreach (var g in groups.Where(g => g.Name.Contains(groupSearch.Text?.Trim() ?? "", StringComparison.CurrentCultureIgnoreCase)).OrderBy(g => g.Name))
         {
             var link = Button(g.Name, "AdminGroup-" + g.Id, style: "nav");
-            link.Content = GroupBadges([g.Tag]);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+            Cell(row, GroupDot(g.Color, 13), 0);
+            int members = users.Count(u => u.GroupIds?.Contains(g.Id) == true);
+            Cell(row, Stack(1, Text(g.Name, 13, weight: FontWeight.SemiBold), Text($"Учасники · {members}", 11, "muted")), 1);
+            link.Content = row;
             link.Classes.Set("selected", selectedGroup == g.Id);
             link.Click += (_, _) => EditGroup(g);
             groupRows.Children.Add(link);
         }
-        if (groups.Length == 0) groupRows.Children.Add(Text("Груп ще немає.", 13, "muted"));
+        if (groupRows.Children.Count == 0) groupRows.Children.Add(Text(groups.Length == 0 ? "Груп ще немає." : "Збігів немає", 13, "muted"));
     }
     private void EditGroup(AccessGroup? group)
     {
@@ -84,7 +119,12 @@ internal sealed partial class AdminPanel
         var name = Input("AdminGroupName", group?.Name, 80);
         var color = Input("AdminGroupColor", group?.Color ?? "#852441", 7);
         var preview = new ContentControl();
-        void Preview() => preview.Content = GroupBadges([new GroupTag("", string.IsNullOrWhiteSpace(name.Text) ? "Група" : name.Text.Trim(), color.Text ?? "")]);
+        var swatches = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        void Preview()
+        {
+            preview.Content = GroupBadges([new GroupTag("", string.IsNullOrWhiteSpace(name.Text) ? "Група" : name.Text.Trim(), color.Text ?? "")]);
+            foreach (var (hex, button) in swatches) button.Classes.Set("selected", string.Equals(hex, color.Text, StringComparison.OrdinalIgnoreCase));
+        }
         name.TextChanged += (_, _) => Preview();
         color.TextChanged += (_, _) => Preview();
         Preview();
@@ -92,15 +132,17 @@ internal sealed partial class AdminPanel
         (string color, string title)[] colors = [("#852441", "Бордовий"), ("#19734F", "Зелений"), ("#316B96", "Синій"), ("#AB6A1C", "Бурштиновий"), ("#7350A2", "Фіолетовий"), ("#687181", "Сірий")];
         foreach (var (hex, title) in colors)
         {
-            var swatch = Button(title, "GroupColor-" + hex[1..]);
+            var swatch = Button(title, "GroupColor-" + hex[1..], style: "swatch");
+            swatches.Add(hex, swatch);
             swatch.Margin = new Thickness(0, 0, 5, 4);
-            swatch.Content = new Border { Background = Brush.Parse(hex), Width = 17, Height = 12, CornerRadius = new CornerRadius(3) };
+            swatch.Content = GroupDot(hex, 19);
             ToolTip.SetTip(swatch, title);
             swatch.Click += (_, _) => color.Text = hex;
             palette.Children.Add(swatch);
         }
-        groupEditor.Children.Add(Card(Stack(9, Section(group is null ? "Нова група" : "Налаштування групи"),
-            new AdaptivePair(Field("Назва", name), Field("Колір HEX", color), 410, 12, .65), palette, preview), 15));
+        Preview();
+        groupEditor.Children.Add(Card(Stack(10, Section(group is null ? "Нова група" : "Налаштування групи"), preview, Rule(),
+            Field("Назва групи", name), new AdaptivePair(Field("Відтінок", palette), Field("Власний колір HEX", color), 460, 12, .63)), 15));
         var grants = BuildGrants(group?.Permissions ?? [], "GroupGrant-", "Дозволи групи");
         groupEditor.Children.Add(Card(grants.Layout, 15));
         groupDirty = () => (name.Text ?? "") != (group?.Name ?? "") || !string.Equals(color.Text, group?.Color ?? "#852441", StringComparison.OrdinalIgnoreCase)

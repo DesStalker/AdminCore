@@ -19,6 +19,8 @@ public interface IModuleClient
 {
     JsonElement? Context => null;
     bool Can(string permission) => false;
+    /// <summary>True when the declared feature is available to the actor and enabled by their UI preferences.</summary>
+    bool IsFeatureVisible(string featureId) => false;
     bool HasCapability(string moduleId, string capability) => false;
     Task NavigateAsync(string moduleId, JsonElement context) => throw new NotSupportedException("Потрібен клієнт API v2.");
     Task<T> InvokeAsync<T>(string operation, object? arguments = null,

@@ -18,6 +18,13 @@
           <SolidColorBrush x:Key="AcWarn">#895513</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarnFill">#FBF0D8</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#E8F3EB</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInfo">#295E85</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInfoFill">#E7F0F8</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoice">#852441</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoiceHover">#96314F</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoiceDown">#6D1F38</SolidColorBrush>
+          <SolidColorBrush x:Key="AcThumb">#AAA1A8</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDestructive">#A02B3A</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="AcCanvas">#1C191E</SolidColorBrush>
@@ -35,6 +42,13 @@
           <SolidColorBrush x:Key="AcWarn">#F6CB85</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarnFill">#443927</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#294035</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInfo">#9ACBED</SolidColorBrush>
+          <SolidColorBrush x:Key="AcInfoFill">#253744</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoice">#903B59</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoiceHover">#A44A67</SolidColorBrush>
+          <SolidColorBrush x:Key="AcChoiceDown">#79314D</SolidColorBrush>
+          <SolidColorBrush x:Key="AcThumb">#695F6B</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDestructive">#A03A4B</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -51,7 +65,7 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="7"/>
     <Setter Property="Padding" Value="12,7"/>
-    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="MinHeight" Value="36"/>
     <Setter Property="FontWeight" Value="Medium"/>
     <Setter Property="Cursor" Value="Hand"/>
   </Style>

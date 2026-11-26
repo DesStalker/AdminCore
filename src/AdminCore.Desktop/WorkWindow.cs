@@ -11,7 +11,8 @@ internal sealed record LoginIdentity(string Server, string Username);
 internal sealed record WindowLayout(int X, int Y, double Width, double Height, bool Maximized);
 internal static class ClientPreferences
 {
-    private static readonly string DirectoryName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AdminCore", "Desktop");
+    internal static readonly string DirectoryName = Environment.GetEnvironmentVariable("ADMINCORE_DESKTOP_DATA") is { Length: > 0 } directory && Path.IsPathFullyQualified(directory)
+        ? directory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AdminCore", "Desktop");
     public static T? Read<T>(string key) where T : class
     {
         try { return JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(DirectoryName, key + ".json"))); }
