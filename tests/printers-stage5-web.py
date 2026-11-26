@@ -53,13 +53,17 @@ def main():
         if args.screens:args.screens.mkdir(parents=True,exist_ok=True)
         for mode in ["light","dark"]:
             if page.locator("html").get_attribute("data-theme")!=mode:
+                page.get_by_role("button",name="Профіль і налаштування").click()
                 page.get_by_role("button",name="Змінити тему").click()
+                page.get_by_role("button",name="Printer Monitoring",exact=True).click()
+                select("sim-archive-02")
             expect(page.locator("html")).to_have_attribute("data-theme",mode)
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(350)
             if args.screens:page.screenshot(path=args.screens/f"web-{mode}.png", full_page=True)
-        mod.locator('[data-filter="attention"]').click()
-        expect(mod.locator(".device")).to_have_count(3)
+        mod.locator('[data-filter="bad"]').click()
+        expect(mod.locator(".device")).to_have_count(2)
+        mod.locator('[data-filter="warn"]').click()
         mod.get_by_label("Пошук принтера").fill("304")
         expect(mod.locator(".device")).to_have_count(1)
         select("sim-color-03")
@@ -87,7 +91,7 @@ def main():
         else:
             expect(mod.locator(".state-editor")).to_have_count(0)
             select("sim-color-03")
-            facts.get_by_role("button",name="Повідомити про проблему").click()
+            facts.locator(".hero-ctas button").click()
             form=page.locator("ac-tasks")
             expect(form.get_by_text("Кольоровий МФП",exact=False).first).to_be_visible()
             print("PASS Real broker navigation with correct selected printer")

@@ -42,7 +42,10 @@ def main():
         colors = []
         for theme in ("light","dark"):
             if page.locator("html").get_attribute("data-theme") != theme:
+                page.get_by_role("button",name="Профіль і налаштування").click()
                 page.get_by_role("button",name="Змінити тему").click()
+                page.get_by_role("button",name="Printer Monitoring",exact=True).click()
+                panel.get_by_role("button",name=args.printer,exact=False).click()
             expect(page.locator("html")).to_have_attribute("data-theme",theme)
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(350)
@@ -51,7 +54,7 @@ def main():
                 args.screenshots.mkdir(exist_ok=True, parents=True)
                 page.screenshot(path=args.screenshots / f"printers-web-{theme}.png", full_page=True)
         assert colors[0] != colors[1], "Plugin panel did not respond to theme"
-        plugin_report = panel.get_by_role("button",name="Повідомити про проблему")
+        plugin_report = panel.locator(".hero-ctas button")
         if args.expect_tasks_unavailable:
             expect(plugin_report).to_have_count(0)
             expect(panel.get_by_text("Створення заявки тимчасово недоступне.")).to_be_visible()

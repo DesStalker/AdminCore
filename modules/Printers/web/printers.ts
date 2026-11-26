@@ -30,8 +30,11 @@ interface Printer {
   outcome: string | null;
   lastSuccessAt: string | null;
   measurements: Measurements | null;
-  history?: { state: State; changedAt: string; actor: string; reason: string }[];
+  availability: {tone: Tone; label: string; symbol: string};
 }
+type Tone = "good" | "info" | "warn" | "bad" | "muted";
+interface Counts {activeTickets: number; uniqueAuthors: number}
+interface LogPage {next: number | null; items: {state: State; changedAt: string; actor: string; reason: string; expectedReturnAt: string | null}[]}
 const states: Record<State, string> = {
   in_service: "В експлуатації",
   planned_downtime: "Плановий простій",
@@ -46,18 +49,9 @@ const technical: Record<string, string> = {
 const date = (value?: string | null) => (value ? new Date(value).toLocaleString("uk-UA") : "—");
 function asOfNow(p: Printer): Printer {
   if (p.freshness === "fresh" && p.observedAt && Date.now() - Date.parse(p.observedAt) > 300_000)
-    return { ...p, freshness: "stale", reachability: "unknown" };
+    return { ...p, freshness: "stale", reachability: "unknown", availability: p.administrativeState === "in_service" ? {tone:"muted", label:"Стан невідомий · дані застаріли", symbol:"?"} : p.availability };
   return p;
 }
-function status(p: Printer) {
-  if (p.administrativeState !== "in_service") return states[p.administrativeState];
-  if (p.freshness !== "fresh")
-    return p.freshness === "never" ? "Очікується перший звіт" : "Стан невідомий · дані застаріли";
-  if (p.outcome === "unreachable") return "Немає відповіді Collector";
-  if (p.outcome === "poll_error") return "Помилка опитування";
-  return technical[p.measurements?.printerState ?? ""] ?? "Пристрій відповідає";
-}
-type Tone = "good" | "warn" | "bad" | "muted";
 const reasons: Record<string, string> = {
   "media-jam-error": "Заминання паперу",
   "media-empty-error": "Немає паперу",
@@ -69,24 +63,6 @@ const reasons: Record<string, string> = {
 function warning(p: Printer) {
   return (p.measurements?.reasons ?? []).filter((x) => x !== "none");
 }
-function tone(p: Printer): Tone {
-  if (p.administrativeState !== "in_service")
-    return p.administrativeState === "unplanned_downtime" ? "bad" : "warn";
-  if (p.freshness !== "fresh") return "muted";
-  if (p.outcome !== "observed" || p.measurements?.printerState === "stopped") return "bad";
-  if (warning(p).length) return "warn";
-  return "good";
-}
-function availability(p: Printer) {
-  if (
-    p.freshness === "fresh" &&
-    p.administrativeState === "in_service" &&
-    p.outcome === "observed" &&
-    warning(p).length
-  )
-    return reasons[warning(p)[0]] ?? status(p);
-  return status(p);
-}
 const styles = `
 :host{display:block;--paper:var(--ac-bg,#f6f5f2);--surface:var(--ac-panel,#fff);--ink:var(--ac-text,#25232a);
 --muted:var(--ac-muted,#686267);--rule:var(--ac-border,#dbd6d7);--wine:var(--ac-accent,#852441);
@@ -95,7 +71,7 @@ const styles = `
 button,summary{cursor:pointer}button,input,select{background:var(--surface);border:1px solid var(--rule);border-radius:7px;padding:8px 12px}
 button:hover{border-color:var(--wine)}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
 button:disabled{opacity:.6}small,.minor,dt{color:var(--muted)}button{font-weight:550}
-.module-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.module-head h1{margin:0;font-size:clamp(24px,2.4vw,34px);line-height:1.1;letter-spacing:-.04em}.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--rule);border-radius:10px;background:var(--surface);overflow:hidden;margin:0 0 16px}
+.module-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.module-head h1{margin:0;font-size:clamp(24px,2.4vw,34px);line-height:1.1;letter-spacing:-.04em}.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--rule);border-radius:10px;background:var(--surface);overflow:hidden;margin:0 0 16px}
 .metric{font-size:13px;text-align:left;border:none;border-right:1px solid var(--rule);border-radius:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 16px}
 .metric:last-child{border-right:0}.metric[aria-pressed="true"]{box-shadow:inset 0 -3px var(--wine);background:var(--wash)}.metric b{font-size:21px;line-height:1;font-variant-numeric:tabular-nums}
 .layout{display:grid;grid-template-columns:minmax(215px,.78fr) minmax(0,1.68fr);gap:16px;align-items:start}
@@ -128,6 +104,18 @@ label{display:grid;gap:4px;font-size:12px;color:var(--muted)}input,select{min-wi
 @media(max-width:1020px){.layout{grid-template-columns:minmax(185px,.75fr) minmax(0,1.45fr)}.metric{padding:12px 10px}.block,.hero{padding:14px}}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.devices{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}.strip{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}.metric:nth-child(-n+2){border-bottom:1px solid var(--rule)}.catalog{padding:12px}}
 @media(max-width:400px){.values{grid-template-columns:1fr}.headline{flex-wrap:wrap}}
+
+.signal:before{content:attr(data-symbol);display:inline-grid;place-items:center;width:16px;height:16px;font-size:12px;line-height:1;border-radius:4px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.info{color:var(--ac-info,light-dark(#285b8e,#95c8fa))}
+.hero{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"identity action" "signal signal" "reason reason";align-items:start}
+.hero .headline{grid-area:identity;display:block}.name .source{display:inline-block;margin-top:7px}.hero .hero-ctas{grid-area:action;justify-self:end}.hero>.signal{grid-area:signal}.hero>.place{grid-area:reason;margin:0}
+.ticket-summary{padding:10px 20px;display:flex;align-items:center;gap:10px;font-size:13px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.ticket-summary.active{color:var(--ac-info,light-dark(#285b8e,#95c8fa));background:color-mix(in srgb,currentColor 7%,var(--surface))}
+.ticket-summary.active strong{color:var(--ink)}.ticket-summary:empty,.ticket-summary[hidden]{display:none}.ticket-summary small{font-size:12px}
+.metric[data-filter=available] b{color:var(--green)}.metric[data-filter=warn] b{color:var(--amber)}.metric[data-filter=bad] b,.warning.critical{color:var(--red)}.metric[data-filter=muted] b{color:var(--muted)}
+form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}form button{align-self:end;justify-self:start}form :is(input,select,button){min-height:38px}
+.state-editor [name=reason]{width:100%}.history{list-style:none;padding:0}.history li{display:grid;gap:2px;border-top:1px solid var(--rule);padding:9px 0}.history li small{font-size:12px}
+@media(max-width:520px){.hero{grid-template-columns:1fr;grid-template-areas:"identity" "action" "signal" "reason"}.hero .hero-ctas{justify-self:start}.ticket-summary{align-items:flex-start;flex-direction:column;gap:3px}form{grid-template-columns:1fr}}
 `;
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const el = document.createElement(tag);
@@ -142,6 +130,8 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
   private query = "";
   private readonly drafts = new Map<string, { state: string; reason: string; expected: string }>();
   private change = 0;
+  private counts?: {id: string; value: Counts | null};
+  private logRequest = 0;
   private timer?: number;
   private polling = false;
   private latest: Printer[] = [];
@@ -155,13 +145,22 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       this.drafts.clear();
     }
     const value = this.latest.find((p) => p.id === this.selected);
-    if (value && this.isConnected) this.updateAccess(value);
+    if (value && this.isConnected) {
+      this.updateAccess(value);
+      this.renderCounts(value.id);
+    }
   };
   private readonly visible = () => {
     if (!document.hidden) void this.poll();
   };
 
   connectedCallback() {
+    if (typeof this.client.isFeatureVisible !== "function") {
+      const notice=node("p","Оновіть сторінку, щоб відкрити Printer Monitoring у новій версії AdminCore.");
+      notice.setAttribute("role","status");
+      this.root.replaceChildren(notice);
+      return;
+    }
     this.root.innerHTML =
       "<style>" +
       styles +
@@ -169,8 +168,9 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     const strip = this.root.querySelector(".strip")!;
     for (const [id, title] of [
       ["all", "Усього"],
-      ["good", "Готові"],
-      ["attention", "Потребують уваги"],
+      ["available", "Доступні"],
+      ["warn", "Попередження"],
+      ["bad", "Недоступні"],
       ["muted", "Без актуальних даних"],
     ]) {
       const b = node("button");
@@ -223,6 +223,7 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     }
   }
   async refresh() {
+    if(typeof this.client.isFeatureVisible !== "function")return;
     const generation = ++this.change;
     const list = await this.client.invoke<Printer[]>("list");
     if (generation !== this.change || !this.isConnected) return;
@@ -231,12 +232,13 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     this.updateFacts(list);
     const id = list.find(p => p.id === this.selected)?.id ?? list[0]?.id;
     if (id) await this.detail(id);
+    this.root.querySelector(".state-history")?.dispatchEvent(new Event("history-refresh"));
   }
   private updateMenu(list: Printer[]) {
     const box = this.root.querySelector(".devices")!;
     const group = (p: Printer) => {
-      const t = tone(asOfNow(p));
-      return t === "bad" || t === "warn" ? "attention" : t;
+      const t = asOfNow(p).availability.tone;
+      return t === "good" || t === "info" ? "available" : t;
     };
     for (const b of this.root.querySelectorAll<HTMLButtonElement>(".metric")) {
       const f = b.dataset.filter;
@@ -277,8 +279,9 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
         .filter(Boolean)
         .join(" · ");
       const signal = b.querySelector(".device-copy > span")!;
-      signal.className = "signal " + tone(p);
-      signal.textContent = availability(p);
+      signal.className = "signal " + p.availability.tone;
+      signal.setAttribute("data-symbol",p.availability.symbol);
+      signal.textContent = p.availability.label;
       if (box.children[index] !== b) box.insertBefore(b, box.children[index] ?? null);
     }
     for (const removed of old.values()) removed.remove();
@@ -332,6 +335,7 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       this.updateFacts(list);
       this.root.querySelector(".poll-error")!.textContent = "";
       if (!this.selected && list.length) await this.detail(list[0].id);
+      else if (this.selected) await this.readCounts(this.selected, generation);
     } catch {
       if (generation === this.change && this.isConnected)
         this.root.querySelector(".poll-error")!.textContent =
@@ -357,9 +361,11 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     identity.append(place);
     const badge = node("span", p.source === "simulator" ? "Симулятор" : "Collector · IPP");
     badge.className = "source";
-    headline.append(identity, badge);
-    const sig = node("div", availability(p));
-    sig.className = "signal " + tone(p);
+    identity.append(badge);
+    headline.append(identity);
+    const sig = node("div", p.availability.label);
+    sig.className = "signal " + p.availability.tone;
+    sig.dataset.symbol=p.availability.symbol;
     hero.append(headline, sig);
     if (p.administrativeState !== "in_service" && p.reason) {
       const why = node("p", p.reason + (p.expectedReturnAt ? " · " + date(p.expectedReturnAt) : ""));
@@ -369,7 +375,10 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     const toolbar = node("div");
     toolbar.className = "hero-ctas";
     hero.append(toolbar);
-    card.append(hero);
+    const panel = node("div");
+    panel.className="ticket-summary";
+    panel.setAttribute("role","status");
+    card.append(hero,panel);
     const block = (title: string) => {
       const box = node("div");
       box.className = "block";
@@ -417,7 +426,7 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
         alerts.className = "alerts";
         for (const w of warning(p)) {
           const a = node("span", reasons[w] ?? w);
-          a.className = "warning";
+          a.className = "warning" + (w.endsWith("-error") || ["media-empty","media-jam","toner-empty"].includes(w) ? " critical" : "");
           alerts.append(a);
         }
         detail.append(alerts);
@@ -475,16 +484,19 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     const detail = this.root.querySelector<HTMLElement>(".detail");
     if (!slot || !detail) return;
     const canReport = this.client.hasCapability("tasks", "tasks.prefill");
-    const mode = canReport
+    const allowed = p.administrativeState === "in_service" && this.client.isFeatureVisible("printers.report-problem");
+    const mode = !allowed ? "hidden" : canReport
       ? "ready"
       : this.client.can("tasks.view") && this.client.can("tasks.create")
         ? "unavailable"
         : "hidden";
-    if (slot.dataset.mode !== mode) {
-      slot.dataset.mode = mode;
+    const another = this.counts?.id === p.id && (this.counts.value?.activeTickets ?? 0)>0;
+    const key = p.id+":"+mode+":"+another;
+    if (slot.dataset.mode !== key) {
+      slot.dataset.mode = key;
       slot.replaceChildren();
       if (mode === "ready") {
-        const b = node("button", "Повідомити про проблему");
+        const b = node("button", another ? "Повідомити про іншу проблему" : "Повідомити про проблему");
         b.className = "primary";
         slot.append(b);
         b.onclick = async () => {
@@ -505,8 +517,10 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     const editor = detail.querySelector(".state-editor");
     if (this.client.can("printers.manage")) {
       if (!editor) this.stateEditor(detail, p);
+      if (!detail.querySelector(".state-history")) this.history(detail,p.id);
     } else {
       editor?.remove();
+      detail.querySelector(".state-history")?.remove();
       this.drafts.delete(p.id);
     }
   }
@@ -525,27 +539,63 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       if (previous?.dataset.id === p.id) this.patchCard(previous, p);
       else detail.replaceChildren(this.card(p));
       this.updateAccess(p);
-      if (p.history?.length) {
-        const log = detail.querySelector<HTMLDetailsElement>(".state-history") ?? node("details");
-        if (!log.className) {
-          log.className="state-history";
-          log.append(node("summary", "Історія експлуатаційного стану"));
-          detail.append(log);
-        }
-        const ul = node("ul");
-        ul.className = "history";
-        p.history.forEach((h) =>
-          ul.append(
-            node("li", [date(h.changedAt), states[h.state], h.actor, h.reason].filter(Boolean).join(" · ")),
-          ),
-        );
-        const oldList=log.querySelector("ul");
-        if(!oldList)log.append(ul);
-        else if(!oldList.isEqualNode(ul))oldList.replaceWith(ul);
-      }
+      this.renderCounts(id);
+      await this.readCounts(id, generation);
     } catch (e) {
       if (generation === this.change) this.error(e);
     }
+  }
+  private async readCounts(id: string, generation: number) {
+    let counts: Counts | null = null;
+    if (this.client.hasCapability("tasks","tasks.active-summary")) {
+      try { counts = await this.client.invoke<Counts>("active-summary",{id}); }
+      catch { /* A failed lookup carries no evidence that the count is zero. */ }
+    }
+    if (generation !== this.change || !this.isConnected || this.selected !== id) return;
+    this.counts = {id,value:counts};
+    this.renderCounts(id);
+    const row=this.latest.find(p=>p.id===id);
+    if(row)this.updateAccess(row);
+  }
+  private renderCounts(id: string) {
+    const area=this.root.querySelector<HTMLElement>(".ticket-summary");
+    if(!area)return;
+    const data=this.client.hasCapability("tasks","tasks.active-summary") && this.counts?.id===id ? this.counts.value : null;
+    area.classList.toggle("active",!!data?.activeTickets);
+    area.hidden=!!data && data.activeTickets===0;
+    if(data?.activeTickets)area.replaceChildren(node("strong","Про пристрій уже повідомляли"),node("span",`Активні заявки: ${data.activeTickets} · Автори: ${data.uniqueAuthors}`));
+    else area.replaceChildren(node("small",this.counts?.id===id?"Зведення активних заявок недоступне.":"Отримання зведення заявок…"));
+  }
+  private history(target: HTMLElement,id: string) {
+    const box=node("details");box.className="state-history";
+    const label=node("summary","Історія експлуатаційного стану");
+    const list=node("ul");list.className="history";
+    const more=node("button","Показати раніші зміни");more.hidden=true;
+    const note=node("small");box.append(label,list,more,note);target.append(box);
+    let next:number|null=null;
+    const read=async (append:boolean)=>{
+      const request=++this.logRequest;
+      const cursor=append?next:null;
+      more.disabled=true;
+      try{
+        const page=await this.client.invoke<LogPage>("history",{id,before:cursor});
+        if(request!==this.logRequest || !box.isConnected || !this.client.can("printers.manage"))return;
+        if(!append)list.replaceChildren();
+        for(const item of page.items){
+          const row=node("li");row.append(node("strong",states[item.state]),
+            node("small",[date(item.changedAt),item.actor].join(" · ")));
+          if(item.reason)row.append(node("span",item.reason));
+          if(item.expectedReturnAt)row.append(node("small","Очікуване повернення · "+date(item.expectedReturnAt)));
+          list.append(row);
+        }
+        next=page.next;more.hidden=next===null;
+        note.textContent=list.children.length?"":"Змін експлуатаційного стану ще немає.";
+      }catch(e){if(box.isConnected)note.textContent=e instanceof Error?e.message:"Історія тимчасово недоступна.";}
+      finally{more.disabled=false;}
+    };
+    box.ontoggle=()=>{if(box.open)void read(false);};
+    more.onclick=()=>void read(true);
+    box.addEventListener("history-refresh",()=>{if(box.open)void read(false);});
   }
   private onSubmit(form: HTMLFormElement, save: (data: FormData) => Promise<void>) {
     form.addEventListener("submit", async (e) => {

@@ -16,7 +16,8 @@ function Invoke-PrinterAction($action,$data){
 }
 try{
     $catalog=Invoke-RestMethod "$origin/api/modules" -Headers $h -MaximumRedirection 0
-    $version=($catalog|Where-Object id -eq printers).version
+    $module=$catalog|Where-Object id -eq printers
+    $version=$module.version
     if(!$version){throw 'Printers is not installed or not available to this account.'}
     $h['X-AdminCore-Module-Version']=$version
     $existing=Invoke-PrinterAction list @{}
@@ -32,7 +33,8 @@ try{
         }
         if($d.initialState -and $d.initialState -ne 'in_service'){
             $details=Invoke-PrinterAction detail @{id=$d.id}
-            if($details.administrativeState -eq 'in_service' -and !$details.history.Count){
+            $history=if($module.actionPermissions.history){(Invoke-PrinterAction history @{id=$d.id}).items}else{$details.history}
+            if($details.administrativeState -eq 'in_service' -and !$history.Count){
                 $null=Invoke-PrinterAction set-state @{id=$d.id;state=$d.initialState;reason=$d.initialReason;expectedReturnAt=$null}
                 Write-Output "Initial operational state set for $($d.id)"
             }

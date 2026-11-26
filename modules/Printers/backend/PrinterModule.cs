@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using AdminCore.Contracts;
@@ -18,7 +19,8 @@ public sealed class PrinterModule : IReferenceModule
     public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
     {
         ["list"] = List, ["detail"] = Detail, ["register"] = Register, ["set-state"] = SetState,
-        ["ingest"] = Ingest, ["report-problem"] = ReportProblem
+        ["ingest"] = Ingest, ["report-problem"] = ReportProblem, ["history"] = History,
+        ["active-summary"] = ActiveSummary
     };
     public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } = new Dictionary<string, ModuleHandler>
     {
@@ -42,6 +44,7 @@ public sealed class PrinterModule : IReferenceModule
         return value;
     }
     private sealed record ById(string? Id);
+    private sealed record HistoryPage(string? Id, long? Before);
     private sealed record NewPrinter(string? Id, string? Name, string? Location, string? Source);
     private sealed record StateChange(string? Id, string? State, string? Reason, DateTimeOffset? ExpectedReturnAt);
     private sealed record Supply(string? Description, string? Type, string? Unit, int? Level, int? MaxCapacity);
@@ -66,7 +69,7 @@ public sealed class PrinterModule : IReferenceModule
         """;
     private const string MonitorFields = PublicFields + """
 
-        || jsonb_build_object('reason',reason,'expectedReturnAt',expected_return_at,
+        || jsonb_build_object('reason',CASE WHEN administrative_state='in_service' THEN '' ELSE reason END,'expectedReturnAt',expected_return_at,
           'observedAt',observed_at,'receivedAt',received_at,'outcome',outcome,'lastSuccessAt',last_success_at,
           'measurements',last_success,'freshness',CASE WHEN observed_at IS NULL THEN 'never'
              WHEN observed_at < now()-interval '5 minutes' THEN 'stale' ELSE 'fresh' END,
@@ -117,20 +120,40 @@ public sealed class PrinterModule : IReferenceModule
     {
         await using var db = await Open(call, ct);
         await using var cmd = new NpgsqlCommand($"SELECT coalesce(jsonb_agg(({MonitorFields}) ORDER BY name,id),'[]')::text FROM printers", db);
-        return await ReadJson(cmd, ct);
+        var rows = (await ReadJson(cmd, ct)).EnumerateArray().Select(WithAvailability);
+        return JsonSerializer.SerializeToElement(rows, Json);
     }
     private static async Task<JsonElement> Detail(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         await using var db = await Open(call, ct);
-        await using var cmd = new NpgsqlCommand($"""
-            SELECT (({MonitorFields}) || jsonb_build_object('history',(
-                SELECT coalesce(jsonb_agg(entry ORDER BY event_id DESC),'[]') FROM
-                (SELECT event_id,jsonb_build_object('state',state,'reason',reason,'expectedReturnAt',expected_return_at,
-                    'actor',actor,'changedAt',changed_at) AS entry FROM state_history
-                 WHERE printer_id=$1 ORDER BY event_id DESC LIMIT 30) AS recent
-            )))::text FROM printers WHERE id=$1
-            """, db);
+        await using var cmd = new NpgsqlCommand($"SELECT ({MonitorFields})::text FROM printers WHERE id=$1", db);
         cmd.Parameters.AddWithValue(Id(Input<ById>(input).Id));
+        return JsonSerializer.SerializeToElement(WithAvailability(await ReadJson(cmd, ct)), Json);
+    }
+    private static JsonObject WithAvailability(JsonElement item)
+    {
+        var printer = item.Deserialize<JsonObject>()!;
+        var state = Availability.Classify(printer);
+        printer["availability"] = JsonSerializer.SerializeToNode(state, Json);
+        return printer;
+    }
+    private static async Task<JsonElement> History(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        var page = Input<HistoryPage>(input);
+        if (page.Before is <= 0) throw Invalid("Некоректна позиція історії.");
+        await using var db = await Open(call, ct);
+        await using var cmd = new NpgsqlCommand("""
+            WITH entries AS (
+                SELECT event_id,state,reason,expected_return_at,actor,changed_at FROM state_history
+                WHERE printer_id=$1 AND ($2::bigint IS NULL OR event_id<$2) ORDER BY event_id DESC LIMIT 31
+            ), page AS (SELECT * FROM entries ORDER BY event_id DESC LIMIT 30)
+            SELECT jsonb_build_object('items',
+                coalesce(jsonb_agg(jsonb_build_object('state',state,'reason',reason,'expectedReturnAt',expected_return_at,
+                    'actor',actor,'changedAt',changed_at) ORDER BY event_id DESC),'[]'),
+                'next',CASE WHEN (SELECT count(*) FROM entries)>30 THEN min(event_id) END)::text FROM page
+            """, db);
+        cmd.Parameters.AddWithValue(Id(page.Id));
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Bigint, Value = (object?)page.Before ?? DBNull.Value });
         return await ReadJson(cmd, ct);
     }
     private static async Task<JsonElement> Register(ModuleCall call, JsonElement input, CancellationToken ct)
@@ -209,7 +232,25 @@ public sealed class PrinterModule : IReferenceModule
     private static async Task<JsonElement> ReportProblem(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         var id = Id(Input<ById>(input).Id);
+        var printer = await Lookup(call, input, ct);
+        if (printer.GetProperty("administrativeState").GetString() != "in_service")
+            throw new ModuleConflictException("Простій уже зареєстровано. Іншу проблему можна описати в Task Manager.");
         var references = new[] { new ReferenceKey("printers", "printer", id) };
         return await call.Broker.InvokeAsync("tasks", "tasks.prefill", JsonSerializer.SerializeToElement(new { references }, Json), ct);
+    }
+    private static async Task<JsonElement> ActiveSummary(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        var key = new ReferenceKey("printers", "printer", Id(Input<ById>(input).Id));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            var result = await call.Broker.InvokeAsync("tasks", "tasks.active-summary", JsonSerializer.SerializeToElement(key, Json), timeout.Token);
+            long activeTickets = result.GetProperty("activeTickets").GetInt64(), uniqueAuthors = result.GetProperty("uniqueAuthors").GetInt64();
+            if (uniqueAuthors < 0 || activeTickets < uniqueAuthors) throw new InvalidDataException("Некоректне зведення заявок.");
+            return JsonSerializer.SerializeToElement(new { activeTickets, uniqueAuthors }, Json);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new TimeoutException("Зведення заявок тимчасово недоступне."); }
     }
 }

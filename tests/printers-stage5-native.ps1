@@ -6,7 +6,11 @@ $ErrorActionPreference='Stop'
 $preference=Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'
 function CurrentTheme {if((Test-Path $preference) -and ([IO.File]::ReadAllText($preference).Trim() -eq 'dark')){'dark'}else{'light'}}
 function SetTheme($theme){
-    if((CurrentTheme) -ne $theme){Click Theme;$null=Wait-For {(CurrentTheme) -eq $theme} 'Theme change failed'}
+    if((CurrentTheme) -ne $theme){
+        Click Profile;Click ProfileTheme;$null=Wait-For {(CurrentTheme) -eq $theme} 'Theme change failed'
+        Click Module-printers;Click PrinterDevice-sim-archive-02
+        $null=Named 'Демонстраційний тонер · 46 %'
+    }
 }
 $initial=CurrentTheme
 $process=Start-Process (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
@@ -50,7 +54,7 @@ try {
     $window=Wait-WindowWithControl Login
     Write-Output 'PASS real native catalog, light/dark, detach, reopen and two unsent broker drafts'
 } finally {
-    if($window -and !$process.HasExited -and (CurrentTheme) -ne $initial -and (Get-Control $ae::AutomationIdProperty 'Theme')){SetTheme $initial}
+    if($window -and !$process.HasExited -and (CurrentTheme) -ne $initial -and (Get-Control $ae::AutomationIdProperty 'Profile')){SetTheme $initial}
     if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(3500)){$process.Kill()}}
     $process.Dispose()
 }

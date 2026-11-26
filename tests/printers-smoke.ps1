@@ -64,7 +64,9 @@ try {
             foreach ($state in 'planned_downtime','unplanned_downtime','in_repair') {
                 $null=Request admin "$route/set-state" @{id=$DeviceId;state=$state;reason='Навчальна перевірка стану';expectedReturnAt=[DateTimeOffset]::UtcNow.AddHours(1).ToString('o')}
                 $view=Detail
-                Assert ($view.administrativeState -eq $state -and $view.reason -and $view.expectedReturnAt -and $view.history[0].state -eq $state -and $view.lastSuccessAt -eq $before.lastSuccessAt) "Manual $state visible without changing measurements"
+                $log=Request admin "$route/history" @{id=$DeviceId}
+                Request user "$route/history" @{id=$DeviceId} 403
+                Assert ($view.administrativeState -eq $state -and $view.reason -and $view.expectedReturnAt -and !$view.PSObject.Properties['history'] -and $log.items[0].state -eq $state -and $view.lastSuccessAt -eq $before.lastSuccessAt) "Manual $state visible, with history restricted to management and unchanged measurements"
             }
             $sample.observedAt=[DateTimeOffset]::UtcNow.ToString('o')
             $accepted=Request collector "$route/ingest" $sample

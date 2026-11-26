@@ -1,10 +1,10 @@
 {
   "id": "printers",
   "name": "Printer Monitoring",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "icon": "printer",
   "apiVersion": 2,
-  "desktopContract": 2,
+  "desktopContract": 3,
   "permission": "printers.view",
   "backend": "backend/Printers.Backend.dll",
   "backendType": "Printers.Backend.PrinterModule",
@@ -13,12 +13,19 @@
   "desktop": "desktop/Printers.Desktop.dll",
   "desktopType": "Printers.Desktop.PrinterView",
   "database": "database/init.sql",
-  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql", "2.2.0":"database/from-2.2.0.sql"},
+  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql", "2.2.0":"database/from-2.2.0.sql", "2.2.1":"database/from-2.2.0.sql"},
   "capabilities": ["printers.search", "printers.lookup", "printers.reference-search", "printers.reference-lookup"],
-  "referenceProviders": [{"entityType":"printer","displayName":"Принтер","searchCapability":"printers.reference-search","lookupCapability":"printers.reference-lookup"}],
+  "referenceProviders": [{"entityType":"printer","displayName":"Принтер","categoryName":"Принтери","icon":"printer","searchCapability":"printers.reference-search","lookupCapability":"printers.reference-lookup"}],
+  "features": [{"id":"printers.report-problem","displayName":"Повідомлення з картки принтера","description":"Відкриває нову заявку з вибраним принтером за доступного Task Manager і права створення заявок.","category":"Заявки","permission":"printers.view","defaultVisible":true}],
+  "permissionLabels": {
+    "printers.view":{"displayName":"Перегляд принтерів","description":"Каталог, технічні показники та поточний експлуатаційний стан."},
+    "printers.manage":{"displayName":"Керування принтерами","description":"Реєстрація пристроїв, зміна експлуатаційного стану й доступ до історії змін."},
+    "printers.ingest":{"displayName":"Передавання телеметрії (Collector)","description":"Службовий дозвіл для облікового запису Collector або симулятора, який надсилає спостереження пристроїв."}
+  },
   "actionPermissions": {
     "list": "printers.view", "detail": "printers.view", "register": "printers.manage",
-    "set-state": "printers.manage", "ingest": "printers.ingest", "report-problem": "printers.view"
+    "set-state": "printers.manage", "ingest": "printers.ingest", "report-problem": "printers.view",
+    "history":"printers.manage", "active-summary":"printers.view"
   },
   "capabilityPermissions": {"printers.search": "printers.view", "printers.lookup": "printers.view",
     "printers.reference-search":"printers.view","printers.reference-lookup":"printers.view"}
