@@ -5,10 +5,18 @@ param(
     [Parameter(Mandatory)][uri]$Server,
     [Parameter(Mandatory)][pscredential]$Administrator,
     [Parameter(Mandatory)][pscredential]$Employee,
-    [switch]$KeepEmployee
+    [switch]$KeepEmployee,
+    [switch]$CheckModules,
+    [string]$EvidenceDirectory
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+if($EvidenceDirectory){
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot 'NativeWindowProbe.cs') -ReferencedAssemblies System.Drawing
+    [NativeWindowProbe]::PerMonitor()
+    $evidence=New-Item -ItemType Directory -Path $EvidenceDirectory -Force
+}
 $ae=[Windows.Automation.AutomationElement]
 $desc=[Windows.Automation.TreeScope]::Descendants
 $target=(Get-Item -LiteralPath $Executable).FullName
@@ -55,6 +63,17 @@ foreach($account in @($Administrator,$Employee)){
         Click Module-notes
         $note=Control NoteBody
         if([string]::IsNullOrWhiteSpace($note.Current.Name)){throw 'Existing Notes data not displayed'}
+        if($CheckModules){
+            Click Module-tasks;$null=Control TasksQuery
+            Click Module-printers;$null=Control PrinterDevice-demo-lab-01
+            Click PrinterDevice-demo-lab-01
+            if($adminMode){$null=Control PrinterStateEditor}
+            if($EvidenceDirectory){
+                $process.Refresh();Start-Sleep -Milliseconds 450
+                $filename=if($adminMode){'native-admin.png'}else{'native-user.png'}
+                [NativeWindowProbe]::Capture($process.MainWindowHandle,(Join-Path $evidence.FullName $filename))
+            }
+        }
         if($adminMode){Click Admin;$null=Control AdminUserSearch}
         if(!$adminMode -and $KeepEmployee){
             Click Home

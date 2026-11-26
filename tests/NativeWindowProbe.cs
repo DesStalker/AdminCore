@@ -18,6 +18,11 @@ public static class NativeWindowProbe
     [DllImport("user32")] static extern IntPtr WindowFromPoint(P point);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr w,int flags);
     [DllImport("user32")] static extern bool GetCursorPos(out P p);
+    [DllImport("user32")] static extern bool ScreenToClient(IntPtr hwnd,ref P point);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    delegate bool WindowVisitor(IntPtr hwnd,IntPtr unused);
+    [DllImport("user32")] static extern bool EnumThreadWindows(uint thread,WindowVisitor visitor,IntPtr unused);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32")] static extern void mouse_event(uint flags,int dx,int dy,uint data,UIntPtr extra);
     [DllImport("user32")] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
@@ -35,6 +40,32 @@ public static class NativeWindowProbe
     public static void Show(IntPtr h,int state){ShowWindow(h,state);}
     public static bool Minimized(IntPtr h){return IsIconic(h);}
     public static bool Maximized(IntPtr h){return IsZoomed(h);}
+    public static IntPtr PopupAt(IntPtr owner,int x,int y){
+        uint pid;var thread=GetWindowThreadProcessId(owner,out pid);var result=IntPtr.Zero;
+        EnumThreadWindows(thread,delegate(IntPtr h,IntPtr unused){
+            R r;if(h!=owner && IsWindowVisible(h) && GetWindowRect(h,out r) && x>=r.Left && x<r.Right && y>=r.Top && y<r.Bottom){result=h;return false;}
+            return true;
+        },IntPtr.Zero);
+        return result;
+    }
+    public sealed class HoverScope : IDisposable{
+        readonly IntPtr hwnd; readonly P previous;
+        public HoverScope(IntPtr target,int x,int y){
+            hwnd=target;GetCursorPos(out previous);
+            SetWindowPos(hwnd,new IntPtr(-1),0,0,0,0,0x13);
+            try{var point=new P(x,y);OwnsPoint(hwnd,point);Move(point);}
+            catch{Dispose();throw;}
+        }
+        public void Dispose(){
+            SetWindowPos(hwnd,new IntPtr(-2),0,0,0,0,0x13);
+            SetCursorPos(previous.X,previous.Y);
+        }
+    }
+    public static void PointerMessage(IntPtr hwnd,uint message,int screenX,int screenY,bool down){
+        var point=new P(screenX,screenY);
+        if(!ScreenToClient(hwnd,ref point))throw new Exception("Failed to locate native client coordinates");
+        SendMessage(hwnd,message,new IntPtr(down?1:0),new IntPtr((ushort)point.X | ((long)(ushort)point.Y<<16)));
+    }
     public static void Capture(IntPtr h,string path){
         var r=Bounds(h);
         using(var b=new Bitmap(r.Width,r.Height)){

@@ -1,6 +1,6 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param([Parameter(Mandatory)][string]$Executable,[Parameter(Mandatory)][uri]$Server,
-    [Parameter(Mandatory)][pscredential]$Admin,[string]$EvidenceDirectory)
+    [Parameter(Mandatory)][pscredential]$Admin,[string]$EvidenceDirectory,[switch]$FeatureVisibility)
 $ErrorActionPreference='Stop'
 if(!$Server.IsLoopback){throw 'Use an isolated local acceptance installation with Notes and Tasks.'}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
@@ -37,6 +37,44 @@ function Check($p,$id,$want){
     $toggle=(Elm $p $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     if(($toggle.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $want){$toggle.Toggle()}
 }
+function Member($p,$g,$on){
+    if(Find $p MembershipAdd){
+        if($on){Click $p MembershipAdd;Fill $p MembershipSearch $g.name;Click $p ('MemberAdd-'+$g.id)}
+        else{Click $p ('MemberRemove-'+$g.id)}
+    }else{Check $p ('UserGroup-'+$g.id) $on}
+}
+function Choice($p,$key,$name){
+    Scroll-To $p ('FeatureChoice-'+$key)
+    $item=Elm $p ('FeatureChoice-'+$key)
+    $expand=$item.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+    $pidCondition=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$p.Id)
+    $option=New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
+    $selected=Wait {
+        foreach($root in $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pidCondition)){
+            foreach($child in $root.FindAll($desc,$option)){if($child.Current.Name -eq $name){return $child}}
+        }
+    } "Missing feature option $name"
+    $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if($expand.Current.ExpandCollapseState -eq 'Expanded'){$expand.Collapse()}
+}
+function Scroll-To($p,$id){
+    $element=Elm $p $id
+    $walker=[Windows.Automation.TreeWalker]::ControlViewWalker
+    $parent=$walker.GetParent($element)
+    while($parent){
+        $pattern=$null
+        if($parent.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern) -and $pattern.Current.VerticallyScrollable){
+            $pattern.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 120
+            $extent=$parent.Current.BoundingRectangle.Height * 100 / $pattern.Current.VerticalViewSize
+            $offset=$element.Current.BoundingRectangle.Top-$parent.Current.BoundingRectangle.Top-45
+            $distance=$extent-$parent.Current.BoundingRectangle.Height
+            $pattern.SetScrollPercent(-1,[math]::Min(100,[math]::Max(0,100*$offset/$distance)))
+            return
+        }
+        $parent=$walker.GetParent($parent)
+    }
+}
 function New-Session($name,$secret){
     $p=Start-Process (Resolve-Path $Executable) -ArgumentList '--server',$base -PassThru -WindowStyle Hidden
     $processes.Add($p);Fill $p Username $name;Fill $p Password $secret;Click $p Login;$null=Elm $p Home
@@ -72,15 +110,34 @@ try{
     $null=Wait {$u=Account; $u -and !$u.groupIds.Count -and !$u.effectivePermissions.Count} 'New user inherited unwanted access'
     $e=New-Session $user $password
     if(Find $e Module-tasks){throw 'No-grant employee has Tasks'}
-    $null=Elm $a AdminUserReload
-    Check $a ('UserGroup-'+$g1.id) $true;Check $a ('AdminGrant-notes.use') $true;Click $a AdminUserSave
+    $null=Elm $a AdminUserLogin
+    Member $a $g1 $true;Check $a ('AdminGrant-notes.use') $true;Click $a AdminUserSave
     $null=Wait {$u=Account;$u.groupIds.Count -eq 1 -and 'tasks.create' -in $u.effectivePermissions -and 'notes.use' -in $u.permissions} 'First membership failed'
     $null=Elm $e Module-tasks
-    Check $a ('UserGroup-'+$g2.id) $true;Click $a AdminUserSave
+    Member $a $g2 $true;Click $a AdminUserSave
     $null=Wait {$u=Account;$u.groupIds.Count -eq 2 -and 'printers.view' -in $u.effectivePermissions} 'Second membership failed'
     $null=Elm $e Module-printers
     $evidence=Elm $a 'Effective-tasks.create'
     if(!$evidence.Current.Name.Contains($first)){throw 'Permission source was not rendered'}
+    if($FeatureVisibility){
+        $null=Elm $a 'FeatureChoice-reference-fixture.room-list'
+        Click $e Module-tasks;$null=Elm $e TasksNew
+        Fill $e TasksQuery 'keep my query'
+        Choice $a 'tasks.create-entry' 'Приховувати'
+        if(!(Find $a AccountAccessPending)){throw 'No unsaved visibility indicator'}
+        Click $a AdminUserSave
+        $null=Wait {$u=Account;$u.featureVisibility.'tasks.create-entry' -eq $false} 'Hidden override not persisted'
+        $null=Wait {!(Find $e TasksNew)} 'Open native task list kept hidden entry'
+        if((Value $e TasksQuery) -ne 'keep my query'){throw 'Visibility heartbeat erased search'}
+        Choice $a 'tasks.create-entry' 'Типово · показувати';Click $a AdminUserSave
+        $null=Wait {$u=Account;!($u.featureVisibility.PSObject.Properties.Name -contains 'tasks.create-entry')} 'Reset did not remove override'
+        $null=Elm $e TasksNew
+        Scroll-To $a 'Effective-tasks.create';Capture $a 'direct-and-group-rights'
+        Scroll-To $a 'FeatureChoice-reference-fixture.room-list';Capture $a 'feature-visibility'
+        Tab $a AdminModulesTab;Capture $a 'module-lifecycle'
+        Tab $a AdminUsersTab
+        Write-Output 'PASS ReferenceFixture feature appeared without special UI; per-user visibility hidden/reset via native editor, active second window preserved filter and reflected both changes'
+    }
     Click $e Profile;Capture $e 'group-tags'
     Click $e Module-notes;$null=Elm $e NotesText
     $marker='Desktop RC2 refresh '+$tag
@@ -101,8 +158,8 @@ try{
     Click $a AdminGroupDelete;Click $a GroupDeleteConfirm
     $null=Wait {!(FixtureGroup $first)} 'Confirmed group deletion failed'
     $null=Wait {!(Find $e Module-tasks)} 'Open client kept deleted group module'
-    Tab $a AdminUsersTab;Click $a AdminUserReload;Select-User $a
-    Check $a ('UserGroup-'+$g2.id) $false;Click $a AdminUserSave
+    Tab $a AdminUsersTab;Click $a RefreshModules;Select-User $a
+    Member $a $g2 $false;Click $a AdminUserSave
     $null=Wait {$u=Account; !$u.groupIds.Count -and $u.effectivePermissions.Count -eq 1 -and 'notes.use' -in $u.effectivePermissions} 'Removal lost independent grants'
     $null=Wait {!(Find $e Module-printers)} 'Open client kept revoked group'
     $null=Elm $e Module-notes
