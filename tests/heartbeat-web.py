@@ -15,12 +15,12 @@ with sync_playwright() as pw:
     except Exception:
         raise RuntimeError("Cannot fill local test credential") from None
     page.get_by_role("button", name="Увійти").click()
-    menu = page.get_by_role("button", name="Заявки", exact=True)
+    menu = page.locator('[data-view="tasks"]')
     menu.click()
-    expect(page.locator("ac-tasks").get_by_role("heading", name="Список заявок")).to_be_visible()
+    expect(page.locator("ac-tasks").get_by_role("table", name="Черга заявок")).to_be_visible()
     (state / "ready").touch()
     expect(menu).to_have_count(0, timeout=50000)
-    expect(page.locator(".account")).to_have_text("Heartbeat Updated")
+    expect(page.locator(".account-button")).to_contain_text("Heartbeat Updated")
     expect(page.get_by_role("heading", name="Поки немає доступних модулів")).to_be_visible()
     (state / "revoked").touch()
     expect(page.get_by_role("heading", name="Вхід до системи")).to_be_visible(timeout=55000)

@@ -16,6 +16,9 @@ def run(origin, evidence):
     login="rc2-web-"+suffix
     password=secrets.token_urlsafe(20)
     group="Диспетчери · "+suffix
+    def fill_password(field,value):
+        try: field.fill(value)
+        except Exception: raise RuntimeError("Could not fill the protected password field") from None
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
         def page_for(user,pwd):
@@ -23,7 +26,7 @@ def run(origin, evidence):
             page=context.new_page()
             page.goto(origin)
             page.locator('.login input[autocomplete="username"]').fill(user)
-            page.locator('.login input[type="password"]').fill(pwd)
+            fill_password(page.locator('.login input[type="password"]'),pwd)
             page.get_by_role("button",name="Увійти",exact=True).click()
             expect(page.locator(".connection")).to_be_visible()
             return page
@@ -42,7 +45,7 @@ def run(origin, evidence):
         form=admin.locator(".user-form")
         form.get_by_label("Логін",exact=True).fill(login)
         form.get_by_label("Ім’я",exact=True).fill("Диспетчер приймальні")
-        form.get_by_label("Пароль",exact=True).fill(password)
+        fill_password(form.get_by_label("Пароль",exact=True),password)
         form.get_by_label("Додати до групи").select_option(label=group)
         form.get_by_role("button",name="Додати",exact=True).click()
         form.get_by_role("button",name="Дозволи",exact=True).click()

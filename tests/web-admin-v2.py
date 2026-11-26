@@ -69,7 +69,7 @@ def run():
             ("Керування модулями",".registry-row","packages"),
             ("Налаштування системи",".settings-card","settings"),
             ("Профіль і налаштування",".profile-values","profile"),
-            ("Нотатки","ac-notes li","notes")
+            (page.locator('[data-view="notes"]').get_attribute("aria-label"),"ac-notes li","notes")
         ]:
             page.get_by_role("button",name=label,exact=True).click()
             expect(page.locator(selector).first).to_be_visible()

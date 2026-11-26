@@ -65,7 +65,7 @@ def main():
             expect(page.get_by_text("Активний", exact=True)).to_be_visible(timeout=60000)
             results.append("pristine-shell-and-ui-import")
 
-        navigate("Нотатки")
+        navigate(page.locator('[data-view="notes"]').get_attribute("aria-label"))
         component = page.locator("ac-notes")
         expect(component.get_by_role("heading", name="Останні нотатки")).to_be_visible()
         assert assets, "Browser did not request the installed module's web asset"
@@ -83,7 +83,11 @@ def main():
             expect(component.get_by_text(args.write_note, exact=True).first).to_be_visible()
             results.append("web-note-created-and-read")
         if args.expect_note:
-            component.get_by_role("button", name="Оновити список").click()
+            global_refresh = page.get_by_role("button", name="Оновити поточний екран", exact=True)
+            if global_refresh.count():
+                global_refresh.click()
+            else:
+                component.get_by_role("button", name="Оновити список").click()
             expect(component.get_by_text(args.expect_note, exact=True).first).to_be_visible()
             results.append("existing-note-visible")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal layout overflow"
