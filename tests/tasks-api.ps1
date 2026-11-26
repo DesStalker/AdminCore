@@ -1,4 +1,4 @@
-#requires -Version 7
+﻿#requires -Version 7
 param(
     [Parameter(Mandatory)][uri] $Server,
     [Parameter(Mandatory)][pscredential] $StaffCredential,
@@ -39,7 +39,7 @@ try {
     $ticket = Call $user "$prefix/create" @{description="$tag (власна)";priority='high';author='ignored-fixture'}
     $other = Call $staff "$prefix/create" @{description="$tag (службова)";priority='normal'}
     $detail = Call $user "$prefix/get" @{id=$ticket.id}
-    Check ($detail.ticket.author -ceq $profile.username -and $detail.ticket.priority -eq 'high' -and $detail.ticket.status -eq 'new' -and $null -eq $detail.ticket.printer -and $null -eq $detail.ticket.profile -and $detail.history[0].kind -eq 'created') 'Server set the actor, initial status and history; creation without any printer succeeded'
+    Check ($detail.ticket.author -ceq $profile.username -and $detail.ticket.priority -eq 'high' -and $detail.ticket.status -eq 'new' -and $detail.ticket.references.Count -eq 0 -and $null -eq $detail.ticket.profile -and $detail.history[0].kind -eq 'created') 'Server set the actor, initial status and history; creation without any printer succeeded'
     $mine = Call $user "$prefix/list" @{mine=$false}
     Check ($ticket.id -in $mine.items.id -and $other.id -notin $mine.items.id) 'Ordinary list contains only own tickets'
     $filtered = Call $staff "$prefix/list" @{query=$tag.ToUpperInvariant();status='new';priority='high'}
@@ -68,16 +68,21 @@ try {
     $null = Call $staff "$prefix/update" @{id=$ticket.id;status='completed';assignee=$assignee.username;revision=3}
     $done = Call $user "$prefix/get" @{id=$ticket.id}
     Check ($done.ticket.revision -eq 4 -and $done.ticket.assignee -ceq $assignee.username -and $done.ticket.status -eq 'completed' -and ($done.history.kind -join ',') -eq 'created,status,assignee,comment,status' -and $done.history[3].after -ceq "$tag (коментар)") 'Assignment, both status changes and staff comment are visible in order; stale update was rejected'
+    $null = Call $user "$prefix/create" @{description=$tag;priority='normal';printerId='legacy-device'} 409
+    $free = Call $user "$prefix/create" @{description="Електронна пошта help@example.com, @без-вибору";priority='low'}
+    Check ((Call $user "$prefix/get" @{id=$free.id}).ticket.references.Count -eq 0) 'Literal at sign did not add any reference'
     if ($PrinterId) {
-        $found = @(Call $user "$prefix/printers" @{query=$PrinterId})
-        Check ($PrinterId -in $found.id) 'Tasks search reached the printer catalog through the broker'
-        $previous = (Call $user "$prefix/list" @{}).items[0].id
-        $route = Call $user "$origin/api/broker/tasks/tasks.prefill" @{printerId=$PrinterId}
-        $after = (Call $user "$prefix/list" @{}).items[0].id
-        Check ($previous -eq $after -and $route.moduleId -eq 'tasks' -and $route.context.view -eq 'create' -and $route.context.printer.id -eq $PrinterId) 'Broker returned a validated prefilled form without creating a ticket'
-        $linked = Call $user "$prefix/create" @{description="$tag (з принтером)";priority='normal';printerId=$PrinterId}
-        $linkedDetail = Call $user "$prefix/get" @{id=$linked.id}
-        Check ($linkedDetail.ticket.printer.id -ceq $PrinterId -and $linkedDetail.ticket.printer.name -ceq $route.context.printer.name) 'Explicit submit persisted the printer reference and display snapshot'
+        $found = @(Call $user "$prefix/references" @{query=$PrinterId})
+        $match=$found | Where-Object {$_.entityId -ceq $PrinterId -and $_.moduleId -ceq 'printers'} | Select-Object -First 1
+        Check ($null -ne $match) 'Generic reference search discovers the printer provider'
+        $key=@{moduleId=$match.moduleId;entityType=$match.entityType;entityId=$match.entityId;displayName='Untrusted label'}
+        $previous=(Call $user "$prefix/list" @{}).items[0].id
+        $route=Call $user "$origin/api/broker/tasks/tasks.prefill" @{references=@($key)}
+        $after=(Call $user "$prefix/list" @{}).items[0].id
+        Check ($previous -eq $after -and $route.moduleId -eq 'tasks' -and $route.context.view -eq 'create' -and $route.context.references[0].entityId -ceq $PrinterId) 'Broker returned a validated draft without creating a ticket'
+        $linked=Call $user "$prefix/create" @{description="$tag (з посиланням)";priority='normal';references=@($key,$key)}
+        $refs=(Call $user "$prefix/get" @{id=$linked.id}).ticket.references
+        Check ($refs.Count -eq 1 -and $refs[0].entityId -ceq $PrinterId -and $refs[0].displayName -ceq $match.displayName) 'Server deduplicates identities and persists the authoritative label'
     }
     Write-Output "User ticket #$($ticket.id); staff ticket #$($other.id)"
 }

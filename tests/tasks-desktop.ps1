@@ -17,6 +17,10 @@ param(
     [string]$Comment,
     [switch]$Complete,
     [string]$FromPrinter,
+    [string]$MentionQuery,
+    [string]$MentionModule,
+    [string]$MentionId,
+    [string]$SuggestionScreenshot,
     [string[]]$ExpectedFields,
     [string]$Screenshot
 )
@@ -40,13 +44,25 @@ function Fill($id,$value) {(ById $id).GetCurrentPattern([Windows.Automation.Valu
 function Save-Card($button) {
     $old=(ById TasksTicketDescription).GetRuntimeId() -join ','
     Click $button
-    $end=[DateTime]::UtcNow.AddSeconds(12)
-    do {
-        $current=(ById TasksTicketDescription).GetRuntimeId() -join ','
-        if ($current -ne $old) {$null=ById TasksComment;return}
+    $message=if($button -eq 'TasksUpdate'){'Зміни збережено.'}else{'Коментар додано.'}
+    $null=Find $window $ae::NameProperty $message
+    $end=[DateTime]::UtcNow.AddSeconds(10)
+    while(!(ById $button).Current.IsEnabled) {
+        if([DateTime]::UtcNow -gt $end){throw 'Native mutation did not finish.'}
         Start-Sleep -Milliseconds 100
-    } while ([DateTime]::UtcNow -lt $end)
-    throw "Native ticket did not refresh after $button."
+    }
+    if(((ById TasksTicketDescription).GetRuntimeId() -join ',') -cne $old){throw 'Ticket details were remounted on save.'}
+}
+function Wait-Host($targetId){
+    $match=New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,$targetId)
+    $until=[DateTime]::UtcNow.AddSeconds(18)
+    do{
+        foreach($wnd in $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$cond)){
+            try{if($wnd.FindFirst($desc,$match)){return $wnd}}catch{}
+        }
+        Start-Sleep -Milliseconds 100
+    }while([DateTime]::UtcNow -lt $until)
+    throw "Workspace did not expose $targetId."
 }
 function Choose($id,[string]$label) {
     $box=ById $id
@@ -85,14 +101,15 @@ public static class TasksScreenshot {
 }
 '@
     }
+    $process.Refresh()
     $rect=New-Object TasksScreenshot+Rect
-    if (![TasksScreenshot]::GetWindowRect($process.MainWindowHandle,[ref]$rect)) {throw 'Window bounds unavailable.'}
+    if (![TasksScreenshot]::GetWindowRect(([IntPtr]$window.Current.NativeWindowHandle),[ref]$rect)) {throw 'Window bounds unavailable.'}
     $bitmap=New-Object Drawing.Bitmap(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top))
     try {
         $g=[Drawing.Graphics]::FromImage($bitmap)
         try {
             $dc=$g.GetHdc()
-            try {if (![TasksScreenshot]::PrintWindow($process.MainWindowHandle,$dc,2)) {throw 'Window capture failed.'}}
+            try {if (![TasksScreenshot]::PrintWindow(([IntPtr]$window.Current.NativeWindowHandle),$dc,2)) {throw 'Window capture failed.'}}
             finally {$g.ReleaseHdc($dc)}
         } finally {$g.Dispose()}
         $bitmap.Save([IO.Path]::GetFullPath($destination),[Drawing.Imaging.ImageFormat]::Png)
@@ -110,12 +127,6 @@ try {
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $until)
     if (!$window) {throw 'Native window did not appear.'}
-    if ($Width -gt 0 -and $Height -gt 0) {
-        $sizing=$null
-        if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$sizing) -and $sizing.Current.CanResize) {
-            $sizing.Resize($Width,$Height)
-        }
-    }
     if ($SwitchTheme) { Click Theme }
     $user=(ById Username).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $user.SetValue($Credential.UserName)
@@ -129,6 +140,13 @@ try {
     (ById Login).SetFocus()
     Start-Sleep -Milliseconds 220
     Click Login
+    $window=Wait-Host Module-tasks
+    if ($Width -gt 0 -and $Height -gt 0) {
+        $sizing=$null
+        if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$sizing) -and $sizing.Current.CanResize) {
+            $sizing.Resize($Width,$Height)
+        }
+    }
     if ($FromPrinter) {
         if ($Mode -notin 'Create','Draft') {throw 'FromPrinter requires Create or Draft mode.'}
         Click Module-printers
@@ -148,7 +166,7 @@ try {
         } while ([DateTime]::UtcNow -lt $end)
         if (!$selected) {throw 'Selected printer was not shown in details.'}
         Click PrinterReport
-        $preselected=ById TasksSelectedPrinter
+        $preselected=ById ("TasksSelectedReference-printers-"+$deviceId)
         if (!$preselected.Current.Name.Contains(($FromPrinter -split ' · ')[0])) {throw 'Incorrect prefilled printer.'}
         $null=ById TasksSubmit
         Write-Output 'PASS native Printers report navigated to the common prefilled Tasks form'
@@ -157,7 +175,7 @@ try {
         if ($DraftCheck) {
             Click TasksNew
             Fill TasksDescription 'Чернетка для перевірки'
-            Choose TasksPriority 'Високий'
+            (ById TasksPriority-high).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
             Click TasksBack
             Click TasksNew
             $draft=(ById TasksDescription).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -172,12 +190,38 @@ try {
         if ($Screenshot) { Snapshot $Screenshot }
         Write-Output 'PASS native Tasks Queue'
         Click Logout
-        $null=ById Login
+        $window=Wait-Host Login
         return
     }
     if ($Mode -in 'Create','Draft') {
         if (!$FromPrinter) {Click TasksNew}
         Fill TasksDescription $Description
+        if ($MentionQuery) {
+            if (!$MentionId -or !$MentionModule) {throw 'MentionModule and MentionId are required.'}
+            if (!('TaskEditorInput' -as [type])) {
+                Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class TaskEditorInput {
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+}
+"@
+            }
+            $editor=ById TasksDescription
+            $editor.SetFocus()
+            $hwnd=[IntPtr]$window.Current.NativeWindowHandle
+            [void][TaskEditorInput]::SendMessage($hwnd,0x100,[IntPtr]0x23,[IntPtr]0)
+            [void][TaskEditorInput]::SendMessage($hwnd,0x101,[IntPtr]0x23,[IntPtr]0)
+            foreach($char in (" @"+$MentionQuery).ToCharArray()){
+                [void][TaskEditorInput]::SendMessage($hwnd,0x102,[IntPtr][int]$char,[IntPtr]1)
+            }
+            $option=ById "TasksMention-$MentionModule-$MentionId"
+            if ($SuggestionScreenshot) {Snapshot $SuggestionScreenshot}
+            $option.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $selected=ById "TasksSelectedReference-$MentionModule-$MentionId"
+            $Description=$editor.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+            if(!$Description.Contains($selected.Current.Name)){throw 'Chosen object was not inserted at the caret.'}
+        }
         if ($Mode -eq 'Draft') {
             Click TasksBack
             Click TasksNew
@@ -186,7 +230,7 @@ try {
             if ($Screenshot) { Snapshot $Screenshot }
             Write-Output 'PASS native Tasks draft retained without submission'
             Click Logout
-            $null=ById Login
+            $window=Wait-Host Login
             return
         }
         Click TasksSubmit
@@ -224,7 +268,7 @@ try {
     if ($Screenshot) {Snapshot $Screenshot}
     Write-Output "PASS native Tasks $Mode"
     Click Logout
-    $null=ById Login
+    $window=Wait-Host Login
 } finally {
     if ($SwitchTheme -and !$process.HasExited -and $window) { try {Click Theme} catch {} }
     if (!$process.HasExited) {$null=$process.CloseMainWindow(); if (!$process.WaitForExit(3500)) {$process.Kill()}}

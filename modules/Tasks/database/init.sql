@@ -6,7 +6,7 @@ CREATE TABLE tickets (
     author_login text NOT NULL,
     author_name text,
     author_profile jsonb NOT NULL,
-    printer jsonb,
+    object_refs jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(object_refs) = 'array'),
     assignee text,
     revision bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),

@@ -1,9 +1,9 @@
-interface Printer { id: string; name: string; location: string }
+interface TicketRef { moduleId:string; entityType:string; entityId:string; displayName:string; subtitle?:string; typeName?:string }
 interface Staff { username: string; displayName: string | null }
 interface Profile { workplace: string | null; contact: string | null; notes: string | null }
 interface Ticket {
   id: number; description: string; priority: string; status: string; author: string; authorName: string | null;
-  profile: Profile | null; printer: Printer | null; assignee: string | null; revision: number; createdAt: string; updatedAt: string;
+  profile: Profile | null; references: TicketRef[]; assignee: string | null; revision: number; createdAt: string; updatedAt: string;
 }
 interface Change { id: number; kind: string; actor: string; actorName: string | null; before: string | null; after: string | null; at: string }
 interface Detail { ticket: Ticket; history: Change[] }
@@ -15,7 +15,9 @@ const priorities: Record<string,string> = {low:"Низький", normal:"Зви�
 const symbols: Record<string,string> = {new:"●",in_progress:"◐",completed:"✓",high:"↑",normal:"=",low:"↓"};
 const date = new Intl.DateTimeFormat("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const time = (stamp:string) => date.format(new Date(stamp));
-const printerName = (p:Printer) => [p.name,p.location].filter(Boolean).join(" · ");
+const refDetails = (ref:TicketRef) => [ref.typeName || ref.entityType, ref.subtitle].filter(Boolean).join(" · ");
+const sameRef = (a:TicketRef,b:TicketRef) => a.moduleId===b.moduleId && a.entityType===b.entityType && a.entityId===b.entityId;
+const identity = ({moduleId,entityType,entityId}:TicketRef) => ({moduleId,entityType,entityId});
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="", cls=""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag); node.textContent = text; node.className = cls; return node;
@@ -45,7 +47,7 @@ const styles = `
 label{display:grid;gap:4px;min-width:0}label>span{font-size:.78rem;font-weight:650;color:var(--secondary)}
 input,select,textarea,button{font:inherit;color:inherit}input,select,textarea{border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:7px 9px;min-width:0;max-width:100%;width:100%}textarea{resize:vertical;line-height:1.5}
 button{border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:7px 11px;font-size:.87rem;font-weight:600;cursor:pointer}button:hover{background:var(--ac-soft,#f6edf0)}button:disabled{opacity:.65;cursor:wait}
-.primary{color:var(--ac-on-accent,white);background:var(--wine);border-color:var(--wine)}.primary:hover{background:color-mix(in srgb,var(--wine) 89%,var(--paper))}.plus::before{content:"＋";margin-right:5px}.back::before{content:"←";margin-right:5px}.tab,.back{border-color:transparent}.tab[aria-pressed=true]{background:var(--ac-soft,#f5e7ec);color:var(--wine)}
+.primary{color:var(--ac-on-accent,white);background:var(--wine);border-color:var(--wine)}.primary:hover{background:color-mix(in srgb,var(--wine) 89%,var(--paper))}.plus::before{content:"＋";margin-right:5px}.back{font-size:1.15rem;padding:3px 8px;line-height:1.3}.tab,.back{border-color:transparent}.tab[aria-pressed=true]{background:var(--ac-soft,#f5e7ec);color:var(--wine)}
 :focus-visible{outline:2px solid var(--wine);outline-offset:2px}.error{padding:8px 12px;color:var(--ac-error,var(--wine));border-inline-start:3px solid currentColor;margin-bottom:10px}
 table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{text-align:left;color:var(--secondary);background:var(--wash);font-size:.75rem;letter-spacing:.02em;font-weight:650}th,td{padding:9px 11px}th.identity{width:47%}th.owner{width:18%}tr+tr,tbody>tr:first-child{border-top:1px solid var(--line)}tbody tr:hover{background:var(--wash)}.ticket{display:flex;gap:8px;align-items:baseline;text-align:left;max-width:100%;padding:0;background:transparent;border:0;font-size:.92rem;line-height:1.35}.ticket:hover{text-decoration:underline;background:transparent}.ticket-id{font-size:.78rem;color:var(--wine);white-space:nowrap}.ticket strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:640}.meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}.owner{overflow-wrap:anywhere}
 .badge{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:.77rem;font-weight:620}.symbol{font-size:1em;font-weight:800}.new,.in_progress,.completed{padding:3px 7px;border-radius:4px}
@@ -53,6 +55,16 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .empty,.pages{padding:18px;color:var(--secondary)}.columns{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(190px,.85fr);gap:12px}.prose{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}dl{display:grid;gap:3px}dt{font-size:.76rem}dd{overflow-wrap:anywhere;margin-bottom:7px;font-size:.91rem}dd:last-child{margin-bottom:0}
 .edit-row,.picker{display:flex;align-items:end;flex-wrap:wrap;gap:9px}.edit-row label,.picker label{flex:1 1 130px}.comment-box{border-top:1px solid var(--line);padding-top:11px;gap:7px}.draft{color:var(--wine)}
 .timeline{list-style:none;padding-left:2px;display:grid}.event{position:relative;margin-left:4px;padding:0 0 16px 17px;border-left:1px solid var(--line);display:grid;gap:3px}.event::before{content:"";position:absolute;top:6px;left:-4px;width:7px;height:7px;background:var(--secondary);border:1px solid var(--paper);border-radius:50%}.event.comment::before{background:var(--wine)}.event:last-child{padding-bottom:0;border-left-color:transparent}.event strong{font-size:.87rem}.event.comment p{background:var(--wash);border-radius:5px;padding:8px 10px;margin-top:3px}
+.return-head{display:flex;align-items:center;gap:8px}
+.priority-set{display:flex;flex-wrap:wrap;gap:5px;margin:0;padding:0;border:0}.priority-set legend{padding:0 0 5px;color:var(--secondary);font-size:.79rem;font-weight:650}
+.priority-set label{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;padding:7px 10px;cursor:pointer;color:var(--secondary)}
+.priority-set label:has(:checked){background:var(--ac-soft);color:var(--wine);outline:1px solid var(--wine);border-color:var(--wine)}
+.priority-set input{accent-color:var(--wine);width:auto;margin:0 4px 0 0}.priority-set label:focus-within{outline:2px solid var(--wine);outline-offset:2px}
+.mention-area{position:relative}.suggest{display:grid;max-height:205px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);margin-top:4px}
+.suggest [role=option]{display:grid;gap:2px;padding:6px 9px;cursor:pointer}.suggest [aria-selected=true]{background:var(--ac-soft);box-shadow:inset 3px 0 var(--wine)}
+.suggest small{font-size:.76rem}.suggest strong{font-size:.86rem}.suggest .empty{padding:8px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}.chip{display:inline-flex;align-items:center;gap:5px;background:var(--wash);padding:4px 7px;border-radius:5px;font-size:.83rem;border:1px solid var(--line)}.chip button{padding:0 4px;border:0;background:transparent}
+.success{color:var(--ac-good,#286246)}.success:empty,.chips:empty{display:none}
 @container(max-width:750px){.owner{display:none}th.identity{width:52%}.columns{grid-template-columns:minmax(0,1.6fr) minmax(155px,.8fr)}.surface{padding:13px}}
 @container(max-width:550px){.columns{display:flex;flex-direction:column}.filters{grid-template-columns:1fr 1fr;gap:8px}.filters label:first-child{grid-column:1/-1}.tools{padding:7px;gap:4px}.tab,button{padding:6px 8px}table,tbody{display:block}thead{display:none}tbody tr{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:9px 10px}tbody td{padding:0}.identity{grid-column:1/-1}.surface{padding:12px}.head{align-items:start}.edit-row label{flex:1 1 115px}}
 `;
@@ -64,24 +76,26 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private readonly message=el("p","","error");
   private generation=0;
   private filters={status:"", priority:"", query:"", mine:false};
-  private createDraft:{description:string;priority:string;printer?:Printer}={description:"",priority:"normal"};
+  private createDraft:{description:string;priority:string;references:TicketRef[]}={description:"",priority:"normal",references:[]};
   private edits=new Map<number,EditDraft>();
 
   private accessState="";
   private refreshView:()=>void=()=>this.list();
-  private rights() { return [this.client.can("tasks.create"),this.client.can("tasks.manage"),this.client.hasCapability("printers","printers.search")].join(","); }
-  private readonly accessChanged=()=>{const state=this.rights();if(state!==this.accessState){this.accessState=state;this.refreshView();}};
+  private reload:()=>Promise<void>=async()=>{};
+  refresh() { return this.reload(); }
+  private rights() { return [this.client.can("tasks.create"),this.client.can("tasks.manage")].join(","); }
+  private readonly accessChanged=()=>{const state=this.rights();if(state!==this.accessState){this.accessState=state;this.refreshView();}else void this.reload().catch(e=>this.report(e));};
   connectedCallback() {
     this.accessState=this.rights();this.addEventListener("admincore-access",this.accessChanged);
     this.message.setAttribute("role","alert");
     this.shadow.replaceChildren(el("style",styles),this.message,this.body);
-    const context=this.client.context as {view?:string;printer?:Printer}|null;
+    const context=this.client.context as {view?:string;references?:TicketRef[]}|null;
     if(context?.view==="create" && this.client.can("tasks.create")) {
-      this.createDraft.printer=context.printer; this.form();
+      this.createDraft.references=context.references??[]; this.form();
     } else this.list();
   }
   disconnectedCallback() { this.removeEventListener("admincore-access",this.accessChanged); ++this.generation; }
-  private start() { this.message.textContent=""; this.body.replaceChildren(); return ++this.generation; }
+  private start() { this.message.textContent=""; this.body.replaceChildren(); this.reload=async()=>{}; return ++this.generation; }
   private report(e:unknown) { this.message.textContent=e instanceof Error?e.message:String(e); }
   private action(title:string, execute:()=>void|Promise<void>, cls="") {
     const b=el("button",title,cls); b.type="button";
@@ -90,14 +104,14 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       finally { b.disabled=false; }
     }; return b;
   }
-  private back() { return this.action("До списку",()=>this.list(),"back"); }
+  private back() { const b=this.action("←",()=>this.list(),"back"); b.title="До списку"; b.setAttribute("aria-label","До списку"); return b; }
 
   private list() {
     this.refreshView=()=>this.list();
     const generation=this.start(), options=this.filters;
     const heading=group("head",el("h2","Список заявок"));
     if(this.client.can("tasks.create"))
-      heading.append(this.action((this.createDraft.description||this.createDraft.printer||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
+      heading.append(this.action((this.createDraft.description||this.createDraft.references.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
     const query=el("input"); query.type="search"; query.maxLength=160; query.value=options.query;
     query.placeholder="Номер, опис або ім’я";
     const status=select({"":"Усі статуси",...statuses},options.status);
@@ -105,7 +119,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const filters=group("filters",field("Пошук",query),field("Статус",status),field("Пріоритет",priority));
     const tabs=group("scope");
     const count=el("small","","count"); count.setAttribute("aria-live","polite");
-    const tools=group("tools",tabs,count,this.action("Оновити",()=>load()));
+    const tools=group("tools",tabs,count);
     const table=el("table"), header=table.createTHead().insertRow(), rows=table.createTBody();
     table.setAttribute("aria-label","Черга заявок");
     for(const [title,cls] of [["Заявка","identity"],["Статус",""],["Пріоритет",""],["Відповідальний","owner"]]) {
@@ -148,6 +162,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         b.setAttribute("aria-pressed",String(options.mine===mine)); tabs.append(b);
       } else tabs.append(el("strong","Мої заявки"));
     };
+    this.reload=()=>load();
     setScope();
     status.onchange=priority.onchange=()=>void load();
     query.oninput=()=>{ clearTimeout(delay); ++request; delay=setTimeout(()=>{if(current())void load();},220); };
@@ -157,105 +172,187 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
 
   private form() {
     this.refreshView=()=>this.client.can("tasks.create")?this.form():this.list();
-    const generation=this.start(), d=this.createDraft;
-    const description=el("textarea"); description.maxLength=8000;description.value=d.description;description.rows=5;
-    const priority=select(priorities,d.priority), query=el("input"), results=group("matches"), selected=group("selection");
-    query.type="search";query.maxLength=100;query.placeholder="Назва або розташування";
-    const note=el("small","","draft"); note.setAttribute("aria-live","polite");
-    const sync=()=>{d.description=description.value;d.priority=priority.value;
-      note.textContent=d.description||d.printer||d.priority!=="normal"?"Чернетка у відкритому модулі":"";};
-    description.oninput=priority.onchange=sync;
-    const show=()=>{
-      selected.replaceChildren(); sync();
-      if(d.printer)selected.append(el("strong",printerName(d.printer)),this.action("Від’єднати принтер",()=>{delete d.printer;show();}));
+    const page=this.start(), draft=this.createDraft;
+    const editor=el("textarea"); editor.rows=5; editor.maxLength=8000; editor.value=draft.description;
+    const help=el("small","Введіть @ в описі, щоб додати посилання на об’єкт.");
+    help.id="mention-help"; editor.setAttribute("aria-describedby",help.id);
+    const picker=el("div","","suggest"); picker.id="task-matches"; picker.hidden=true;
+    picker.setAttribute("role","listbox");picker.setAttribute("aria-label","Доступні об’єкти");
+    editor.setAttribute("aria-controls",picker.id);editor.setAttribute("aria-autocomplete","list");
+    const chips=group("chips"), hint=el("small","","draft");hint.setAttribute("aria-live","polite");
+    let matches:TicketRef[]=[], cursor=0, serial=0, pending:ReturnType<typeof setTimeout>|undefined;
+    let active:{start:number;end:number;query:string}|null=null;
+    const sync=()=>{
+      draft.description=editor.value;
+      hint.textContent=draft.description||draft.references.length||draft.priority!=="normal"?"Чернетка у відкритому модулі":"";
     };
-    show();
-    const search=this.action("Пошук принтера",async()=>{
-      try {
-        const matches=await this.client.invoke<Printer[]>("printers",{query:query.value});
-        if(generation!==this.generation)return;
-        results.replaceChildren();
-        if(!matches.length)results.append(el("small","Принтерів не знайдено."));
-        for(const p of matches) results.append(this.action(printerName(p),()=>{d.printer=p;show();results.replaceChildren();}));
-      } catch { throw new Error("Пошук принтерів недоступний. Заявку можна створити без принтера."); }
-    });
-    query.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();search.click();}};
-    const create=this.action("Створити заявку",async()=>{
-      sync(); if(!d.description.trim()){description.focus();throw new Error("Введіть опис заявки.");}
-      content.inert=true;
-      try {
-        const made=await this.client.invoke<{id:number}>("create",{description:d.description,priority:d.priority,printerId:d.printer?.id??null});
-        this.createDraft={description:"",priority:"normal"}; if(generation===this.generation)await this.detail(made.id);
-      } finally {content.inert=false;}
+    const drawChips=()=>{
+      chips.replaceChildren();
+      for(const ref of draft.references){
+        const remove=this.action("×",()=>{draft.references=draft.references.filter(r=>!sameRef(r,ref));drawChips();sync();editor.focus();});
+        remove.setAttribute("aria-label","Вилучити посилання "+ref.displayName);
+        const item=group("chip",el("span",ref.displayName),remove);item.title=refDetails(ref);chips.append(item);
+      }
+      sync();
+    };
+    const close=()=>{
+      clearTimeout(pending); ++serial; active=null; matches=[]; picker.hidden=true;
+      editor.removeAttribute("aria-activedescendant"); picker.replaceChildren();
+    };
+    const token=()=>{
+      if(editor.selectionStart!==editor.selectionEnd)return null;
+      const end=editor.selectionStart, found=/(?:^|[\s(])@([^@\r\n]{0,100})$/u.exec(editor.value.slice(0,end));
+      return found?{start:end-found[1].length-1,end,query:found[1]}:null;
+    };
+    const choose=(ref:TicketRef)=>{
+      const typed=token();
+      if(!active||!typed||typed.start!==active.start||typed.end!==active.end||typed.query!==active.query)return;
+      if(!draft.references.some(r=>sameRef(r,ref))){
+        if(draft.references.length>=12){this.report("Можна додати до 12 посилань.");return;}
+        draft.references.push(ref);
+      }
+      editor.setRangeText(ref.displayName+" ",typed.start,typed.end,"end");
+      close();drawChips();editor.focus();
+    };
+    const paint=()=>{
+      Array.from(picker.children).forEach((node,i)=>node.setAttribute("aria-selected",String(i===cursor)));
+      const selected=picker.children.item(cursor) as HTMLElement|null;
+      if(selected){editor.setAttribute("aria-activedescendant",selected.id);picker.scrollTop=Math.max(0,selected.offsetTop-picker.offsetTop-picker.clientHeight/2);}
+    };
+    const search=async(force=false)=>{
+      const typed=token();
+      if(!typed){close();return;}
+      if(!force&&active?.query===typed.query&&active?.start===typed.start&&active.end===typed.end)return;
+      close();active=typed;
+      const seq=serial;picker.hidden=false;picker.append(el("small","Пошук…","empty"));
+      try{
+        const result=await this.client.invoke<TicketRef[]>("references",{query:typed.query.trim()});
+        if(page!==this.generation||seq!==serial)return;
+        matches=result;cursor=0;picker.replaceChildren();
+        for(const [i,ref] of result.entries()){
+          const option=group("",el("strong",ref.displayName),el("small",refDetails(ref)));
+          option.id="task-ref-"+i;option.setAttribute("role","option");
+          option.onmousedown=e=>e.preventDefault();option.onclick=()=>choose(ref);picker.append(option);
+        }
+        if(matches.length)paint();else picker.append(el("small","Доступних збігів немає.","empty"));
+      }catch(e){if(page===this.generation&&seq===serial){close();this.report(e);}}
+    };
+    const schedule=()=>{
+      clearTimeout(pending);
+      const t=token();if(!t){close();return;}
+      if(active&&(active.start!==t.start||active.end!==t.end||active.query!==t.query))close();
+      pending=setTimeout(()=>{if(page===this.generation&&this.shadow.activeElement===editor)void search();},140);
+    };
+    editor.oninput=()=>{sync();schedule();};editor.onclick=schedule;editor.onblur=close;
+    editor.onkeyup=e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key))schedule();};
+    editor.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(!picker.hidden&&e.key==="Escape"){e.preventDefault();close();return;}
+      if(!matches.length)return;
+      if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();cursor=(cursor+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length;paint();}
+      else if(e.key==="Enter"){e.preventDefault();choose(matches[cursor]);}
+    };
+    this.reload=async()=>{if(this.shadow.activeElement===editor&&token())await search(true);else close();};
+    const levels=el("fieldset","","priority-set");levels.append(el("legend","Пріоритет"));
+    for(const [value,title] of Object.entries(priorities)){
+      const choice=el("input");choice.type="radio";choice.name="priority";choice.value=value;choice.checked=value===draft.priority;
+      choice.onchange=()=>{if(choice.checked){draft.priority=value;sync();}};
+      const label=el("label");label.append(choice,badge(value,priorities));choice.setAttribute("aria-label",title);levels.append(label);
+    }
+    drawChips();
+    const submit=this.action("Створити заявку",async()=>{
+      sync();if(!draft.description.trim()){editor.focus();throw new Error("Введіть опис заявки.");}
+      const made=await this.client.invoke<{id:number}>("create",{description:draft.description,priority:draft.priority,references:draft.references.map(identity)});
+      this.createDraft={description:"",priority:"normal",references:[]};
+      if(page===this.generation)await this.detail(made.id);
     },"primary");
-    const content=group("surface form",field("Опис заявки",description),field("Пріоритет",priority));
-    content.append(selected);
-    if(this.client.hasCapability("printers","printers.search"))content.append(group("picker",field("Принтер (необов’язково)",query),search),results);
-    else content.append(el("small","Пошук принтерів недоступний. Заявку можна створити без принтера."));
-    content.append(group("submit",create,note));
-    this.body.append(group("head",el("h2","Нова заявка"),this.back()),content);
-    description.focus();
+    const form=group("surface form",group("mention-area",field("Опис заявки",editor),help,picker),chips,levels,group("submit",submit,hint));
+    this.body.append(group("return-head",this.back(),el("h2","Нова заявка")),form);editor.focus();
   }
 
   private async detail(id:number) {
     this.refreshView=()=>void this.detail(id);
-    const generation=this.start();
-    const head=group("head",el("h2","Заявка #"+id),group("actions",this.action("Оновити картку",()=>this.detail(id)),this.back()));
-    this.body.append(head);
-    try {
-      const {ticket:t,history}=await this.client.invoke<Detail>("get",{id});
-      if(generation!==this.generation)return;
-      const body=group("columns"), main=group("column"), side=group("column");
-      const text=el("p",t.description,"prose");
-      main.append(section("Опис заявки",group("tokens",badge(t.status,statuses),badge(t.priority,priorities)),text));
-      const author=t.authorName?t.authorName+" ("+t.author+")":t.author;
-      side.append(section("Учасники",facts(["Автор",author],["Відповідальний",t.assignee||"Не призначено"],
-        ["Робоче місце",t.profile?.workplace],["Контакт",t.profile?.contact],["Примітки",t.profile?.notes])));
-      side.append(section("Відомості",facts(["Створено",time(t.createdAt)],["Оновлено",time(t.updatedAt)],["Принтер",t.printer?printerName(t.printer):null])));
-      const timeline=el("ol","","timeline");
-      for(const event of [...history].reverse()){
-        const entry=el("li","","event "+event.kind);
-        const title=event.kind==="created"?"Створено заявку":event.kind==="comment"?"Коментар":
-          event.kind==="status"?"Статус · "+statuses[event.before!]+" → "+statuses[event.after!]:
-          "Відповідальний · "+(event.before||"Не призначено")+" → "+(event.after||"Не призначено");
-        entry.append(el("strong",title),el("small",(event.actorName||event.actor)+" · "+time(event.at)));
-        if(event.kind==="comment")entry.append(el("p",event.after??"","prose"));
-        timeline.append(entry);
+    const page=this.start(), heading=el("h2","Заявка #"+id);
+    this.body.append(group("return-head",this.back(),heading));
+    const msg=el("small","","success");msg.setAttribute("role","status");
+    const draft=this.edits.get(id)??{comment:""};this.edits.set(id,draft);
+    const description=el("p","","prose"),tokens=group("tokens"),refs=group("chips");
+    const author=section("Учасники"),info=section("Відомості"),timeline=el("ol","","timeline");
+    const main=group("column",section("Опис заявки",tokens,description,refs));
+    const side=group("column",author,info),events=section("Історія заявки",timeline);
+    let ticket:Ticket|undefined, revision=0, pending=0, writing=false;
+    const canManage=this.client.can("tasks.manage");
+    const status=select(statuses,"new"),who=el("select"),comment=el("textarea");
+    comment.rows=2;comment.maxLength=4000;comment.value=draft.comment;
+    const note=el("small","","draft");
+    const sync=()=>{
+      if(!ticket)return;
+      draft.status=status.value===ticket.status?undefined:status.value;
+      draft.assignee=who.value===(ticket.assignee??"")?undefined:who.value;
+      draft.comment=comment.value;
+      note.textContent=draft.status!==undefined||draft.assignee!==undefined||draft.comment?"Є незбережені зміни":"";
+    };
+    status.onchange=who.onchange=comment.oninput=sync;
+    const save=async(kind:"update"|"comment")=>{
+      if(writing||!ticket)return;
+      const s=status.value,a=who.value,body=comment.value;
+      if(kind==="comment"&&!body.trim()){comment.focus();throw new Error("Введіть коментар.");}
+      writing=true;
+      try{
+        await this.client.invoke(kind,kind==="update"?{id,revision,status:s,assignee:a||null}:{id,revision,text:body});
+        if(kind==="update"){
+          if(status.value===s)delete draft.status;
+          if(who.value===a)delete draft.assignee;
+        }else if(comment.value===body){comment.value="";draft.comment="";}
+        if(page===this.generation){msg.textContent=kind==="update"?"Зміни збережено.":"Коментар додано.";await load();}
+      }finally{writing=false;}
+    };
+    if(canManage){
+      const update=this.action("Зберегти зміни",()=>save("update"),"primary");
+      const send=this.action("Додати коментар",()=>save("comment"));
+      main.append(section("Обробка заявки",group("edit-row",field("Новий статус",status),field("Призначити",who),update),
+        group("comment-box",field("Коментар",comment),group("submit",send,note,msg))));
+    }
+    main.append(events);
+    const columns=group("columns",main,side);
+    const eventIds=new Set<number>();
+    const load=async()=>{
+      const seq=++pending;
+      const [data,staff]=await Promise.all([this.client.invoke<Detail>("get",{id}),
+        canManage?this.client.invoke<Staff[]>("staff"):Promise.resolve([])]);
+      if(page!==this.generation||seq!==pending)return;
+      const t=data.ticket,first=!ticket,old=ticket;ticket=t;revision=t.revision;
+      if(first||old?.status!==t.status||old.priority!==t.priority)tokens.replaceChildren(badge(t.status,statuses),badge(t.priority,priorities));
+      if(first){
+        description.textContent=t.description;
+        for(const ref of t.references){const chip=el("span",ref.displayName+" · "+refDetails(ref),"chip");refs.append(chip);}
       }
-      const activity=section("Історія заявки",timeline);
-      main.append(activity);body.append(main,side);this.body.append(body);
-      if(!this.client.can("tasks.manage"))return;
-      const staff=await this.client.invoke<Staff[]>("staff"); if(generation!==this.generation)return;
-      const draft=this.edits.get(id)??{comment:""};this.edits.set(id,draft);
-      const choices:Record<string,string>=Object.create(null);choices[""]="Не призначено";
-      for(const s of staff)choices[s.username]=s.displayName?s.displayName+" ("+s.username+")":s.username;
-      if(t.assignee && !choices[t.assignee])choices[t.assignee]=t.assignee;
-      const stat=select(statuses,draft.status??t.status), who=select(choices,draft.assignee??t.assignee??"");
-      const comment=el("textarea");comment.maxLength=4000;comment.rows=2;comment.value=draft.comment;
-      const work=section("Обробка заявки"), note=el("small","","draft"); note.setAttribute("aria-live","polite");
-      const sync=()=>{
-        draft.status=stat.value===t.status?undefined:stat.value;
-        draft.assignee=who.value===(t.assignee??"")?undefined:who.value; draft.comment=comment.value;
-        note.textContent=draft.status!==undefined||draft.assignee!==undefined||draft.comment?"Є незбережені зміни":"";
-      };
-      stat.onchange=who.onchange=comment.oninput=sync;sync();
-      const save=this.action("Зберегти зміни",async()=>{
-        work.inert=true;
-        try { await this.client.invoke("update",{id,revision:t.revision,status:stat.value,assignee:who.value||null});
-          delete draft.status;delete draft.assignee;if(generation===this.generation)await this.detail(id);
-        } finally {work.inert=false;}
-      },"primary");
-      const send=this.action("Додати коментар",async()=>{
-        if(!comment.value.trim()){comment.focus();throw new Error("Введіть коментар.");}
-        work.inert=true;
-        try { await this.client.invoke("comment",{id,revision:t.revision,text:comment.value});draft.comment="";
-          if(generation===this.generation)await this.detail(id);
-        } finally {work.inert=false;}
-      });
-      work.append(group("edit-row",field("Новий статус",stat),field("Призначити",who),save),
-        group("comment-box",field("Коментар",comment),group("submit",send,note)));
-      main.insertBefore(work,activity);
-    } catch(e){if(generation===this.generation)this.report(e);}
+      if(first||old?.assignee!==t.assignee){
+        author.replaceChildren(el("h3","Учасники"),facts(["Автор",t.authorName?t.authorName+" ("+t.author+")":t.author],
+          ["Відповідальний",t.assignee||"Не призначено"],["Робоче місце",t.profile?.workplace],["Контакт",t.profile?.contact],["Примітки",t.profile?.notes]));
+      }
+      if(first||old?.updatedAt!==t.updatedAt)info.replaceChildren(el("h3","Відомості"),facts(["Створено",time(t.createdAt)],["Оновлено",time(t.updatedAt)]));
+      for(const e of data.history){
+        if(eventIds.has(e.id))continue;
+        eventIds.add(e.id);
+        const node=el("li","","event "+e.kind);
+        const title=e.kind==="created"?"Створено заявку":e.kind==="comment"?"Коментар":e.kind==="status"?
+          "Статус · "+statuses[e.before!]+" → "+statuses[e.after!]:"Відповідальний · "+(e.before||"Не призначено")+" → "+(e.after||"Не призначено");
+        node.append(el("strong",title),el("small",(e.actorName||e.actor)+" · "+time(e.at)));
+        if(e.kind==="comment")node.append(el("p",e.after??"","prose"));timeline.prepend(node);
+      }
+      if(canManage){
+        const options:Record<string,string>=Object.create(null);options[""]="Не призначено";
+        for(const s of staff)options[s.username]=s.displayName?s.displayName+" ("+s.username+")":s.username;
+        if(t.assignee&&!options[t.assignee])options[t.assignee]=t.assignee;
+        const signature=JSON.stringify(options);
+        if(who.dataset.choices!==signature){who.replaceChildren(...Object.entries(options).map(([v,n])=>new Option(n,v)));who.dataset.choices=signature;}
+        status.value=draft.status??t.status;who.value=draft.assignee??t.assignee??"";sync();
+      }
+      if(first)this.body.append(columns);
+    };
+    this.reload=load;
+    try{await load();}catch(e){if(page===this.generation)this.report(e);}
   }
 }
 customElements.define("ac-tasks",TasksPanel);

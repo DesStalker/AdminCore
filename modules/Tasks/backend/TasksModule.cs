@@ -6,12 +6,12 @@ using Tasks.Contracts;
 
 namespace Tasks.Backend;
 
-public sealed class TasksModule : IAdminCoreModule
+public sealed class TasksModule : IReferenceModule
 {
     public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
     {
         ["list"] = List, ["get"] = Get, ["create"] = Create, ["update"] = Update,
-        ["comment"] = Comment, ["printers"] = Printers, ["staff"] = StaffDirectory
+        ["comment"] = Comment, ["references"] = References, ["staff"] = StaffDirectory
     };
     public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } =
         new Dictionary<string, ModuleHandler> { ["tasks.prefill"] = Prefill };
@@ -20,7 +20,7 @@ public sealed class TasksModule : IAdminCoreModule
     private static readonly string[] Priorities = ["low", "normal", "high"];
     private const string Columns = """
         id,description,priority,status,author_login,author_name,
-        CASE WHEN @profile THEN author_profile::text END,printer::text,assignee,revision,created_at,updated_at
+        CASE WHEN @profile THEN author_profile::text END,object_refs::text,assignee,revision,created_at,updated_at
         """;
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
@@ -52,7 +52,7 @@ public sealed class TasksModule : IAdminCoreModule
     private static T? ObjectAt<T>(NpgsqlDataReader r, int i) where T : class =>
         r.IsDBNull(i) ? null : JsonSerializer.Deserialize<T>(r.GetString(i), JsonSerializerOptions.Web);
     private static Ticket Read(NpgsqlDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2),
-        r.GetString(3), r.GetString(4), Optional(r, 5), ObjectAt<Profile>(r, 6), ObjectAt<Printer>(r, 7), Optional(r, 8),
+        r.GetString(3), r.GetString(4), Optional(r, 5), ObjectAt<Profile>(r, 6), ObjectAt<TicketReference[]>(r, 7) ?? [], Optional(r, 8),
         r.GetInt64(9), r.GetFieldValue<DateTimeOffset>(10), r.GetFieldValue<DateTimeOffset>(11));
 
     private static async Task<JsonElement> List(ModuleCall call, JsonElement input, CancellationToken ct)
@@ -70,8 +70,10 @@ public sealed class TasksModule : IAdminCoreModule
             WHERE (@all OR author_login=@actor) AND id < @before
                 AND (@status='' OR status=@status) AND (@priority='' OR priority=@priority)
                 AND (@search='' OR id::text=ltrim(@search,'#') OR
-                    strpos(lower(concat_ws(' ',description,author_login,author_name,assignee,printer->>'name',printer->>'location')),
-                           lower(@search)) > 0)
+                    strpos(lower(concat_ws(' ',description,author_login,author_name,assignee)),
+                           lower(@search)) > 0 OR EXISTS (
+                        SELECT FROM jsonb_array_elements(object_refs) r
+                        WHERE strpos(lower(concat_ws(' ',r->>'displayName',r->>'subtitle')),lower(@search))>0))
             ORDER BY id DESC LIMIT 51
             """, db);
         query.Parameters.AddWithValue("profile", false);
@@ -120,37 +122,47 @@ public sealed class TasksModule : IAdminCoreModule
         return Json(new Detail(ticket, events.ToArray()));
     }
 
-    private static Task<JsonElement> Printers(ModuleCall call, JsonElement input, CancellationToken ct) =>
-        call.Broker.InvokeAsync("printers", "printers.search", Json(new { query = Text(input, "query", 100) }), ct);
+    private static async Task<JsonElement> References(ModuleCall call, JsonElement input, CancellationToken ct) =>
+        Json(await call.Broker.SearchReferencesAsync(Text(input, "query", 100), ct));
 
-    private static async Task<Printer> Lookup(ModuleCall call, string id, CancellationToken ct)
+    private static async Task<IReadOnlyList<ModuleReference>> ResolveReferences(ModuleCall call, JsonElement input, CancellationToken ct)
     {
-        var result = await call.Broker.InvokeAsync("printers", "printers.lookup", Json(new { id }), ct);
-        var printer = result.Deserialize<Printer>(JsonSerializerOptions.Web);
-        if (printer is null || printer.Id != id || string.IsNullOrWhiteSpace(printer.Name))
-            throw new ModuleInputException("Сервіс принтерів повернув некоректний результат.");
-        return printer;
+        if (input.ValueKind != JsonValueKind.Object) throw new ModuleInputException("Очікується JSON-об’єкт.");
+        if (input.TryGetProperty("printerId", out var oldId) && oldId.ValueKind != JsonValueKind.Null)
+            throw new ModuleConflictException("Оновіть клієнт, щоб передавати вибрані об’єкти у полі references.");
+        if (!input.TryGetProperty("references", out var refs)) return [];
+        if (refs.ValueKind != JsonValueKind.Array || refs.GetArrayLength() > 12)
+            throw new ModuleInputException("До заявки можна додати до 12 посилань.");
+
+        var seen = new HashSet<ReferenceKey>();
+        var resolved = new List<ModuleReference>();
+        foreach (var entry in refs.EnumerateArray())
+        {
+            var key = new ReferenceKey(Text(entry, "moduleId", 64, true), Text(entry, "entityType", 64, true),
+                Text(entry, "entityId", 256, true));
+            if (seen.Add(key)) resolved.Add(await call.Broker.ResolveReferenceAsync(key, ct));
+        }
+        return resolved;
     }
 
     private static async Task<JsonElement> Prefill(ModuleCall call, JsonElement input, CancellationToken ct)
     {
-        var printer = await Lookup(call, Text(input, "printerId", 64, true), ct);
-        return Json(new { moduleId = "tasks", context = new { view = "create", printer } });
+        var references = await ResolveReferences(call, input, ct);
+        return Json(new { moduleId = "tasks", context = new { view = "create", references } });
     }
 
     private static async Task<JsonElement> Create(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         var description = Text(input, "description", 8000, true);
         var priority = Choice(Text(input, "priority", 12, true), Priorities);
-        string printerId = Text(input, "printerId", 64);
-        var printer = printerId == "" ? null : await Lookup(call, printerId, ct);
+        var references = await ResolveReferences(call, input, ct);
         var actor = call.Actor;
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         await using var create = new NpgsqlCommand("""
-            INSERT INTO tickets(description,priority,author_login,author_name,author_profile,printer)
-            VALUES(@description,@priority,@actor,NULLIF(@name,''),CAST(@profile AS jsonb),CAST(NULLIF(@printer,'') AS jsonb))
+            INSERT INTO tickets(description,priority,author_login,author_name,author_profile,object_refs)
+            VALUES(@description,@priority,@actor,NULLIF(@name,''),CAST(@profile AS jsonb),CAST(@refs AS jsonb))
             RETURNING id
             """, db, tx);
         create.Parameters.AddWithValue("description", description);
@@ -158,7 +170,7 @@ public sealed class TasksModule : IAdminCoreModule
         create.Parameters.AddWithValue("actor", actor.Username);
         create.Parameters.AddWithValue("name", actor.DisplayName ?? "");
         create.Parameters.AddWithValue("profile", Json(new Profile(actor.DisplayName, actor.Workplace, actor.Contact, actor.Notes)).GetRawText());
-        create.Parameters.AddWithValue("printer", printer is null ? "" : Json(printer).GetRawText());
+        create.Parameters.AddWithValue("refs", Json(references).GetRawText());
         long id = (long)(await create.ExecuteScalarAsync(ct))!;
         await Log(db, tx, id, actor, "created", null, null, ct);
         await tx.CommitAsync(ct);

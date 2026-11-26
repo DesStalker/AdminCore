@@ -41,17 +41,17 @@ def main():
                 drawer.click()
             button.click()
 
-        navigation("Заявки")
+        navigation("Task Manager")
         module = page.locator("ac-tasks")
         if args.mode == "queue":
             if args.draft_check:
                 module.get_by_role("button", name="Нова заявка").click()
                 module.get_by_label("Опис заявки").fill("Чернетка для перевірки")
-                module.get_by_label("Пріоритет").select_option("high")
+                module.get_by_role("radio", name="Високий").check()
                 module.get_by_role("button", name="До списку").click()
                 module.get_by_role("button", name="Продовжити чернетку").click()
                 expect(module.get_by_label("Опис заявки")).to_have_value("Чернетка для перевірки")
-                expect(module.get_by_label("Пріоритет")).to_have_value("high")
+                expect(module.get_by_role("radio", name="Високий")).to_be_checked()
                 module.get_by_role("button", name="До списку").click()
             if args.query:
                 module.get_by_label("Пошук", exact=True).fill(args.query)
@@ -80,10 +80,10 @@ def main():
         if args.mode == "create":
             module.get_by_role("button", name="Нова заявка").click()
             if args.expect_printers_unavailable:
-                expect(module.get_by_text("Пошук принтерів недоступний. Заявку можна створити без принтера.")).to_be_visible()
-                expect(module.get_by_role("button", name="Пошук принтера")).to_have_count(0)
+                module.get_by_label("Опис заявки").fill("@sim-archive")
+                expect(module.get_by_text("Доступних збігів немає.")).to_be_visible()
             module.get_by_label("Опис заявки").fill(args.text)
-            module.get_by_label("Пріоритет").select_option("high")
+            module.get_by_role("radio", name="Високий").check()
             module.get_by_role("button", name="Створити заявку").click()
         else:
             module.get_by_role("button", name=re.compile(re.escape(args.text))).first.click()
@@ -91,9 +91,10 @@ def main():
         expect(heading).to_be_visible()
         expect(module.get_by_text(args.text, exact=True)).to_be_visible()
         if args.mode == "process":
+            original_comment = module.get_by_label("Коментар", exact=True).element_handle()
             if args.draft_check:
                 module.get_by_label("Коментар", exact=True).fill(args.comment)
-                module.get_by_role("button", name="Оновити картку").click()
+                page.get_by_role("button", name="Оновити поточний екран").click()
                 expect(module.get_by_label("Коментар", exact=True)).to_have_value(args.comment)
             module.get_by_label("Новий статус").select_option("in_progress")
             module.get_by_label("Призначити").select_option(os.environ["ADMINCORE_TEST_USERNAME"])
@@ -103,6 +104,8 @@ def main():
                 expect(module.get_by_label("Коментар", exact=True)).to_have_value(args.comment)
             module.get_by_label("Коментар", exact=True).fill(args.comment)
             module.get_by_role("button", name="Додати коментар").click()
+            expect(module.get_by_text("Коментар додано.", exact=True)).to_be_visible()
+            assert original_comment.evaluate("e => e.isConnected"), "Comment editor remounted on save"
         if args.comment:
             expect(module.get_by_text(args.comment, exact=True)).to_be_visible()
         if args.mode in ("read", "create"):

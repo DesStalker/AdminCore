@@ -1,7 +1,7 @@
 {
   "id": "tasks",
-  "name": "Заявки",
-  "version": "1.1.0",
+  "name": "Task Manager",
+  "version": "1.2.0",
   "icon": "tickets",
   "apiVersion": 2,
   "permission": "tasks.view",
@@ -9,15 +9,16 @@
   "backendType": "Tasks.Backend.TasksModule",
   "web": "web/tasks.js",
   "webTag": "ac-tasks",
+  "desktopContract": 2,
   "desktop": "desktop/Tasks.Desktop.dll",
   "desktopType": "Tasks.Desktop.TasksView",
   "database": "database/init.sql",
   "capabilities": ["tasks.prefill"],
   "actionPermissions": {
     "list": "tasks.view", "get": "tasks.view", "create": "tasks.create",
-    "printers": "tasks.create", "staff": "tasks.manage", "update": "tasks.manage",
+    "references": "tasks.create", "staff": "tasks.manage", "update": "tasks.manage",
     "comment": "tasks.manage"
   },
   "capabilityPermissions": { "tasks.prefill": "tasks.create" },
-  "upgrades": { "1.0.0": "database/queue-index.sql", "1.0.1": "database/queue-index.sql" }
+  "upgrades": { "1.0.0": "database/references.sql", "1.0.1": "database/references.sql", "1.1.0": "database/references.sql" }
 }

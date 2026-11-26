@@ -35,6 +35,12 @@ internal sealed partial class TicketPanel
 
     private Control Header(string title, Control[] actions)
     {
+        if(actions.Length==1 && AutomationProperties.GetAutomationId(actions[0])=="TasksBack")
+        {
+            var back=actions[0];back.VerticalAlignment=VerticalAlignment.Center;
+            var titleRow=Heading(title,26); titleRow.VerticalAlignment=VerticalAlignment.Center;
+            return new StackPanel { Orientation=Orientation.Horizontal, Spacing=8, Children={back,titleRow} };
+        }
         var grid = new Grid { ColumnDefinitions=new("*,Auto"), ColumnSpacing=8 };
         var heading=Heading(title,26); heading.VerticalAlignment=VerticalAlignment.Center;
         grid.Children.Add(heading);
