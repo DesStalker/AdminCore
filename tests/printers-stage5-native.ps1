@@ -16,7 +16,8 @@ try {
     Fill Password $Credential.GetNetworkCredential().Password
     Click Login
     $window=Wait-WindowWithControl Home
-    $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize(1290,900)
+    $sizing=$window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
+    if($EvidenceDirectory -and $sizing.Current.CanResize){$sizing.Resize(1290,900)}
     Click Module-printers
     Click PrinterDevice-sim-archive-02
     $null=Named 'Демонстраційний тонер · 46 %'
@@ -38,10 +39,16 @@ try {
     Click PrinterReport
     $draft=Control TasksSelectedReference-printers-sim-color-03
     if(!$draft.Current.Name.Contains('Кольоровий МФП')){throw 'Incorrect printer in the new task'}
+    Click Module-printers
+    Click PrinterDevice-sim-archive-02
+    $null=Named 'Демонстраційний тонер · 46 %'
+    Click PrinterReport
+    $nextDraft=Control TasksSelectedReference-printers-sim-archive-02
+    if(!$nextDraft.Current.Name.Contains('Архів документів')){throw 'Returning to Printers did not produce a fresh linked draft'}
     SetTheme $initial
     Click Logout
     $window=Wait-WindowWithControl Login
-    Write-Output 'PASS real native catalog, toner, fault, search, light/dark and unsent broker draft'
+    Write-Output 'PASS real native catalog, light/dark, detach, reopen and two unsent broker drafts'
 } finally {
     if($window -and !$process.HasExited -and (CurrentTheme) -ne $initial -and (Get-Control $ae::AutomationIdProperty 'Theme')){SetTheme $initial}
     if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(3500)){$process.Kill()}}

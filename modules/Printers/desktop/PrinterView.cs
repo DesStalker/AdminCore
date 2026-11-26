@@ -92,9 +92,27 @@ internal sealed class PrinterPanel : UserControl, IRefreshableModuleView
         }
         SizeChanged+=(_,_)=>Arrange();Arrange();
         timer.Tick+=async (_,_)=>await Poll();
-        AttachedToVisualTree+=async (_,_)=>{attached=new CancellationTokenSource();timer.Start();await Run(()=>Reload());};
-        DetachedFromVisualTree+=(_,_)=>{timer.Stop();generation++;attached?.Cancel();attached?.Dispose();attached=null;};
-        ActualThemeVariantChanged+=(_,_)=>{Menu();renderedFacts=null;if(snapshot!=null)RenderFacts(snapshot);};
+        AttachedToVisualTree+=async (_,_)=>{
+            attached=new CancellationTokenSource();
+            ActualThemeVariantChanged+=RefreshTheme;
+            timer.Start();
+            await Run(()=>Reload());
+        };
+        DetachedFromVisualTree+=(_,_)=>{
+            ActualThemeVariantChanged-=RefreshTheme;
+            timer.Stop();generation++;attached?.Cancel();attached?.Dispose();attached=null;
+        };
+    }
+    private void RefreshTheme(object? sender,EventArgs args)
+    {
+        if(attached is null || ActualThemeVariant is null)return;
+        var lifetime=attached.Token;
+        // Inherited theme changes may be raised before Avalonia finishes clearing the logical parent.
+        Dispatcher.UIThread.Post(()=>{
+            if(lifetime.IsCancellationRequested || TopLevel.GetTopLevel(this) is null)return;
+            Menu();renderedFacts=null;
+            if(snapshot!=null)RenderFacts(snapshot);
+        });
     }
     private void SyncRegistration()
     {
@@ -144,9 +162,9 @@ internal sealed class PrinterPanel : UserControl, IRefreshableModuleView
         area.Children.Add(Small(name));area.Children.Add(box);return box;
     }
     private void Menu() {
-        if(metrics==null)return;
+        if(attached is null)return;
         var list=latest.Select(Current).ToArray();
-        string keyForMenu=JsonSerializer.Serialize(new {filter,selected,query=query.Text,theme=ActualThemeVariant.ToString(),
+        string keyForMenu=JsonSerializer.Serialize(new {filter,selected,query=query.Text,dark=ActualThemeVariant==Avalonia.Styling.ThemeVariant.Dark,
             rows=list.Select(p=>new {p.Id,p.Name,p.Location,p.Source,status=Status(p),tone=Tone(p)})});
         if(renderedMenu==keyForMenu)return;
         renderedMenu=keyForMenu;

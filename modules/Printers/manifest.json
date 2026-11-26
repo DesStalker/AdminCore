@@ -1,7 +1,7 @@
 {
   "id": "printers",
   "name": "Printer Monitoring",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "icon": "printer",
   "apiVersion": 2,
   "desktopContract": 2,
@@ -13,7 +13,7 @@
   "desktop": "desktop/Printers.Desktop.dll",
   "desktopType": "Printers.Desktop.PrinterView",
   "database": "database/init.sql",
-  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql"},
+  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql", "2.2.0":"database/from-2.2.0.sql"},
   "capabilities": ["printers.search", "printers.lookup", "printers.reference-search", "printers.reference-lookup"],
   "referenceProviders": [{"entityType":"printer","displayName":"Принтер","searchCapability":"printers.reference-search","lookupCapability":"printers.reference-lookup"}],
   "actionPermissions": {
