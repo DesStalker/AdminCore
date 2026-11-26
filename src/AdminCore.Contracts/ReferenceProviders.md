@@ -16,3 +16,7 @@ The search handler receives `{query,limit}` and returns an array of `ReferenceIt
 Within a module invocation, use `call.Broker.ListReferenceProviders()`, `SearchReferencesAsync(query,ct)` and `ResolveReferenceAsync(new ReferenceKey(moduleId,entityType,entityId),ct)`. Discovery requires the caller's effective permissions for the module, search and lookup. Dispatch uses the installed manifest version and shares the enclosing lifecycle lock. Searches request up to 20 rows per provider and interleave their results up to 50. A failed provider is skipped, including cooperative timeouts after two seconds. Direct resolution reports failures to the caller. A module should also apply any object-specific visibility checks in its own search and lookup handlers.
 
 The independent `tests/fixture/ReferenceFixture` package registers `reference-fixture/room`. It reads room records from its own PostgreSQL database. It can be installed after Tasks has been built and removed after testing.
+
+### RC.3
+
+Reference providers can declare a localized plural `categoryName` and an `icon` token. The broker reports both via `ListReferenceProviders()`. Existing providers keep their original display name and use the generic icon. Client renderers map tokens to their own trusted icons. The broker overload `SearchReferencesAsync(query, moduleId, entityType, ct)` scopes a search to one permitted provider and reports its unavailability explicitly. The existing unscoped overload continues searching other permitted providers if one fails.

@@ -22,15 +22,23 @@ public sealed partial class ModuleKernel
         }
     }
 
+    private sealed record Category(string ModuleId, string EntityType);
+
     private async Task<IReadOnlyList<ModuleReference>> SearchReferences(string query, Func<string, bool> permits,
-        int depth, ModuleActor? actor, CancellationToken ct)
+        int depth, ModuleActor? actor, CancellationToken ct, Category? category = null)
     {
         if (query is null || query.Length > 120 || query.Any(char.IsControl))
             throw new KernelException(400, "Reference query is too long or contains invalid characters.");
         if (depth > 12) throw new KernelException(409, "Capability invocation depth exceeded.");
         var input = JsonSerializer.SerializeToElement(new { query = query.Trim(), limit = ResultsPerProvider });
         var groups = new List<ModuleReference[]>();
-        foreach (var (m, provider) in Providers(permits))
+        var providers = Providers(permits);
+        if (category is not null)
+        {
+            providers = providers.Where(p => p.Module.Id == category.ModuleId && p.Provider.EntityType == category.EntityType);
+            if (!providers.Any()) throw new KernelException(404, "Reference category unavailable.");
+        }
+        foreach (var (m, provider) in providers)
         {
             ct.ThrowIfCancellationRequested();
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -44,6 +52,7 @@ public sealed partial class ModuleKernel
             }
             catch (Exception e) when (!ct.IsCancellationRequested && e is KernelException or OperationCanceledException)
             {
+                if (category is not null) throw new KernelException(503, "Reference category is temporarily unavailable.");
                 Console.Error.WriteLine($"Reference search unavailable for {m.Id}/{provider.EntityType}.");
             }
         }

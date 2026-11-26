@@ -110,13 +110,13 @@ export async function catalogPanel(body, request, changed) {
         status.insertAdjacentHTML("afterbegin", icon(!item.enabled ? "pause" : item.available ? "check" : "warning", 13));
         const version = element("span", "v" + item.version, "version");
         const tools = element("div", "", "row-tools");
-        const toggle = action(item.enabled ? "Вимкнути" : "Увімкнути", "button " + (item.enabled ? "danger" : "enable"), async () => {
+        const toggle = action(item.enabled ? "Вимкнути" : "Увімкнути", "button " + (item.enabled ? "suspend" : "enable"), async () => {
             toggle.disabled = true;
             try {
                 const saved = await (await request("/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled", json("PUT", { enabled: !item.enabled }))).json();
                 Object.assign(item, saved);
                 toggle.textContent = item.enabled ? "Вимкнути" : "Увімкнути";
-                toggle.className = "button " + (item.enabled ? "danger" : "enable");
+                toggle.className = "button " + (item.enabled ? "suspend" : "enable");
                 status.className =
                     "badge " + (item.enabled && item.available ? "good" : "bad");
                 status.textContent = item.enabled
@@ -143,7 +143,7 @@ export async function catalogPanel(body, request, changed) {
             actions.append(action("Оновити пакет", "button", () => {
                 menu.close();
                 upload(item);
-            }, "upload"), action("Видалити модуль", "button danger", () => {
+            }, "upload"), action("Видалити модуль", "button destructive", () => {
                 menu.close();
                 remove(item);
             }, "trash"));

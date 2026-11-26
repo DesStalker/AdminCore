@@ -115,6 +115,7 @@ class AdminCoreShell extends HTMLElement {
             const rightsChanged = session.isAdmin !== beat.profile.isAdmin ||
                 JSON.stringify(session.permissions) !==
                     JSON.stringify(beat.profile.permissions);
+            const visibilityChanged = JSON.stringify(this.profile?.featureVisibility) !== JSON.stringify(beat.profile.featureVisibility);
             this.profile = beat.profile;
             session.permissions = beat.profile.permissions;
             session.isAdmin = beat.profile.isAdmin;
@@ -133,7 +134,7 @@ class AdminCoreShell extends HTMLElement {
             else if (this.view === "@profile" && profileChanged) {
                 await this.open("@profile");
             }
-            else if (next && (rightsChanged || catalogChanged)) {
+            else if (next && (rightsChanged || catalogChanged || visibilityChanged)) {
                 const component = this.querySelector(".body")?.firstElementChild;
                 component?.dispatchEvent(new Event("admincore-access"));
             }
@@ -276,7 +277,7 @@ class AdminCoreShell extends HTMLElement {
         }, "refresh");
         refresh.title = "Оновити поточний екран";
         refresh.setAttribute("aria-label", refresh.title);
-        this.querySelector(".topbar").append(refresh, this.themeButton());
+        this.querySelector(".topbar").append(refresh);
         this.querySelector(".menu-toggle").onclick = () => this.drawer(true);
         this.querySelector(".scrim").onclick = () => this.drawer(false);
         this.onkeydown = (e) => {
@@ -409,7 +410,7 @@ class AdminCoreShell extends HTMLElement {
             if (id === "@groups")
                 await groupsPanel(body, request);
             if (id === "@profile")
-                await profilePanel(body, request);
+                await profilePanel(body, request, this.themeButton());
             if (id === "@settings") {
                 const refresh = await settingsPanel(body, request, (name) => {
                     this.workspaceName = name === "AdminCore" ? "Робочий простір" : name;
@@ -479,6 +480,12 @@ class AdminCoreShell extends HTMLElement {
             panel.client = {
                 context,
                 can: (p) => !!session && (session.isAdmin || session.permissions.includes(p)),
+                isFeatureVisible: (id) => {
+                    const feature = this.modules.flatMap((m) => m.features ?? []).find((f) => f.id === id);
+                    return !!session && session === this.session && !!feature &&
+                        (session.isAdmin || session.permissions.includes(feature.permission)) &&
+                        (this.profile?.featureVisibility?.[id] ?? feature.defaultVisible);
+                },
                 hasCapability: (id, cap) => {
                     const m = this.modules.find((x) => x.id === id);
                     return (!!session &&

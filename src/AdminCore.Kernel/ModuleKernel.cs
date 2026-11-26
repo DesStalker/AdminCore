@@ -16,6 +16,8 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
             Manifest.Permission, Enabled, Enabled && loaded, Manifest.WebTag, Manifest.DesktopType, Hash, Manifest.Capabilities.ToArray())
             {
                 Icon = Manifest.Icon ?? "module",
+                Features = Manifest.Features?.ToArray() ?? [],
+                PermissionLabels = Manifest.PermissionLabels?.ToDictionary() ?? new(),
                 DesktopContract = Manifest.DesktopContract,
                 ActionPermissions = Manifest.ActionPermissions?.ToDictionary() ?? new(),
                 CapabilityPermissions = Manifest.CapabilityPermissions?.ToDictionary() ?? new()
@@ -326,9 +328,12 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
     private sealed class Broker(ModuleKernel kernel, Func<string, bool> permits, int depth, ModuleActor? actor) : IModuleBroker
     {
         public IReadOnlyList<ReferenceProviderInfo> ListReferenceProviders()
-            => kernel.Providers(permits).Select(p => new ReferenceProviderInfo(p.Module.Id, p.Provider.EntityType, p.Provider.DisplayName)).ToArray();
+            => kernel.Providers(permits).Select(p => new ReferenceProviderInfo(p.Module.Id, p.Provider.EntityType, p.Provider.DisplayName)
+                { CategoryName = p.Provider.CategoryName ?? p.Provider.DisplayName, Icon = p.Provider.Icon ?? "module" }).ToArray();
         public Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, CancellationToken ct = default)
             => kernel.SearchReferences(query, permits, depth, actor, ct);
+        public Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, string moduleId, string entityType, CancellationToken ct = default)
+            => kernel.SearchReferences(query, permits, depth, actor, ct, new(moduleId, entityType));
         public Task<ModuleReference> ResolveReferenceAsync(ReferenceKey key, CancellationToken ct = default)
             => kernel.ResolveReference(key, permits, depth, actor, ct);
         public Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, CancellationToken ct = default)

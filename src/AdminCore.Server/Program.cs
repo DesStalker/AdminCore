@@ -101,7 +101,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.1" });
+    minApiVersion = 1, version = "2.1.2" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -141,10 +141,10 @@ user.MapGet("/modules", Catalog);
 Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
 user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.1", profile = SessionProfile(h), modules = Catalog(h) });
+    serverVersion = "2.1.2", profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
-    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString()=="2" ? 2 : 1;
+    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "3" => 3, "2" => 2, _ => 1 };
     var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct,desktopContract);
     return Results.Bytes(asset.Bytes, asset.ContentType);
 });
@@ -196,12 +196,14 @@ admin.MapDelete("/modules/{id}", async (string id, HttpRequest r, CancellationTo
 });
 admin.MapPut("/modules/{id}/enabled", async (string id, Toggle input, CancellationToken ct) =>
     input.Enabled.HasValue ? Results.Ok(await kernel.SetEnabledAsync(id, input.Enabled.Value, ct)) : Results.BadRequest(new { error = "enabled required." }));
+IReadOnlySet<string> KnownFeatures() => kernel.List().SelectMany(m => m.Features).Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
 admin.MapPost("/users", async (CreateAccount input, CancellationToken ct) =>
 {
     try
     {
+        Accounts.ValidateVisibility(input.FeatureVisibility, KnownFeatures());
         return await accounts.CreateAsync(input.Username, input.Password, input.IsAdmin, input.Permissions ?? [], ct,
-            input.DisplayName,input.Workplace,input.Contact,input.Notes,input.GroupIds)
+            input.DisplayName,input.Workplace,input.Contact,input.Notes,input.GroupIds,input.FeatureVisibility)
             ? Results.StatusCode(201) : Results.Conflict(new { error = "Username already exists." });
     }
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -209,7 +211,7 @@ admin.MapPost("/users", async (CreateAccount input, CancellationToken ct) =>
 admin.MapGet("/users", (CancellationToken ct) => accounts.ListAsync(ct));
 admin.MapPut("/users/{username}", async (string username, AccountEdit input, CancellationToken ct) =>
 {
-    try { return Results.Ok(await accounts.EditAsync(username,input,ct)); }
+    try { return Results.Ok(await accounts.EditAsync(username,input,ct,KnownFeatures())); }
     catch (ArgumentException ex) { return Results.BadRequest(new { error=ex.Message }); }
 });
 await app.RunAsync();

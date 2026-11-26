@@ -98,17 +98,18 @@ export async function accountsPanel(body, request) {
         if (!user)
             activeTab = "Профіль";
         const tabs = element("div", "", "tabs");
-        const fieldsPane = element("section", "", "form-pane"), rightsPane = element("section", "", "form-pane");
+        const fieldsPane = element("section", "", "form-pane"), rightsPane = element("section", "", "form-pane"), visibilityPane = element("section", "", "form-pane");
         const show = (name) => {
             activeTab = name;
             fieldsPane.hidden = name !== "Профіль";
-            rightsPane.hidden = name === "Профіль";
+            rightsPane.hidden = name !== "Дозволи";
+            visibilityPane.hidden = name !== "Видимість";
             for (const b of tabs.querySelectorAll("button"))
                 b.setAttribute("aria-pressed", String(b.textContent?.trim() === name));
         };
-        for (const label of ["Профіль", "Дозволи"])
+        for (const label of ["Профіль", "Дозволи", "Видимість"])
             tabs.append(action(label, "tab", () => show(label)));
-        form.append(tabs, fieldsPane, rightsPane);
+        form.append(tabs, fieldsPane, rightsPane, visibilityPane);
         const fields = element("div", "", "form-grid");
         fieldsPane.append(fields);
         const login = input(fields, "Логін", user?.username);
@@ -140,18 +141,38 @@ export async function accountsPanel(body, request) {
         assignments.append(element("legend", "Групи доступу"));
         const tags = element("div", "", "group-tags");
         const assigned = new Set(user?.groupIds ?? []);
-        const picker = element("div", "", "group-picker");
-        const choose = element("select");
-        choose.setAttribute("aria-label", "Додати до групи");
-        const add = action("Додати", "button", () => {
-            if (choose.value) {
-                assigned.add(choose.value);
-                dirty = true;
-                drawMembership();
-            }
-        });
-        picker.append(choose, add);
-        assignments.append(tags, picker);
+        const picker = element("div", "", "membership-picker");
+        const add = action("Додати групу", "button", () => {
+            const modal = dialog("Призначити групу");
+            const search = element("input");
+            search.type = "search";
+            search.placeholder = "Знайти групу";
+            search.setAttribute("aria-label", search.placeholder);
+            const options = element("div", "", "group-options");
+            const draw = () => {
+                options.replaceChildren();
+                for (const g of groups.filter((x) => !assigned.has(x.id) && x.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))) {
+                    const option = action("", "group-option", () => {
+                        assigned.add(g.id);
+                        dirty = true;
+                        drawMembership();
+                        modal.close();
+                    });
+                    option.setAttribute("aria-label", g.name);
+                    option.append(groupTag(g));
+                    options.append(option);
+                }
+                if (!options.childElementCount)
+                    options.append(element("p", "Груп не знайдено.", "empty"));
+            };
+            search.oninput = draw;
+            modal.append(search, options);
+            draw();
+            modal.showModal();
+            search.focus();
+        }, "add");
+        picker.append(tags, add);
+        assignments.append(picker);
         fieldsPane.append(assignments);
         function drawMembership() {
             tags.replaceChildren();
@@ -168,16 +189,22 @@ export async function accountsPanel(body, request) {
             }
             if (!tags.childElementCount)
                 tags.append(element("small", "Без груп", "muted"));
-            choose.replaceChildren();
-            for (const g of groups.filter((g) => !assigned.has(g.id)))
-                choose.append(new Option(g.name, g.id));
-            picker.hidden = !choose.options.length;
+            add.hidden = !groups.some((g) => !assigned.has(g.id));
             showSources();
+            if (dirty) {
+                const note = form.querySelector("[role=status]");
+                if (note)
+                    note.textContent = "Незбережені зміни";
+            }
         }
         const grants = new Map();
         const sources = new Map();
         rightsPane.append(element("p", "Перемикачі задають індивідуальні дозволи. Під кожною дією показано підсумковий доступ і групи, з яких він походить.", "muted"));
+        const visibility = { ...user?.featureVisibility };
+        const previews = [];
         function showSources() {
+            for (const preview of previews)
+                preview();
             const inherited = groups.filter((g) => assigned.has(g.id));
             const includes = (p) => grants.get(p)?.checked ||
                 inherited.some((g) => g.permissions.includes(p));
@@ -208,9 +235,9 @@ export async function accountsPanel(body, request) {
             group.append(legend);
             rightsPane.append(group);
             const operations = permissionRows(g);
-            for (const { id: perm, title } of operations) {
+            for (const { id: perm, title, description } of operations) {
                 const base = perm === g.permission;
-                const f = toggle(group, title, user?.permissions.includes(perm) ?? false, perm);
+                const f = toggle(group, title, user?.permissions.includes(perm) ?? false, description ?? perm);
                 f.title = perm;
                 f.dataset.permission = perm;
                 if (base)
@@ -230,6 +257,46 @@ export async function accountsPanel(body, request) {
                 };
             }
         }
+        visibilityPane.append(element("p", "Виберіть, які точки входу бачить цей користувач. Право виконувати дію задається у вкладці «Дозволи».", "muted"));
+        for (const mod of modules.filter((m) => m.features?.length)) {
+            const section = element("fieldset", "", "grant-group feature-group");
+            section.append(element("legend", mod.name));
+            for (const f of mod.features) {
+                const row = element("label", "", "feature-row");
+                const copy = element("span", "", "row-copy");
+                const preview = element("small");
+                copy.append(element("strong", f.displayName));
+                if (f.description)
+                    copy.append(element("small", f.description));
+                copy.append(preview);
+                const mode = element("select");
+                mode.setAttribute("aria-label", f.displayName);
+                mode.dataset.feature = f.id;
+                mode.add(new Option("Стандартно · " + (f.defaultVisible ? "показувати" : "приховувати"), "default"));
+                mode.add(new Option("Показувати", "show"));
+                mode.add(new Option("Приховувати", "hide"));
+                mode.value = visibility[f.id] == null ? "default" : visibility[f.id] ? "show" : "hide";
+                mode.onchange = () => {
+                    if (mode.value === "default")
+                        delete visibility[f.id];
+                    else
+                        visibility[f.id] = mode.value === "show";
+                    dirty = true;
+                    showSources();
+                };
+                previews.push(() => {
+                    const permitted = (p) => grants.get(p)?.checked || groups.some((g) => assigned.has(g.id) && g.permissions.includes(p));
+                    const allowed = admin.checked || (permitted(mod.permission) && permitted(f.permission));
+                    preview.textContent = !allowed ? "Потрібен функціональний дозвіл" :
+                        (visibility[f.id] ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
+                });
+                row.append(copy, mode);
+                section.append(row);
+            }
+            visibilityPane.append(section);
+        }
+        if (!previews.length)
+            visibilityPane.append(element("p", "Встановлені модулі ще не оголосили керованих функцій.", "empty"));
         drawMembership();
         if (!modules.length)
             rightsPane.append(element("p", "Встановіть модуль, щоб призначити дозволи.", "empty"));
@@ -240,6 +307,12 @@ export async function accountsPanel(body, request) {
         save.type = "submit";
         footer.append(status, save);
         form.append(footer);
+        const pending = () => { if (dirty) {
+            status.classList.remove("saved");
+            status.textContent = "Незбережені зміни";
+        } };
+        form.oninput = () => { dirty = true; pending(); };
+        form.onchange = () => { dirty = true; pending(); };
         show(activeTab);
         form.onsubmit = async (e) => {
             e.preventDefault();
@@ -258,6 +331,7 @@ export async function accountsPanel(body, request) {
                 active: active.checked,
                 permissions,
                 groupIds: [...assigned],
+                featureVisibility: visibility,
                 revision: user?.revision,
                 password: pwd.value || undefined,
             };
@@ -313,7 +387,7 @@ export async function accountsPanel(body, request) {
                 "Каталог оновлено. Чернетку збережено.";
     };
 }
-export async function profilePanel(body, request) {
+export async function profilePanel(body, request, theme) {
     const p = await (await request("/api/profile")).json();
     const box = element("section", "", "surface profile");
     const dl = element("dl", "", "profile-values");
@@ -332,7 +406,9 @@ export async function profilePanel(body, request) {
     if (!tags.childElementCount)
         tags.append(element("small", "Без груп", "muted"));
     dl.append(element("dt", "Групи доступу"), tags);
-    box.append(identity(p), dl);
+    const appearance = element("div", "", "toggle-row appearance");
+    appearance.append(element("strong", "Тема оформлення"), theme);
+    box.append(identity(p), dl, appearance);
     body.replaceChildren(box);
 }
 export async function settingsPanel(body, request, renamed) {

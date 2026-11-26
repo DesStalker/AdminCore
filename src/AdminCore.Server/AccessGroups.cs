@@ -5,14 +5,15 @@ using Npgsql;
 namespace AdminCore.Server;
 
 internal sealed record GroupTag(Guid Id, string Name, string Color);
-internal sealed record AccessGroup(Guid Id, string Name, string Color, string[] Permissions, long Revision);
+internal sealed record AccessGroup(Guid Id, string Name, string Color, string[] Permissions, long Revision, long MemberCount);
 internal sealed record GroupEdit(string? Name, string? Color, string[]? Permissions, long? Revision);
 
 internal sealed partial class Accounts
 {
-    private const string GroupColumns = "id,name,color,permissions,revision";
+    private const string GroupColumns = "id,name,color,permissions,revision," +
+        "(SELECT count(*) FROM core_group_members m WHERE m.group_id=core_access_groups.id)";
     private static AccessGroup ReadGroup(NpgsqlDataReader row) =>
-        new(row.GetGuid(0),row.GetString(1),row.GetString(2),row.GetFieldValue<string[]>(3),row.GetInt64(4));
+        new(row.GetGuid(0),row.GetString(1),row.GetString(2),row.GetFieldValue<string[]>(3),row.GetInt64(4),row.GetInt64(5));
 
     public async Task<List<AccessGroup>> GroupsAsync(CancellationToken ct)
     {

@@ -19,7 +19,11 @@ public sealed record ReferenceKey(string ModuleId, string EntityType, string Ent
 public sealed record ReferenceItem(string EntityId, string DisplayName, string? Subtitle = null);
 public sealed record ModuleReference(string ModuleId, string EntityType, string EntityId, string DisplayName,
     string? Subtitle = null, string? TypeName = null);
-public sealed record ReferenceProviderInfo(string ModuleId, string EntityType, string DisplayName);
+public sealed record ReferenceProviderInfo(string ModuleId, string EntityType, string DisplayName)
+{
+    public string CategoryName { get; init; } = DisplayName;
+    public string Icon { get; init; } = "module";
+}
 
 public sealed record ModuleActor(string Username, bool IsAdmin, IReadOnlyCollection<string> Permissions,
     string? DisplayName = null, string? Workplace = null, string? Contact = null, string? Notes = null,
@@ -41,6 +45,8 @@ public interface IModuleBroker
         => throw new NotSupportedException("This Kernel does not support reference providers.");
     Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, CancellationToken ct = default)
         => throw new NotSupportedException("This Kernel does not support reference providers.");
+    Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, string moduleId, string entityType, CancellationToken ct = default)
+        => throw new NotSupportedException("This Kernel does not support category search.");
     Task<ModuleReference> ResolveReferenceAsync(ReferenceKey key, CancellationToken ct = default)
         => throw new NotSupportedException("This Kernel does not support reference providers.");
     Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input,

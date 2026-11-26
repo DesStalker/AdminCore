@@ -16,6 +16,7 @@ export interface GroupTag {
 export interface AccessGroup extends GroupTag {
   permissions: string[];
   revision: number;
+  memberCount: number;
 }
 
 export function groupTag(g: GroupTag) {
@@ -40,10 +41,11 @@ export function permissionRows(m: ModuleInfo) {
     ]),
   ].map((id) => ({
     id,
-    title:
+    description: m.permissionLabels?.[id]?.description,
+    title: m.permissionLabels?.[id]?.displayName ?? (
       id === m.permission
         ? "Доступ до модуля"
-        : (permissionNames[id.split(".").at(-1)!] ?? id),
+        : (permissionNames[id.split(".").at(-1)!] ?? id)),
   }));
 }
 
@@ -53,6 +55,11 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
     request("/api/admin/modules").then((r) => r.json()),
   ]);
   const list = element("div", "", "registry-list");
+  const filter = element("input", "", "group-filter");
+  filter.type = "search";
+  filter.placeholder = "Знайти групу";
+  filter.setAttribute("aria-label", "Пошук груп");
+  filter.oninput = () => draw();
   const bar = element("div", "", "section-bar");
   const count = element("span", "", "count");
   const heading = element("h2", "Групи доступу");
@@ -80,13 +87,35 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
     tint.append(color);
     const fields = element("div", "", "group-fields");
     fields.append(label, tint);
-    form.append(fields);
+    const palette = element("div", "", "swatches");
+    const preview = groupTag({id: g?.id ?? "", name: name.value || "Нова група", color: color.value});
+    function recolor() {
+      preview.textContent = name.value || "Нова група";
+      preview.style.setProperty("--group-color", color.value);
+      for (const swatch of palette.querySelectorAll("button")) swatch.setAttribute("aria-pressed", String(swatch.value === color.value));
+    }
+    for (const [label, hex] of [["Бордо","#983754"],["Синій","#336fa0"],["Зелений","#357658"],["Бурштин","#a06416"],["Фіолетовий","#7653a8"],["Бірюзовий","#26777c"]]) {
+      const swatch = action("", "swatch", () => { color.value = hex; recolor(); });
+      swatch.value = hex;
+      swatch.style.setProperty("--swatch", hex);
+      swatch.title = label;
+      swatch.setAttribute("aria-label", label);
+      palette.append(swatch);
+    }
+    color.oninput = recolor;
+    name.oninput = recolor;
+    recolor();
+    form.append(preview, fields, palette);
     const chosen = new Set(g?.permissions ?? []);
     for (const mod of modules) {
       const set = element("fieldset", "", "grant-group");
       set.append(element("legend", mod.name));
-      for (const { id, title } of permissionRows(mod)) {
-        const row = element("label", title, "toggle-row");
+      for (const { id, title, description } of permissionRows(mod)) {
+        const row = element("label", "", "toggle-row");
+        const copy = element("span", "", "row-copy");
+        copy.append(element("strong", title));
+        if (description) copy.append(element("small", description));
+        row.append(copy);
         const check = element("input");
         check.type = "checkbox";
         check.className = "switch";
@@ -103,7 +132,9 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
     status.setAttribute("role", "alert");
     const save = element("button", "Зберегти групу", "button primary");
     save.type = "submit";
-    form.append(status, save);
+    const footer = element("div", "", "dialog-save");
+    footer.append(status, save);
+    form.append(footer);
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (save.disabled) return;
@@ -173,18 +204,22 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
   function draw() {
     list.replaceChildren();
     count.textContent = String(groups.length);
-    for (const g of groups.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
+    const query = filter.value.trim().toLocaleLowerCase();
+    const matching = groups.filter((g) => g.name.toLocaleLowerCase().includes(query)).sort((a,b) => a.name.localeCompare(b.name,"uk"));
+    if (groups.length && !matching.length) list.append(element("p","Груп не знайдено.","empty"));
+    for (const g of matching) {
       const row = element("article", "", "access-group-row");
       const summary = element("div", "", "row-copy");
       summary.append(
         groupTag(g),
-        element("small", "Дозволів у групі · " + g.permissions.length),
+        element("small", "Учасники: " + g.memberCount + "  ·  Дозволи: " + g.permissions.length),
       );
       const controls = element("div", "", "row-tools");
       controls.append(
         action("Редагувати", "button", () => edit(g)),
         action("Видалити", "button danger", () => remove(g)),
       );
+      row.style.setProperty("--group-color", g.color);
       row.append(summary, controls);
       list.append(row);
     }
@@ -201,6 +236,6 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
     heading,
     action("Створити групу", "button primary", () => edit(), "add"),
   );
-  body.replaceChildren(bar, list, feedback);
+  body.replaceChildren(bar, filter, list, feedback);
   draw();
 }

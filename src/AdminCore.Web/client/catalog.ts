@@ -164,7 +164,7 @@ export async function catalogPanel(
     const tools = element("div", "", "row-tools");
     const toggle = action(
       item.enabled ? "Вимкнути" : "Увімкнути",
-      "button " + (item.enabled ? "danger" : "enable"),
+      "button " + (item.enabled ? "suspend" : "enable"),
       async () => {
         toggle.disabled = true;
         try {
@@ -176,7 +176,7 @@ export async function catalogPanel(
           ).json();
           Object.assign(item, saved);
           toggle.textContent = item.enabled ? "Вимкнути" : "Увімкнути";
-          toggle.className = "button " + (item.enabled ? "danger" : "enable");
+          toggle.className = "button " + (item.enabled ? "suspend" : "enable");
           status.className =
             "badge " + (item.enabled && item.available ? "good" : "bad");
           status.textContent = item.enabled
@@ -220,7 +220,7 @@ export async function catalogPanel(
           ),
           action(
             "Видалити модуль",
-            "button danger",
+            "button destructive",
             () => {
               menu.close();
               remove(item);

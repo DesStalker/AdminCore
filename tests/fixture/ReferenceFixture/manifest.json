@@ -1,9 +1,49 @@
 {
-  "id":"reference-fixture","name":"Тестовий довідник приміщень","version":"1.0.0","apiVersion":2,
-  "permission":"reference-fixture.view","backend":"ReferenceFixture.Backend.dll","backendType":"ReferenceFixture.Backend.Rooms",
-  "web":"rooms.js","webTag":"ac-reference-fixture","desktop":"ReferenceFixture.Desktop.dll","desktopType":"ReferenceFixture.Desktop.RoomView",
-  "database":"seed.sql","capabilities":["reference-fixture.search","reference-fixture.lookup"],
-  "actionPermissions":{"list":"reference-fixture.view"},
-  "capabilityPermissions":{"reference-fixture.search":"reference-fixture.view","reference-fixture.lookup":"reference-fixture.view"},
-  "referenceProviders":[{"entityType":"room","displayName":"Приміщення","searchCapability":"reference-fixture.search","lookupCapability":"reference-fixture.lookup"}]
+  "id": "reference-fixture",
+  "name": "Тестовий довідник приміщень",
+  "version": "1.1.0",
+  "apiVersion": 2,
+  "permission": "reference-fixture.view",
+  "backend": "ReferenceFixture.Backend.dll",
+  "backendType": "ReferenceFixture.Backend.Rooms",
+  "web": "rooms.js",
+  "webTag": "ac-reference-fixture",
+  "desktop": "ReferenceFixture.Desktop.dll",
+  "desktopType": "ReferenceFixture.Desktop.RoomView",
+  "database": "seed.sql",
+  "capabilities": [
+    "reference-fixture.search",
+    "reference-fixture.lookup"
+  ],
+  "actionPermissions": {
+    "list": "reference-fixture.view"
+  },
+  "capabilityPermissions": {
+    "reference-fixture.search": "reference-fixture.view",
+    "reference-fixture.lookup": "reference-fixture.view"
+  },
+  "referenceProviders": [
+    {
+      "entityType": "room",
+      "displayName": "Приміщення",
+      "searchCapability": "reference-fixture.search",
+      "lookupCapability": "reference-fixture.lookup",
+      "icon": "building",
+      "categoryName": "Приміщення"
+    }
+  ],
+  "desktopContract": 3,
+  "features": [
+    {
+      "id": "reference-fixture.room-list",
+      "displayName": "Каталог приміщень",
+      "permission": "reference-fixture.view",
+      "defaultVisible": true,
+      "category": "Довідник",
+      "description": "Кнопка відкриття переліку доступних приміщень у тестовому модулі."
+    }
+  ],
+  "upgrades": {
+    "1.0.0": "upgrade.sql"
+  }
 }

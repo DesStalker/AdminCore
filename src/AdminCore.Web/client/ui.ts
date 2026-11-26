@@ -90,7 +90,17 @@ export type Requester = (
   path: string,
   options?: RequestInit,
 ) => Promise<Response>;
+export interface ManagedFeature {
+  id: string;
+  displayName: string;
+  permission: string;
+  defaultVisible: boolean;
+  description?: string;
+  category?: string;
+}
 export interface ModuleInfo {
+  features?: ManagedFeature[];
+  permissionLabels?: Record<string, {displayName: string; description?: string}>;
   id: string;
   name: string;
   version: string;

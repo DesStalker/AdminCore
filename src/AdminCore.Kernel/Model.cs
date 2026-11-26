@@ -3,9 +3,15 @@ using System.Text.RegularExpressions;
 
 namespace AdminCore.Kernel;
 
+public sealed record ManagedFeature(string Id, string DisplayName, string Permission, bool DefaultVisible = true,
+    string? Description = null, string? Category = null);
+public sealed record PermissionLabel(string DisplayName, string? Description = null);
+
 public sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string Permission,
     bool Enabled, bool Available, string WebTag, string DesktopType, string DesktopSha256, string[] Capabilities)
 {
+    public ManagedFeature[] Features { get; init; } = [];
+    public IReadOnlyDictionary<string, PermissionLabel> PermissionLabels { get; init; } = new Dictionary<string, PermissionLabel>();
     public string Icon { get; init; } = "module";
     public int DesktopContract { get; init; } = 1;
     public IReadOnlyDictionary<string, string> ActionPermissions { get; init; } = new Dictionary<string, string>();
@@ -24,7 +30,7 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
     string Backend, string BackendType, string Web, string WebTag, string Desktop, string DesktopType,
     string Database, string[] Capabilities, Dictionary<string, string>? ActionPermissions = null,
     Dictionary<string, string>? CapabilityPermissions = null, Dictionary<string, string>? Upgrades = null, string? Icon = null,
-    ReferenceProvider[]? ReferenceProviders = null, int DesktopContract = 1)
+    ReferenceProvider[]? ReferenceProviders = null, int DesktopContract = 1, ManagedFeature[]? Features = null, Dictionary<string, PermissionLabel>? PermissionLabels = null)
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -42,7 +48,7 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         if (m is null || !Identifier(m.Id) || m.Id.Contains('.') || m.Id.Length > 40 ||
             string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 100 || (m.Icon is not null && !Identifier(m.Icon)) ||
             !System.Version.TryParse(m.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
-            m.ApiVersion is not (1 or 2) || m.DesktopContract is not (1 or 2) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
+            m.ApiVersion is not (1 or 2) || m.DesktopContract is not (1 or 2 or 3) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
             !TypeName(m.BackendType) || !TypeName(m.DesktopType) ||
             m.WebTag is null || !Regex.IsMatch(m.WebTag, @"\A[a-z][a-z0-9]*(-[a-z0-9]+)+\z") ||
             m.Capabilities is null || m.Capabilities.Length > 100 ||
@@ -54,11 +60,24 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
             throw new KernelException(400, "Module API v2 requires permission maps for all operations.");
         if (m.ApiVersion == 1 && (m.ActionPermissions is not null || m.CapabilityPermissions is not null))
             throw new KernelException(400, "Operation permission maps require module API v2.");
+        bool Label(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max && !s.Any(char.IsControl);
+        var permissions = (m.ActionPermissions?.Values.AsEnumerable() ?? []).Concat(m.CapabilityPermissions?.Values.AsEnumerable() ?? [])
+            .Append(m.Permission).ToHashSet(StringComparer.Ordinal);
+        if (m.Features is { } features && (features.Length > 64 ||
+            features.Any(f => f is null || !Identifier(f.Id) || !f.Id.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
+                !Label(f.DisplayName, 100) || (f.Description is not null && !Label(f.Description,300)) ||
+                (f.Category is not null && !Label(f.Category,80)) || !permissions.Contains(f.Permission)) ||
+            features.Select(f => f.Id).Distinct(StringComparer.Ordinal).Count() != features.Length))
+            throw new KernelException(400, "Invalid managed feature declaration.");
+        if (m.PermissionLabels is { } labels && (labels.Count > 200 || labels.Any(x => !permissions.Contains(x.Key) ||
+            x.Value is null || !Label(x.Value.DisplayName, 100) || (x.Value.Description is not null && !Label(x.Value.Description, 300)))))
+            throw new KernelException(400, "Invalid permission label.");
         if (m.ReferenceProviders is { } providers && (m.ApiVersion != 2 || providers.Length > 16 ||
             providers.Any(p => p is null || !Identifier(p.EntityType) || p.EntityType.Contains('.') ||
                 string.IsNullOrWhiteSpace(p.DisplayName) || p.DisplayName.Length > 100 || p.DisplayName.Any(char.IsControl) ||
                 !m.Capabilities.Contains(p.SearchCapability) || !m.Capabilities.Contains(p.LookupCapability) ||
-                p.SearchCapability == p.LookupCapability) ||
+                p.SearchCapability == p.LookupCapability || (p.Icon is not null && !Identifier(p.Icon)) ||
+                (p.CategoryName is not null && !Label(p.CategoryName,100))) ||
             providers.Select(p => p.EntityType).Distinct(StringComparer.Ordinal).Count() != providers.Length))
             throw new KernelException(400, "Invalid reference provider type, label or capability registration.");
         if (m.Upgrades is { } upgrades && (upgrades.Count > 50 || upgrades.Keys.Any(v => !System.Version.TryParse(v, out var prior) ||
@@ -74,4 +93,5 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         Regex.IsMatch(value, @"\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z");
 }
 
-internal sealed record ReferenceProvider(string EntityType, string DisplayName, string SearchCapability, string LookupCapability);
+internal sealed record ReferenceProvider(string EntityType, string DisplayName, string SearchCapability, string LookupCapability,
+    string? CategoryName = null, string? Icon = null);
