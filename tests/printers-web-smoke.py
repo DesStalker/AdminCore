@@ -29,7 +29,7 @@ def main():
         page.get_by_label("Ім’я користувача").fill(os.environ["ADMINCORE_TEST_USERNAME"])
         page.get_by_label("Пароль", exact=True).fill(os.environ["ADMINCORE_TEST_PASSWORD"])
         page.get_by_role("button",name="Увійти").click()
-        page.get_by_role("button",name="Моніторинг принтерів",exact=True).click()
+        page.get_by_role("button",name="Printer Monitoring",exact=True).click()
         panel = page.locator("ac-printers")
         panel.get_by_role("button",name=args.printer,exact=False).click()
         expect(panel.get_by_role("heading",name=args.printer)).to_be_visible()
@@ -61,7 +61,7 @@ def main():
                 plugin_report.click()
             tasks = page.locator("ac-tasks")
             expect(tasks.get_by_text("Нова заявка",exact=True)).to_be_visible()
-            expect(tasks.get_by_role("button",name="Від’єднати принтер")).to_be_visible()
+            expect(tasks.get_by_role("button",name="Вилучити посилання "+args.printer)).to_be_visible()
             expect(tasks.get_by_text(args.printer,exact=False).first).to_be_visible()
             if args.submit_description:
                 tasks.get_by_label("Опис заявки").fill(args.submit_description)

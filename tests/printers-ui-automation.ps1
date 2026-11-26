@@ -51,5 +51,18 @@ function Wait-Window {
     $filter=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
     Wait-For {$ae::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$filter)} 'Native window did not appear'
 }
+function Wait-WindowWithControl($id){
+    $owned=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
+    $wanted=New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,$id)
+    $current=Wait-For {
+        foreach($candidate in $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$owned)){
+            try{if($candidate.FindFirst($desc,$wanted)){return $candidate}}
+            catch [System.Runtime.InteropServices.COMException]{}
+            catch [Windows.Automation.ElementNotAvailableException]{}
+        }
+    } "No current window containing $id"
+    $process.Refresh()
+    return $current
+}
 $ae=[Windows.Automation.AutomationElement]
 $desc=[Windows.Automation.TreeScope]::Descendants

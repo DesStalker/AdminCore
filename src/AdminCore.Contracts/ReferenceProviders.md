@@ -1,0 +1,18 @@
+# Contract for reference providers
+
+An API v2 package can publish up to 16 entity types. Each type is scoped to its owning module ID. Declare the two capabilities under both `capabilities` and `capabilityPermissions`, and implement `IReferenceModule`. Existing packages without providers keep their contract. Install the updated Kernel before a package using the new broker methods.
+
+```json
+"referenceProviders": [{
+  "entityType": "printer",
+  "displayName": "Принтер",
+  "searchCapability": "printers.reference-search",
+  "lookupCapability": "printers.reference-lookup"
+}]
+```
+
+The search handler receives `{query,limit}` and returns an array of `ReferenceItem`. The lookup handler receives `{entityId}` and returns one `ReferenceItem` or a not-found error. Serialize item properties as camelCase. Only `entityId`, `displayName` and optional `subtitle` enter the reference. Kernel supplies the canonical module ID, entity type and display label from the registered manifest. A caller must persist the authoritative lookup result before treating input as a valid selection.
+
+Within a module invocation, use `call.Broker.ListReferenceProviders()`, `SearchReferencesAsync(query,ct)` and `ResolveReferenceAsync(new ReferenceKey(moduleId,entityType,entityId),ct)`. Discovery requires the caller's effective permissions for the module, search and lookup. Dispatch uses the installed manifest version and shares the enclosing lifecycle lock. Searches request up to 20 rows per provider and interleave their results up to 50. A failed provider is skipped, including cooperative timeouts after two seconds. Direct resolution reports failures to the caller. A module should also apply any object-specific visibility checks in its own search and lookup handlers.
+
+The independent `tests/fixture/ReferenceFixture` package registers `reference-fixture/room`. It reads room records from its own PostgreSQL database. It can be installed after Tasks has been built and removed after testing.

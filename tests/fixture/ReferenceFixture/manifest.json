@@ -1,0 +1,9 @@
+{
+  "id":"reference-fixture","name":"Тестовий довідник приміщень","version":"1.0.0","apiVersion":2,
+  "permission":"reference-fixture.view","backend":"ReferenceFixture.Backend.dll","backendType":"ReferenceFixture.Backend.Rooms",
+  "web":"rooms.js","webTag":"ac-reference-fixture","desktop":"ReferenceFixture.Desktop.dll","desktopType":"ReferenceFixture.Desktop.RoomView",
+  "database":"seed.sql","capabilities":["reference-fixture.search","reference-fixture.lookup"],
+  "actionPermissions":{"list":"reference-fixture.view"},
+  "capabilityPermissions":{"reference-fixture.search":"reference-fixture.view","reference-fixture.lookup":"reference-fixture.view"},
+  "referenceProviders":[{"entityType":"room","displayName":"Приміщення","searchCapability":"reference-fixture.search","lookupCapability":"reference-fixture.lookup"}]
+}

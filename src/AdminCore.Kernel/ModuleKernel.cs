@@ -16,6 +16,7 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
             Manifest.Permission, Enabled, Enabled && loaded, Manifest.WebTag, Manifest.DesktopType, Hash, Manifest.Capabilities.ToArray())
             {
                 Icon = Manifest.Icon ?? "module",
+                DesktopContract = Manifest.DesktopContract,
                 ActionPermissions = Manifest.ActionPermissions?.ToDictionary() ?? new(),
                 CapabilityPermissions = Manifest.CapabilityPermissions?.ToDictionary() ?? new()
             };
@@ -183,6 +184,8 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
             var type = assembly.GetType(item.Manifest.BackendType, throwOnError: true)!;
             if (Activator.CreateInstance(type) is not IAdminCoreModule plugin)
                 throw new KernelException(400, "Backend does not implement the module contract.");
+            if (item.Manifest.ReferenceProviders is { Length: > 0 } && plugin is not IReferenceModule)
+                throw new KernelException(400, "A reference provider must implement the reference-aware module contract.");
             var actions = plugin.Actions.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             var capabilities = plugin.Capabilities.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             if (actions.Count == 0 || actions.Any(x => !Manifest.OperationName(x.Key) || x.Value is null) ||
@@ -272,12 +275,15 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
     }
 
     public async Task<ModuleContent> ReadAssetAsync(string id, string kind, ModuleActor actor, string? expectedVersion,
-        CancellationToken ct = default)
+        CancellationToken ct = default, int desktopContract = 1)
     {
         await operation.WaitAsync(ct);
         try
         {
-            var asset = ResolveAsset(Require(id, actor.Allows, expectedVersion), kind);
+            var runtime = Require(id, actor.Allows, expectedVersion);
+            if (kind == "desktop" && desktopContract < runtime.Installation.Manifest.DesktopContract)
+                throw new KernelException(426, "Потрібно оновити AdminCore Desktop.");
+            var asset = ResolveAsset(runtime, kind);
             return new(await File.ReadAllBytesAsync(asset.Path, ct), asset.ContentType);
         }
         finally { operation.Release(); }
@@ -319,6 +325,12 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
 
     private sealed class Broker(ModuleKernel kernel, Func<string, bool> permits, int depth, ModuleActor? actor) : IModuleBroker
     {
+        public IReadOnlyList<ReferenceProviderInfo> ListReferenceProviders()
+            => kernel.Providers(permits).Select(p => new ReferenceProviderInfo(p.Module.Id, p.Provider.EntityType, p.Provider.DisplayName)).ToArray();
+        public Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, CancellationToken ct = default)
+            => kernel.SearchReferences(query, permits, depth, actor, ct);
+        public Task<ModuleReference> ResolveReferenceAsync(ReferenceKey key, CancellationToken ct = default)
+            => kernel.ResolveReference(key, permits, depth, actor, ct);
         public Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, CancellationToken ct = default)
             => kernel.CallAsync(moduleId, capability, input, permits, true, depth, actor, null, ct);
         public Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, string expectedVersion, CancellationToken ct = default)

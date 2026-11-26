@@ -1,0 +1,16 @@
+<Project DefaultTargets="Pack">
+  <PropertyGroup>
+    <Configuration>Release</Configuration>
+    <Stage>$(MSBuildThisFileDirectory)obj/package</Stage>
+    <PackageOutput>$(MSBuildThisFileDirectory)../../../artifacts/ReferenceFixture-1.0.0.acmod</PackageOutput>
+  </PropertyGroup>
+  <Target Name="Pack">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build backend/ReferenceFixture.Backend.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build desktop/ReferenceFixture.Desktop.csproj -c $(Configuration)" />
+    <RemoveDir Directories="$(Stage)"/>
+    <MakeDir Directories="$(Stage);$(MSBuildThisFileDirectory)../../../artifacts"/>
+    <Copy SourceFiles="manifest.json;rooms.js;seed.sql" DestinationFolder="$(Stage)"/>
+    <Copy SourceFiles="backend/bin/$(Configuration)/net10.0/ReferenceFixture.Backend.dll;desktop/bin/$(Configuration)/net10.0/ReferenceFixture.Desktop.dll" DestinationFolder="$(Stage)"/>
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(PackageOutput)" Overwrite="true"/>
+  </Target>
+</Project>

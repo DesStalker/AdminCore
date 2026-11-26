@@ -1,9 +1,10 @@
 {
   "id": "printers",
-  "name": "Моніторинг принтерів",
-  "version": "2.1.1",
+  "name": "Printer Monitoring",
+  "version": "2.2.0",
   "icon": "printer",
   "apiVersion": 2,
+  "desktopContract": 2,
   "permission": "printers.view",
   "backend": "backend/Printers.Backend.dll",
   "backendType": "Printers.Backend.PrinterModule",
@@ -12,11 +13,13 @@
   "desktop": "desktop/Printers.Desktop.dll",
   "desktopType": "Printers.Desktop.PrinterView",
   "database": "database/init.sql",
-  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql"},
-  "capabilities": ["printers.search", "printers.lookup"],
+  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql"},
+  "capabilities": ["printers.search", "printers.lookup", "printers.reference-search", "printers.reference-lookup"],
+  "referenceProviders": [{"entityType":"printer","displayName":"Принтер","searchCapability":"printers.reference-search","lookupCapability":"printers.reference-lookup"}],
   "actionPermissions": {
     "list": "printers.view", "detail": "printers.view", "register": "printers.manage",
     "set-state": "printers.manage", "ingest": "printers.ingest", "report-problem": "printers.view"
   },
-  "capabilityPermissions": {"printers.search": "printers.view", "printers.lookup": "printers.view"}
+  "capabilityPermissions": {"printers.search": "printers.view", "printers.lookup": "printers.view",
+    "printers.reference-search":"printers.view","printers.reference-lookup":"printers.view"}
 }

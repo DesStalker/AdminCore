@@ -12,10 +12,11 @@ $initial=CurrentTheme
 $process=Start-Process (Resolve-Path $Executable) -ArgumentList '--server',$Server -PassThru -WindowStyle Hidden
 try {
     $window=Wait-Window
-    $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize(1290,900)
     Fill Username $Credential.UserName
     Fill Password $Credential.GetNetworkCredential().Password
     Click Login
+    $window=Wait-WindowWithControl Home
+    $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize(1290,900)
     Click Module-printers
     Click PrinterDevice-sim-archive-02
     $null=Named 'Демонстраційний тонер · 46 %'
@@ -35,11 +36,11 @@ try {
     Click PrinterDevice-sim-color-03
     $null=Named 'Демонстраційний тонер · 9 %'
     Click PrinterReport
-    $draft=Control TasksSelectedPrinter
+    $draft=Control TasksSelectedReference-printers-sim-color-03
     if(!$draft.Current.Name.Contains('Кольоровий МФП')){throw 'Incorrect printer in the new task'}
     SetTheme $initial
     Click Logout
-    $null=Control Login
+    $window=Wait-WindowWithControl Login
     Write-Output 'PASS real native catalog, toner, fault, search, light/dark and unsent broker draft'
 } finally {
     if($window -and !$process.HasExited -and (CurrentTheme) -ne $initial -and (Get-Control $ae::AutomationIdProperty 'Theme')){SetTheme $initial}

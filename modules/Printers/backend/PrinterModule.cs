@@ -7,7 +7,7 @@ using NpgsqlTypes;
 
 namespace Printers.Backend;
 
-public sealed class PrinterModule : IAdminCoreModule
+public sealed class PrinterModule : IReferenceModule
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -21,7 +21,10 @@ public sealed class PrinterModule : IAdminCoreModule
         ["ingest"] = Ingest, ["report-problem"] = ReportProblem
     };
     public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } = new Dictionary<string, ModuleHandler>
-    { ["printers.search"] = Search, ["printers.lookup"] = Lookup };
+    {
+        ["printers.search"] = Search, ["printers.lookup"] = Lookup,
+        ["printers.reference-search"] = SearchReferences, ["printers.reference-lookup"] = LookupReference
+    };
 
     private static T Input<T>(JsonElement input)
     {
@@ -91,6 +94,24 @@ public sealed class PrinterModule : IAdminCoreModule
         await using var cmd = new NpgsqlCommand($"SELECT ({PublicFields})::text FROM printers WHERE id=$1", db);
         cmd.Parameters.AddWithValue(Id(Input<ById>(input).Id));
         return await ReadJson(cmd, ct);
+    }
+
+    private static ReferenceItem AsReference(JsonElement printer) =>
+        new(printer.GetProperty("id").GetString()!, printer.GetProperty("name").GetString()!, printer.GetProperty("location").GetString());
+
+    private static async Task<JsonElement> SearchReferences(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        int limit = input.TryGetProperty("limit", out var value) && value.TryGetInt32(out int n) ? Math.Clamp(n, 1, 20) : 20;
+        var printers = await Search(call, input, ct);
+        return JsonSerializer.SerializeToElement(printers.EnumerateArray().Take(limit).Select(AsReference), Json);
+    }
+
+    private static async Task<JsonElement> LookupReference(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        if (!input.TryGetProperty("entityId", out var key) || key.ValueKind != JsonValueKind.String)
+            throw Invalid("Потрібен ідентифікатор принтера.");
+        var printer = await Lookup(call, JsonSerializer.SerializeToElement(new { id = key.GetString() }), ct);
+        return JsonSerializer.SerializeToElement(AsReference(printer), Json);
     }
     private static async Task<JsonElement> List(ModuleCall call, JsonElement input, CancellationToken ct)
     {
@@ -188,6 +209,7 @@ public sealed class PrinterModule : IAdminCoreModule
     private static async Task<JsonElement> ReportProblem(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         var id = Id(Input<ById>(input).Id);
-        return await call.Broker.InvokeAsync("tasks", "tasks.prefill", JsonSerializer.SerializeToElement(new { printerId = id }), ct);
+        var references = new[] { new ReferenceKey("printers", "printer", id) };
+        return await call.Broker.InvokeAsync("tasks", "tasks.prefill", JsonSerializer.SerializeToElement(new { references }, Json), ct);
     }
 }

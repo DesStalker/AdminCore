@@ -165,7 +165,7 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     this.root.innerHTML =
       "<style>" +
       styles +
-      '</style><div class="error" role="alert"></div><div class="poll-error" role="status"></div><header class="module-head"><h1>Каталог принтерів</h1><button class="reload">Оновити</button></header><div class="strip" aria-label="Фільтри доступності"></div><div class="manage"></div><div class="layout"><section class="catalog"><div class="toolbar"><h2>Пристрої</h2></div><input class="search" type="search" placeholder="Назва або розташування" aria-label="Пошук принтера"><div class="devices"></div></section><div class="detail"></div></div>';
+      '</style><div class="error" role="alert"></div><div class="poll-error" role="status"></div><header class="module-head"><h1>Printer Monitoring</h1></header><div class="strip" aria-label="Фільтри доступності"></div><div class="manage"></div><div class="layout"><section class="catalog"><div class="toolbar"><h2>Пристрої</h2></div><input class="search" type="search" placeholder="Назва або розташування" aria-label="Пошук принтера"><div class="devices"></div></section><div class="detail"></div></div>';
     const strip = this.root.querySelector(".strip")!;
     for (const [id, title] of [
       ["all", "Усього"],
@@ -187,7 +187,6 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       this.query = (e.target as HTMLInputElement).value.trim().toLocaleLowerCase("uk");
       this.updateMenu(this.latest);
     };
-    this.root.querySelector(".reload")!.addEventListener("click", () => void this.reload());
     if (this.client.can("printers.manage")) this.registration();
     void this.reload();
     this.timer = window.setInterval(() => void this.poll(), 15_000);
@@ -222,6 +221,16 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     } catch (e) {
       if (generation === this.change) this.error(e);
     }
+  }
+  async refresh() {
+    const generation = ++this.change;
+    const list = await this.client.invoke<Printer[]>("list");
+    if (generation !== this.change || !this.isConnected) return;
+    this.latest = list;
+    this.accessChanged();
+    this.updateFacts(list);
+    const id = list.find(p => p.id === this.selected)?.id ?? list[0]?.id;
+    if (id) await this.detail(id);
   }
   private updateMenu(list: Printer[]) {
     const box = this.root.querySelector(".devices")!;
@@ -284,14 +293,31 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
     const current = list.find((p) => p.id === this.selected);
     const card = this.root.querySelector<HTMLElement>(".facts");
     if (current && card?.dataset.id === current.id) {
-      const prior = card.querySelector<HTMLElement>(".hero-ctas");
-      const restoreFocus = Boolean(prior?.contains(this.root.activeElement));
-      const next = this.card(current);
-      if (prior) next.querySelector(".hero-ctas")!.replaceWith(prior);
-      card.replaceWith(next);
+      this.patchCard(card, current);
       this.updateAccess(current);
-      if (restoreFocus) next.querySelector<HTMLButtonElement>(".hero-ctas button")?.focus();
     }
+  }
+  private patchCard(card: HTMLElement, printer: Printer) {
+    const next = this.card(printer);
+    const hero = card.querySelector(".hero")!;
+    const newHero = next.querySelector(".hero")!;
+    for (const selector of [".headline", ".signal", ":scope > .place"]) {
+      const old = hero.querySelector(selector);
+      const value = newHero.querySelector(selector);
+      if (old && value && !old.isEqualNode(value)) old.replaceWith(value);
+      else if (!value) old?.remove();
+      else if (!old && value) hero.insertBefore(value, hero.querySelector(".hero-ctas"));
+    }
+    const sections = Array.from(card.querySelectorAll(":scope > .block"));
+    for (const block of next.querySelectorAll(":scope > .block")) {
+      const index = sections.findIndex(s => s.querySelector("h3")?.textContent === block.querySelector("h3")?.textContent);
+      if (index < 0) card.append(block);
+      else {
+        const [section] = sections.splice(index, 1);
+        if (!section.isEqualNode(block)) section.replaceWith(block);
+      }
+    }
+    sections.forEach(s => s.remove());
   }
   private async poll() {
     if (!this.isConnected || document.hidden) return;
@@ -495,12 +521,17 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
         .querySelectorAll<HTMLButtonElement>(".device")
         .forEach((b) => b.classList.toggle("selected", b.dataset.id === id));
       const detail = this.root.querySelector(".detail")!;
-      detail.replaceChildren();
-      detail.append(this.card(p));
+      const previous = detail.querySelector<HTMLElement>(".facts");
+      if (previous?.dataset.id === p.id) this.patchCard(previous, p);
+      else detail.replaceChildren(this.card(p));
       this.updateAccess(p);
       if (p.history?.length) {
-        const log = node("details");
-        log.append(node("summary", "Історія експлуатаційного стану"));
+        const log = detail.querySelector<HTMLDetailsElement>(".state-history") ?? node("details");
+        if (!log.className) {
+          log.className="state-history";
+          log.append(node("summary", "Історія експлуатаційного стану"));
+          detail.append(log);
+        }
         const ul = node("ul");
         ul.className = "history";
         p.history.forEach((h) =>
@@ -508,8 +539,9 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
             node("li", [date(h.changedAt), states[h.state], h.actor, h.reason].filter(Boolean).join(" · ")),
           ),
         );
-        log.append(ul);
-        detail.append(log);
+        const oldList=log.querySelector("ul");
+        if(!oldList)log.append(ul);
+        else if(!oldList.isEqualNode(ul))oldList.replaceWith(ul);
       }
     } catch (e) {
       if (generation === this.change) this.error(e);
@@ -524,7 +556,10 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       try {
         this.error("");
         await save(new FormData(form));
-        await this.reload();
+        await this.refresh();
+        let result=form.querySelector<HTMLOutputElement>("output");
+        if(!result){result=node("output");result.setAttribute("role","status");result.style.color="var(--ac-good)";form.append(result);}
+        result.textContent="Збережено";
       } catch (err) {
         this.error(err);
       } finally {

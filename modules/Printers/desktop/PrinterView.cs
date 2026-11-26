@@ -27,10 +27,15 @@ public sealed record Printer(string Id, string Name, string Location, string Sou
 }
 public sealed record Destination(string ModuleId, JsonElement Context);
 
-internal sealed class PrinterPanel : ScrollViewer
+internal sealed class PrinterPanel : UserControl, IRefreshableModuleView
 {
     private readonly IModuleClient client;
-    private readonly StackPanel page=new(){Spacing=12,Margin=new Thickness(0,0,10,15)};
+    private readonly StackPanel page=new(){Spacing=12,Margin=new Thickness(0,0,10,15),MaxWidth=1220};
+    private readonly ScrollViewer viewport=new() {
+        VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        AllowAutoHide=false
+    };
     private readonly Grid columns=new(){ColumnSpacing=14,RowSpacing=12};
     private readonly Grid metrics=new(){ColumnDefinitions=new ColumnDefinitions("*,*,*,*"),ColumnSpacing=6};
     private readonly StackPanel devices=new(){Spacing=3}, details=new(){Spacing=10}, summary=new(){Spacing=5},readings=new(){Spacing=5};
@@ -52,35 +57,51 @@ internal sealed class PrinterPanel : ScrollViewer
     private Printer[] latest=[];
     private Printer? snapshot;
     private readonly Border catalog, summaryCard, readingsCard;
+    private readonly Expander historyBox = new() { Header="Історія експлуатаційного стану" };
+    private readonly StackPanel historyRows = new() { Spacing=6 };
+    private readonly StackPanel registrationSlot = new();
+    private string? renderedFacts, renderedHistory, renderedMenu;
 
     public PrinterPanel(IModuleClient client) {
-        this.client=client;Content=page;
-        HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        this.client=client;Content=viewport;viewport.Content=page;
+        AutomationProperties.SetAutomationId(viewport,"PrinterViewport");
+        historyBox.Content=historyRows;
         summaryCard=Card(summary);
         readingsCard=Card(readings);
         error.IsVisible=pollMessage.IsVisible=false;page.Children.Add(error);page.Children.Add(pollMessage);
-        var heading=Label("Каталог принтерів",true);
+        var heading=Label("Printer Monitoring",true);
         heading.FontSize=24;
         page.Children.Add(heading);
         page.Children.Add(metrics);
-        if (client.Can("printers.manage")) page.Children.Add(Registration());
-        var picker=new StackPanel{Spacing=9};var bar=new DockPanel();
-        var refresh=Action("Оновити","PrintersRefresh",()=>Reload());DockPanel.SetDock(refresh,Dock.Right);
-        bar.Children.Add(refresh);bar.Children.Add(Label("Пристрої",true));picker.Children.Add(bar);
+        page.Children.Add(registrationSlot);
+        SyncRegistration();
+        var picker=new StackPanel{Spacing=9};
+        picker.Children.Add(Label("Пристрої",true));
         AutomationProperties.SetAutomationId(query,"PrinterSearch");query.TextChanged+=(_,_)=>Menu();
         picker.Children.Add(query);picker.Children.Add(devices);catalog=Card(picker,12);
         columns.Children.Add(catalog);columns.Children.Add(details);page.Children.Add(columns);
         void Arrange() {
-            bool wide=Bounds.Width>=730;
-            columns.ColumnDefinitions=new ColumnDefinitions(wide?"0.85*,1.65*":"*");
+            bool wide=Bounds.Width>=745;
+            columns.ColumnDefinitions=new ColumnDefinitions(wide?"0.8*,1.65*":"*");
             columns.RowDefinitions=new RowDefinitions(wide?"Auto":"Auto,Auto");
             Grid.SetColumn(details,wide?1:0);Grid.SetRow(details,wide?0:1);
+            int tracks=Bounds.Width<520?2:4;
+            metrics.ColumnDefinitions=new ColumnDefinitions(tracks==2?"*,*":"*,*,*,*");
+            metrics.RowDefinitions=new RowDefinitions(tracks==2?"Auto,Auto":"Auto");
+            for(int i=0;i<metrics.Children.Count;i++) {Grid.SetColumn(metrics.Children[i],i%tracks);Grid.SetRow(metrics.Children[i],i/tracks);}
         }
         SizeChanged+=(_,_)=>Arrange();Arrange();
         timer.Tick+=async (_,_)=>await Poll();
         AttachedToVisualTree+=async (_,_)=>{attached=new CancellationTokenSource();timer.Start();await Run(()=>Reload());};
         DetachedFromVisualTree+=(_,_)=>{timer.Stop();generation++;attached?.Cancel();attached?.Dispose();attached=null;};
-        ActualThemeVariantChanged+=(_,_)=>{Menu();if(snapshot!=null) RenderFacts(snapshot);};
+        ActualThemeVariantChanged+=(_,_)=>{Menu();renderedFacts=null;if(snapshot!=null)RenderFacts(snapshot);};
+    }
+    private void SyncRegistration()
+    {
+        if(client.Can("printers.manage")){
+            if(registrationSlot.Children.Count==0)registrationSlot.Children.Add(Registration());
+        }else{registrationSlot.Children.Clear();drafts.Clear();}
+        registrationSlot.IsVisible=registrationSlot.Children.Count!=0;
     }
     private static Border Card(Control child,int inset=14) {
         var c=new Border{Child=child,Padding=new Thickness(inset),CornerRadius=new CornerRadius(9),BorderThickness=new Thickness(1)};
@@ -112,7 +133,7 @@ internal sealed class PrinterPanel : ScrollViewer
         return warning!=null?Warnings.GetValueOrDefault(warning,warning):Technical.GetValueOrDefault(p.Measurements?.PrinterState??"","Пристрій відповідає");
     }
     private async Task Run(Func<Task> action) {
-        error.IsVisible=false;try{await action();}catch(Exception e){error.Text=e.Message;error.IsVisible=true;Offset=default;}
+        error.IsVisible=false;try{await action();}catch(Exception e){error.Foreground=Ink("bad");error.Text=e.Message;error.IsVisible=true;}
     }
     private Button Action(string title,string id,Func<Task> work) {
         var b=new Button{Content=title};AutomationProperties.SetAutomationId(b,id);AutomationProperties.SetName(b,title);
@@ -124,8 +145,12 @@ internal sealed class PrinterPanel : ScrollViewer
     }
     private void Menu() {
         if(metrics==null)return;
-        metrics.Children.Clear();devices.Children.Clear();
         var list=latest.Select(Current).ToArray();
+        string keyForMenu=JsonSerializer.Serialize(new {filter,selected,query=query.Text,theme=ActualThemeVariant.ToString(),
+            rows=list.Select(p=>new {p.Id,p.Name,p.Location,p.Source,status=Status(p),tone=Tone(p)})});
+        if(renderedMenu==keyForMenu)return;
+        renderedMenu=keyForMenu;
+        metrics.Children.Clear();devices.Children.Clear();
         var groups=new[]{("all","Усього"),("good","Готові"),("attention","Потребують уваги"),("muted","Без даних")};
         bool In(Printer p,string g)=>g=="all"||(g=="attention"?Tone(p) is "warn" or "bad":Tone(p)==g);
         int col=0;foreach(var (key,title) in groups){
@@ -133,7 +158,9 @@ internal sealed class PrinterPanel : ScrollViewer
             var tile=new StackPanel{Spacing=2};var number=Label(list.Count(p=>In(p,key)).ToString(),true);
             number.FontSize=21;tile.Children.Add(number);tile.Children.Add(Small(title));b.Content=tile;
             b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=new Thickness(10,6);
-            if(key==filter)b.BorderBrush=Ink("accent");Grid.SetColumn(b,col++);metrics.Children.Add(b);
+            if(key==filter)b.BorderBrush=Ink("accent");
+            int tracks=metrics.ColumnDefinitions.Count;
+            Grid.SetColumn(b,col%tracks);Grid.SetRow(b,col/tracks);col++;metrics.Children.Add(b);
         }
         var needle=query.Text?.Trim()??"";
         foreach(var p in list.Where(p=>In(p,filter)&&string.Join(" ",p.Name,p.Location,p.Id).Contains(needle,StringComparison.CurrentCultureIgnoreCase))){
@@ -157,14 +184,22 @@ internal sealed class PrinterPanel : ScrollViewer
     private async Task Show(string id) {
         var seq=++generation;
         var p=await client.InvokeAsync<Printer>("detail",new{id});
-        if(seq!=generation)return;selected=id;snapshot=p;Menu();details.Children.Clear();
-        details.Children.Add(summaryCard);details.Children.Add(access);accessKey="";UpdateAccess(p);
-        details.Children.Add(readingsCard);RenderFacts(p);
-        if(p.History is {Length:>0}){
-            var log=new StackPanel{Spacing=6};
-            foreach(var h in p.History)log.Children.Add(Label($"{Date(h.ChangedAt)} · {states[h.State]} · {h.Actor} · {h.Reason}"));
-            details.Children.Add(new Expander{Header="Історія експлуатаційного стану",Content=log});
+        if(seq!=generation)return;
+        if(selected!=id)historyBox.IsExpanded=false;
+        selected=id;snapshot=p;Menu();
+        if(details.Children.Count==0){
+            details.Children.Add(summaryCard);details.Children.Add(access);
+            details.Children.Add(readingsCard);details.Children.Add(historyBox);
         }
+        UpdateAccess(p);RenderFacts(p);UpdateHistory(p);
+    }
+    private void UpdateHistory(Printer p)
+    {
+        string key=JsonSerializer.Serialize(p.History);
+        if(renderedHistory==key)return;
+        renderedHistory=key;historyRows.Children.Clear();
+        foreach(var h in p.History??[])historyRows.Children.Add(Label($"{Date(h.ChangedAt)} · {states[h.State]} · {h.Actor} · {h.Reason}"));
+        historyBox.IsVisible=historyRows.Children.Count!=0;
     }
     private void UpdateAccess(Printer p) {
         bool report=client.HasCapability("tasks","tasks.prefill"), manage=client.Can("printers.manage");
@@ -177,7 +212,10 @@ internal sealed class PrinterPanel : ScrollViewer
         if(manage)access.Children.Add(StateEditor(p));else drafts.Remove(p.Id);
     }
     private void RenderFacts(Printer sample) {
-        var p=Current(sample);summary.Children.Clear();readings.Children.Clear();
+        var p=Current(sample);
+        var key=JsonSerializer.Serialize(new {p.Id,p.Name,p.Location,p.Source,p.ObservedAt,p.Freshness,p.Reachability,p.AdministrativeState,p.Reason,p.ExpectedReturnAt});
+        if(renderedFacts==key)return;
+        renderedFacts=key;summary.Children.Clear();readings.Children.Clear();
         var head=new DockPanel{LastChildFill=true};var badge=Small(p.Source=="simulator"?"Симулятор":"Collector · IPP");
         badge.Margin=new Thickness(8,3,0,0);DockPanel.SetDock(badge,Dock.Right);head.Children.Add(badge);
         var name=Label(p.Name,true);name.FontSize=22;head.Children.Add(name);summary.Children.Add(head);
@@ -215,11 +253,21 @@ internal sealed class PrinterPanel : ScrollViewer
         polling=true;var seq=generation;var token=attached.Token;
         try{
             var list=await client.InvokeAsync<Printer[]>("list",cancellationToken:token);
-            if(seq!=generation||token.IsCancellationRequested)return;latest=list;Menu();pollMessage.IsVisible=false;
+            if(seq!=generation||token.IsCancellationRequested)return;latest=list;Menu();SyncRegistration();pollMessage.IsVisible=false;
             var current=list.FirstOrDefault(p=>p.Id==selected);
             if(current!=null){snapshot=current;RenderFacts(current);UpdateAccess(current);}
             else if(list.FirstOrDefault() is {} added)await Show(added.Id);
         }catch(Exception)when(token.IsCancellationRequested){}catch(Exception){if(seq==generation)pollMessage.IsVisible=true;}finally{polling=false;}
+    }
+    public async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        var seq=++generation;
+        var list=await client.InvokeAsync<Printer[]>("list",cancellationToken:cancellationToken);
+        if(seq!=generation||attached is null)return;
+        latest=list;SyncRegistration();Menu();pollMessage.IsVisible=false;
+        var selectedRow=list.FirstOrDefault(p=>p.Id==selected)??list.FirstOrDefault();
+        if(selectedRow!=null)await Show(selectedRow.Id);
+        else {selected="";snapshot=null;details.Children.Clear();}
     }
     private Expander Registration()
     {
@@ -259,7 +307,8 @@ internal sealed class PrinterPanel : ScrollViewer
                 when=parsed;
             }
             await client.InvokeAsync<JsonElement>("set-state",new {id=p.Id,state=((Choice)select.SelectedItem!).Key,reason=reason.Text,expectedReturnAt=when});
-            drafts.Remove(p.Id);await Reload(p.Id);
+            drafts.Remove(p.Id);await RefreshAsync(CancellationToken.None);
+            error.Text="Експлуатаційний стан збережено.";error.Foreground=Ink("good");error.IsVisible=true;
         }));
         var editor = new Expander { Header="Змінити експлуатаційний стан", Content=form };
         AutomationProperties.SetAutomationId(editor,"PrinterStateEditor");

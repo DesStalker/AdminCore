@@ -11,7 +11,15 @@ public interface IAdminCoreModule
     IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; }
 }
 
+// A package requiring the reference broker must fail to load on hosts predating this contract.
+public interface IReferenceModule : IAdminCoreModule { }
+
 public sealed record ModuleUser(string Username, string? DisplayName);
+public sealed record ReferenceKey(string ModuleId, string EntityType, string EntityId);
+public sealed record ReferenceItem(string EntityId, string DisplayName, string? Subtitle = null);
+public sealed record ModuleReference(string ModuleId, string EntityType, string EntityId, string DisplayName,
+    string? Subtitle = null, string? TypeName = null);
+public sealed record ReferenceProviderInfo(string ModuleId, string EntityType, string DisplayName);
 
 public sealed record ModuleActor(string Username, bool IsAdmin, IReadOnlyCollection<string> Permissions,
     string? DisplayName = null, string? Workplace = null, string? Contact = null, string? Notes = null,
@@ -29,6 +37,12 @@ public sealed record ModuleCall(string ConnectionString, IModuleBroker Broker)
 
 public interface IModuleBroker
 {
+    IReadOnlyList<ReferenceProviderInfo> ListReferenceProviders()
+        => throw new NotSupportedException("This Kernel does not support reference providers.");
+    Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, CancellationToken ct = default)
+        => throw new NotSupportedException("This Kernel does not support reference providers.");
+    Task<ModuleReference> ResolveReferenceAsync(ReferenceKey key, CancellationToken ct = default)
+        => throw new NotSupportedException("This Kernel does not support reference providers.");
     Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input,
         CancellationToken ct = default);
     Task<JsonElement> InvokeAsync(string moduleId, string capability, JsonElement input, string expectedVersion,
