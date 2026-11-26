@@ -21,7 +21,7 @@ internal sealed partial class TicketPanel
         var side=Stack(Section("Учасники",people),Section("Відомості",facts));
         var columns=Columns(main,side);
         var addedEvents=new HashSet<long>();
-        var status=Select("TasksEditStatus",Statuses,"new");
+
         var assignee=Select("TasksAssignee",[new("","Не призначено")],"");
         var comment=Editor("TasksComment",4000);comment.MinHeight=56;
         var hint=Muted("");var result=Muted("");result.Foreground=green;
@@ -29,17 +29,21 @@ internal sealed partial class TicketPanel
         Ticket? ticket=null;bool syncing=false,writing=false;int sequence=0;
         if(!edits.TryGetValue(id,out var draft))edits[id]=draft=new EditDraft();
         comment.Text=draft.Comment;
+        Segments? status=null, priority=null;
+        status=Choices("TasksEditStatus",Statuses,"new",Sync);
+        priority=Choices("TasksEditPriority",Priorities,"normal",Sync);
         void Sync(){
-            if(syncing||ticket==null)return;
-            draft.Status=Value(status)==ticket.Status?null:Value(status);
+            if(syncing||ticket==null||status==null||priority==null)return;
+            draft.Status=status.Read()==ticket.Status?null:status.Read();
+            draft.Priority=priority.Read()==ticket.Priority?null:priority.Read();
             draft.Assignee=Value(assignee)==(ticket.Assignee??"")?null:Value(assignee);
             draft.Comment=comment.Text??"";
-            hint.Text=draft.Status!=null||draft.Assignee!=null||draft.Comment.Length>0?"Є незбережені зміни":"";
+            hint.Text=draft.Status!=null||draft.Priority!=null||draft.Assignee!=null||draft.Comment.Length>0?"Є незбережені зміни":"";
         }
-        status.SelectionChanged+=(_,_)=>Sync();assignee.SelectionChanged+=(_,_)=>Sync();comment.TextChanged+=(_,_)=>Sync();
+        assignee.SelectionChanged+=(_,_)=>Sync();comment.TextChanged+=(_,_)=>Sync();
         async Task Save(bool sendComment){
             if(writing||ticket==null)return;
-            string s=Value(status),a=Value(assignee),text=comment.Text??"";
+            string s=status.Read(),p=priority.Read(),a=Value(assignee),text=comment.Text??"";
             if(sendComment && string.IsNullOrWhiteSpace(text)){comment.Focus();Report("Введіть коментар.");return;}
             writing=true;
             try {
@@ -47,8 +51,9 @@ internal sealed partial class TicketPanel
                     await client.InvokeAsync<Created>("comment",new{id,revision=ticket.Revision,text});
                     if(comment.Text==text){draft.Comment="";comment.Text="";}
                 }else{
-                    await client.InvokeAsync<Created>("update",new{id,revision=ticket.Revision,status=s,assignee=a.Length==0?null:a});
-                    if(Value(status)==s)draft.Status=null;
+                    await client.InvokeAsync<Created>("update",new{id,revision=ticket.Revision,status=s,priority=p,assignee=a.Length==0?null:a});
+                    if(status.Read()==s)draft.Status=null;
+                    if(priority.Read()==p)draft.Priority=null;
                     if(Value(assignee)==a)draft.Assignee=null;
                 }
                 if(view==generation){
@@ -60,7 +65,8 @@ internal sealed partial class TicketPanel
         if(canManage){
             var save=Action("Зберегти зміни","TasksUpdate",()=>Save(false),true);
             var send=Action("Додати коментар","TasksAddComment",()=>Save(true));
-            main.Children.Add(Section("Обробка заявки",Row(Field("Новий статус",status),Field("Призначити",assignee),save),
+            main.Children.Add(Section("Обробка заявки",Field("Статус",status.View),Field("Пріоритет",priority.View),
+                Row(Field("Відповідальний",assignee),save),
                 Field("Коментар",comment),Row(send,hint,result)));
         }
         main.Children.Add(Section("Історія заявки",history));
@@ -103,7 +109,9 @@ internal sealed partial class TicketPanel
                     var target=draft.Assignee??t.Assignee??"";
                     if(Value(assignee)!=target||assignee.SelectedItem==null)assignee.SelectedItem=options.FirstOrDefault(o=>o.Value==target);
                     var state=draft.Status??t.Status;
-                    if(Value(status)!=state)status.SelectedItem=Statuses.FirstOrDefault(o=>o.Value==state);
+                    if(status.Read()!=state)status.Set(state);
+                    var level=draft.Priority??t.Priority;
+                    if(priority.Read()!=level)priority.Set(level);
                 }finally{syncing=false;}
                 Sync();
             }

@@ -1,7 +1,7 @@
 {
   "id": "tasks",
   "name": "Task Manager",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "icon": "tickets",
   "apiVersion": 2,
   "permission": "tasks.view",
@@ -9,16 +9,64 @@
   "backendType": "Tasks.Backend.TasksModule",
   "web": "web/tasks.js",
   "webTag": "ac-tasks",
-  "desktopContract": 2,
+  "desktopContract": 3,
   "desktop": "desktop/Tasks.Desktop.dll",
   "desktopType": "Tasks.Desktop.TasksView",
   "database": "database/init.sql",
-  "capabilities": ["tasks.prefill"],
+  "capabilities": [
+    "tasks.prefill",
+    "tasks.active-summary"
+  ],
   "actionPermissions": {
-    "list": "tasks.view", "get": "tasks.view", "create": "tasks.create",
-    "references": "tasks.create", "staff": "tasks.manage", "update": "tasks.manage",
-    "comment": "tasks.manage"
+    "list": "tasks.view",
+    "get": "tasks.view",
+    "create": "tasks.create",
+    "references": "tasks.create",
+    "staff": "tasks.manage",
+    "update": "tasks.manage",
+    "comment": "tasks.manage",
+    "reference-menu": "tasks.create"
   },
-  "capabilityPermissions": { "tasks.prefill": "tasks.create" },
-  "upgrades": { "1.0.0": "database/references.sql", "1.0.1": "database/references.sql", "1.1.0": "database/references.sql" }
+  "capabilityPermissions": {
+    "tasks.prefill": "tasks.create",
+    "tasks.active-summary": "tasks.view"
+  },
+  "upgrades": {
+    "1.0.0": "database/references.sql",
+    "1.0.1": "database/references.sql",
+    "1.1.0": "database/references.sql",
+    "1.2.0": "database/upgrade.sql"
+  },
+  "features": [
+    {
+      "id": "tasks.create-entry",
+      "displayName": "Нова заявка",
+      "permission": "tasks.create",
+      "defaultVisible": true,
+      "description": "Кнопка створення нової заявки в черзі.",
+      "category": "Черга заявок"
+    },
+    {
+      "id": "tasks.authored-filter",
+      "displayName": "Фільтр «Створені мною»",
+      "description": "Окремий фільтр заявок за автором у черзі обробки.",
+      "category": "Черга заявок",
+      "permission": "tasks.view",
+      "defaultVisible": true
+    }
+  ],
+  "permissionLabels": {
+    "tasks.view": {
+      "displayName": "Перегляд заявок",
+      "description": "Власні заявки та дозволені узагальнені лічильники."
+    },
+    "tasks.create": {
+      "displayName": "Створення заявок",
+      "description": "Подання заявки з необов’язковими посиланнями на доступні об’єкти."
+    },
+    "tasks.manage": {
+      "displayName": "Обробка заявок",
+      "description": "Перегляд черги, зміна стану, пріоритету й відповідального та додавання коментарів."
+    }
+  }
 }

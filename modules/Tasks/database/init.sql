@@ -17,7 +17,7 @@ CREATE INDEX tickets_status_priority_id ON tickets(status, priority, id DESC);
 CREATE TABLE ticket_history (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ticket_id bigint NOT NULL REFERENCES tickets(id),
-    kind text NOT NULL CHECK (kind IN ('created','status','assignee','comment')),
+    kind text NOT NULL CHECK (kind IN ('created','status','assignee','comment','priority')),
     actor_login text NOT NULL,
     actor_name text,
     before_value text,
@@ -25,3 +25,6 @@ CREATE TABLE ticket_history (
     at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ticket_history_ticket_id ON ticket_history(ticket_id, id);
+
+CREATE INDEX tickets_active_references ON tickets USING gin (object_refs jsonb_path_ops)
+    WHERE status IN ('new','in_progress');

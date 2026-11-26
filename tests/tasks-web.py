@@ -96,8 +96,9 @@ def main():
                 module.get_by_label("Коментар", exact=True).fill(args.comment)
                 page.get_by_role("button", name="Оновити поточний екран").click()
                 expect(module.get_by_label("Коментар", exact=True)).to_have_value(args.comment)
-            module.get_by_label("Новий статус").select_option("in_progress")
-            module.get_by_label("Призначити").select_option(os.environ["ADMINCORE_TEST_USERNAME"])
+            module.get_by_role("radio", name="У роботі").check()
+            module.get_by_role("radio", name="Високий").check()
+            module.get_by_label("Відповідальний", exact=True).select_option(os.environ["ADMINCORE_TEST_USERNAME"])
             module.get_by_role("button", name="Зберегти зміни").click()
             expect(module.get_by_text("Статус · Нова → У роботі", exact=True)).to_be_visible()
             if args.draft_check:

@@ -18,6 +18,9 @@ param(
     [switch]$Complete,
     [string]$FromPrinter,
     [string]$MentionQuery,
+    [string]$MentionCategory,
+    [switch]$MentionKeyboard,
+    [string]$CategoryScreenshot,
     [string]$MentionModule,
     [string]$MentionId,
     [string]$SuggestionScreenshot,
@@ -127,6 +130,7 @@ try {
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $until)
     if (!$window) {throw 'Native window did not appear.'}
+    $window=Wait-Host Username
     if ($SwitchTheme) { Click Theme }
     $user=(ById Username).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $user.SetValue($Credential.UserName)
@@ -142,6 +146,11 @@ try {
     Click Login
     $window=Wait-Host Module-tasks
     if ($Width -gt 0 -and $Height -gt 0) {
+        $windowControl=$window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+        if($windowControl.Current.WindowVisualState -eq 'Maximized'){
+            $windowControl.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
+            Start-Sleep -Milliseconds 200
+        }
         $sizing=$null
         if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$sizing) -and $sizing.Current.CanResize) {
             $sizing.Resize($Width,$Height)
@@ -175,7 +184,7 @@ try {
         if ($DraftCheck) {
             Click TasksNew
             Fill TasksDescription 'Чернетка для перевірки'
-            (ById TasksPriority-high).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            Click TasksPriority-high
             Click TasksBack
             Click TasksNew
             $draft=(ById TasksDescription).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -212,12 +221,26 @@ public static class TaskEditorInput {
             $hwnd=[IntPtr]$window.Current.NativeWindowHandle
             [void][TaskEditorInput]::SendMessage($hwnd,0x100,[IntPtr]0x23,[IntPtr]0)
             [void][TaskEditorInput]::SendMessage($hwnd,0x101,[IntPtr]0x23,[IntPtr]0)
-            foreach($char in (" @"+$MentionQuery).ToCharArray()){
+            foreach($char in " @".ToCharArray()){
+                [void][TaskEditorInput]::SendMessage($hwnd,0x102,[IntPtr][int]$char,[IntPtr]1)
+            }
+            if($MentionCategory) {
+                $category=ById "TasksCategory-$MentionModule-$MentionCategory"
+                if($CategoryScreenshot){Snapshot $CategoryScreenshot}
+                $category.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $null=ById TasksCategoriesBack
+            }
+            foreach($char in $MentionQuery.ToCharArray()){
                 [void][TaskEditorInput]::SendMessage($hwnd,0x102,[IntPtr][int]$char,[IntPtr]1)
             }
             $option=ById "TasksMention-$MentionModule-$MentionId"
             if ($SuggestionScreenshot) {Snapshot $SuggestionScreenshot}
-            $option.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            if($MentionKeyboard){
+                foreach($key in 0x28,0x0d){
+                    [void][TaskEditorInput]::SendMessage($hwnd,0x100,[IntPtr]$key,[IntPtr]0)
+                    [void][TaskEditorInput]::SendMessage($hwnd,0x101,[IntPtr]$key,[IntPtr]0)
+                }
+            }else{$option.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
             $selected=ById "TasksSelectedReference-$MentionModule-$MentionId"
             $Description=$editor.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
             if(!$Description.Contains($selected.Current.Name)){throw 'Chosen object was not inserted at the caret.'}
@@ -242,7 +265,8 @@ public static class TaskEditorInput {
     if ($descriptionControl.Current.Name -cne $Description) {throw 'Native ticket description mismatch.'}
     foreach($line in $ExpectedFields) {$null=Find $window $ae::NameProperty $line}
     if ($Mode -eq 'Process') {
-        Choose TasksEditStatus 'У роботі'
+        Click TasksEditStatus-in_progress
+        Click TasksEditPriority-high
         Choose TasksAssignee $Credential.UserName
         Save-Card TasksUpdate
         Fill TasksComment $Comment
@@ -260,7 +284,7 @@ public static class TaskEditorInput {
         if (!$event) {throw 'Native history does not include submitted comment.'}
     }
     if ($Mode -eq 'Process' -and $Complete) {
-        Choose TasksEditStatus 'Завершена'
+        Click TasksEditStatus-completed
         Save-Card TasksUpdate
         $null=Find $window $ae::NameProperty 'Статус · У роботі → Завершена'
         Write-Output 'PASS native staff completed the ticket'
@@ -271,6 +295,6 @@ public static class TaskEditorInput {
     $window=Wait-Host Login
 } finally {
     if ($SwitchTheme -and !$process.HasExited -and $window) { try {Click Theme} catch {} }
-    if (!$process.HasExited) {$null=$process.CloseMainWindow(); if (!$process.WaitForExit(3500)) {$process.Kill()}}
+    if (!$process.HasExited) {$null=$process.CloseMainWindow(); if (!$process.WaitForExit(3500) -and !$process.HasExited) {$process.Kill()}}
     $process.Dispose()
 }

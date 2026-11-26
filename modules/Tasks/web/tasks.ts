@@ -1,4 +1,6 @@
 interface TicketRef { moduleId:string; entityType:string; entityId:string; displayName:string; subtitle?:string; typeName?:string }
+interface Category { moduleId:string; entityType:string; displayName:string; categoryName?:string; icon?:string }
+interface ReferenceMenu { categories:Category[]; items:TicketRef[] }
 interface Staff { username: string; displayName: string | null }
 interface Profile { workplace: string | null; contact: string | null; notes: string | null }
 interface Ticket {
@@ -8,7 +10,7 @@ interface Ticket {
 interface Change { id: number; kind: string; actor: string; actorName: string | null; before: string | null; after: string | null; at: string }
 interface Detail { ticket: Ticket; history: Change[] }
 interface Page { items: Ticket[]; nextBeforeId: number | null }
-interface EditDraft { status?: string; assignee?: string; comment: string }
+interface EditDraft { status?: string; priority?: string; assignee?: string; comment: string }
 
 const statuses: Record<string,string> = {new:"Нова", in_progress:"У роботі", completed:"Завершена"};
 const priorities: Record<string,string> = {low:"Низький", normal:"Звичайний", high:"Високий"};
@@ -31,6 +33,28 @@ function select(values:Record<string,string>, chosen:string) {
 function badge(key:string, values:Record<string,string>) {
   const node=el("span","","badge "+key), icon=el("span",symbols[key]??"•","symbol");
   icon.setAttribute("aria-hidden","true"); node.append(icon,document.createTextNode(values[key]??key)); return node;
+}
+function choiceGroup(title:string, name:string, options:Record<string,string>, initial:string, changed:()=>void) {
+  const box=el("fieldset","","choice-group");box.append(el("legend",title));
+  const controls:HTMLInputElement[]=[];
+  for(const [value,caption] of Object.entries(options)){
+    const label=el("label","","choice "+value),radio=el("input");radio.type="radio";radio.name=name;
+    radio.value=value;radio.checked=value===initial;radio.setAttribute("aria-label",caption);radio.onchange=changed;
+    const icon=el("b",symbols[value]);icon.setAttribute("aria-hidden","true");
+    label.append(radio,icon,document.createTextNode(caption));controls.push(radio);box.append(label);
+  }
+  return {box,get value(){return controls.find(c=>c.checked)?.value??initial;},
+    set value(v:string){for(const c of controls)c.checked=c.value===v;}};
+}
+function categoryIcon(icon:string|undefined) {
+  const paths:Record<string,string>={
+    printer:"M5 9V3h14v6 M6 17H3V9h18v8h-3 M6 14h12v7H6z M16 12h2",
+    building:"M3 21h18 M6 21V3h12v18 M9 7h1 M14 7h1 M9 11h1 M14 11h1 M10 21v-5h4v5",
+    computer:"M3 4h18v13H3z M8 21h8 M12 17v4",software:"M3 4h18v16H3z M3 9h18",
+    module:"M3 5h7l2 3h9v12H3z"};
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  path.setAttribute("d",paths[icon??""]??paths.module);svg.append(path);return svg;
 }
 function facts(...entries:[string,string|null|undefined][]) {
   const node=el("dl"); for(const [name,value] of entries) if(value) node.append(el("dt",name),el("dd",value)); return node;
@@ -56,13 +80,12 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .edit-row,.picker{display:flex;align-items:end;flex-wrap:wrap;gap:9px}.edit-row label,.picker label{flex:1 1 130px}.comment-box{border-top:1px solid var(--line);padding-top:11px;gap:7px}.draft{color:var(--wine)}
 .timeline{list-style:none;padding-left:2px;display:grid}.event{position:relative;margin-left:4px;padding:0 0 16px 17px;border-left:1px solid var(--line);display:grid;gap:3px}.event::before{content:"";position:absolute;top:6px;left:-4px;width:7px;height:7px;background:var(--secondary);border:1px solid var(--paper);border-radius:50%}.event.comment::before{background:var(--wine)}.event:last-child{padding-bottom:0;border-left-color:transparent}.event strong{font-size:.87rem}.event.comment p{background:var(--wash);border-radius:5px;padding:8px 10px;margin-top:3px}
 .return-head{display:flex;align-items:center;gap:8px}
-.priority-set{display:flex;flex-wrap:wrap;gap:5px;margin:0;padding:0;border:0}.priority-set legend{padding:0 0 5px;color:var(--secondary);font-size:.79rem;font-weight:650}
-.priority-set label{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;padding:7px 10px;cursor:pointer;color:var(--secondary)}
-.priority-set label:has(:checked){background:var(--ac-soft);color:var(--wine);outline:1px solid var(--wine);border-color:var(--wine)}
-.priority-set input{accent-color:var(--wine);width:auto;margin:0 4px 0 0}.priority-set label:focus-within{outline:2px solid var(--wine);outline-offset:2px}
-.mention-area{position:relative}.suggest{display:grid;max-height:205px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);margin-top:4px}
-.suggest [role=option]{display:grid;gap:2px;padding:6px 9px;cursor:pointer}.suggest [aria-selected=true]{background:var(--ac-soft);box-shadow:inset 3px 0 var(--wine)}
-.suggest small{font-size:.76rem}.suggest strong{font-size:.86rem}.suggest .empty{padding:8px}
+.choice-group{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.choice-group legend{font-size:.79rem;font-weight:650;color:var(--secondary);padding:0 0 5px}
+.choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:5px 10px;border:1px solid color-mix(in srgb,currentColor 36%,var(--paper));border-radius:6px;cursor:pointer;font-size:.85rem;background:var(--paper);white-space:nowrap}.choice input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}.choice:has(:checked){background:color-mix(in srgb,currentColor 12%,var(--paper));box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor;font-weight:700}.choice:has(:checked)::after{content:"✓";font-size:.72rem}.choice:has(:focus-visible){outline:2px solid var(--wine);outline-offset:3px}.choice:hover{background:color-mix(in srgb,currentColor 8%,var(--paper))}
+.low{color:light-dark(#2d6c45,#9bdab0)}.normal{color:light-dark(#79500b,#f1c778)}.filters .primary{align-self:end;justify-self:start;min-height:35px}.filters:has(.primary){grid-template-columns:minmax(145px,1.5fr) repeat(2,minmax(80px,1fr)) auto}
+.mention-area{position:relative}.suggest{position:absolute;z-index:4;width:min(330px,100%);max-height:215px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:8px;background:var(--paper);box-shadow:0 5px 20px #19131b25;padding:4px}
+.suggest [role=option],.suggest .breadcrumb{display:flex;align-items:center;gap:8px;margin:0;width:100%;padding:5px 7px;border:0;border-radius:4px;cursor:pointer;text-align:left}.suggest [aria-selected=true]{background:var(--ac-soft);box-shadow:inset 3px 0 var(--wine)}.suggest [role=option]:hover{background:var(--wash)}.suggest svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;color:var(--wine)}.suggest .reference-label{display:grid;min-width:0}.suggest small{font-size:.73rem}.suggest strong{font-size:.84rem}.suggest .empty,.suggest .group-title{display:block;padding:5px 8px}.suggest .group-title{font-size:.68rem;font-weight:650;color:var(--secondary)}
+@container(max-width:650px){.filters:has(.primary){grid-template-columns:1fr 1fr}}.edit-choices{display:grid;gap:11px}
 .chips{display:flex;flex-wrap:wrap;gap:5px}.chip{display:inline-flex;align-items:center;gap:5px;background:var(--wash);padding:4px 7px;border-radius:5px;font-size:.83rem;border:1px solid var(--line)}.chip button{padding:0 4px;border:0;background:transparent}
 .success{color:var(--ac-good,#286246)}.success:empty,.chips:empty{display:none}
 @container(max-width:750px){.owner{display:none}th.identity{width:52%}.columns{grid-template-columns:minmax(0,1.6fr) minmax(155px,.8fr)}.surface{padding:13px}}
@@ -75,7 +98,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private readonly body=el("div","","body");
   private readonly message=el("p","","error");
   private generation=0;
-  private filters={status:"", priority:"", query:"", mine:false};
+  private filters={status:"", priority:"", query:"", scope:"all"};
   private createDraft:{description:string;priority:string;references:TicketRef[]}={description:"",priority:"normal",references:[]};
   private edits=new Map<number,EditDraft>();
 
@@ -83,9 +106,13 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private refreshView:()=>void=()=>this.list();
   private reload:()=>Promise<void>=async()=>{};
   refresh() { return this.reload(); }
-  private rights() { return [this.client.can("tasks.create"),this.client.can("tasks.manage")].join(","); }
+  private rights() { return [this.client.can("tasks.create"),this.client.can("tasks.manage"),this.client.isFeatureVisible("tasks.create-entry"),this.client.isFeatureVisible("tasks.authored-filter")].join(","); }
   private readonly accessChanged=()=>{const state=this.rights();if(state!==this.accessState){this.accessState=state;this.refreshView();}else void this.reload().catch(e=>this.report(e));};
   connectedCallback() {
+    if(typeof this.client.isFeatureVisible!=="function"){
+      const message=el("p","Оновіть сторінку, щоб відкрити нову версію Task Manager.");message.setAttribute("role","status");
+      this.shadow.replaceChildren(message);return;
+    }
     this.accessState=this.rights();this.addEventListener("admincore-access",this.accessChanged);
     this.message.setAttribute("role","alert");
     this.shadow.replaceChildren(el("style",styles),this.message,this.body);
@@ -110,13 +137,13 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     this.refreshView=()=>this.list();
     const generation=this.start(), options=this.filters;
     const heading=group("head",el("h2","Список заявок"));
-    if(this.client.can("tasks.create"))
-      heading.append(this.action((this.createDraft.description||this.createDraft.references.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
     const query=el("input"); query.type="search"; query.maxLength=160; query.value=options.query;
     query.placeholder="Номер, опис або ім’я";
     const status=select({"":"Усі статуси",...statuses},options.status);
     const priority=select({"":"Усі пріоритети",...priorities},options.priority);
     const filters=group("filters",field("Пошук",query),field("Статус",status),field("Пріоритет",priority));
+    if(this.client.can("tasks.create")&&this.client.isFeatureVisible("tasks.create-entry"))
+      filters.append(this.action((this.createDraft.description||this.createDraft.references.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
     const tabs=group("scope");
     const count=el("small","","count"); count.setAttribute("aria-live","polite");
     const tools=group("tools",tabs,count);
@@ -157,10 +184,15 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     };
     const setScope=()=>{
       tabs.replaceChildren();
-      if(this.client.can("tasks.manage")) for(const [label,mine] of [["Усі заявки",false],["Лише мої",true]] as const) {
-        const b=this.action(label,async()=>{options.mine=mine;setScope();await load();},"tab");
-        b.setAttribute("aria-pressed",String(options.mine===mine)); tabs.append(b);
-      } else tabs.append(el("strong","Мої заявки"));
+      if(this.client.can("tasks.manage")) {
+        const scopes:Record<string,string>={all:"Усі доступні",assigned:"Призначені мені",unassigned:"Непризначені"};
+        if(this.client.isFeatureVisible("tasks.authored-filter"))scopes.authored="Створені мною";
+        if(!(options.scope in scopes))options.scope="all";
+        for(const [value,title] of Object.entries(scopes)){
+          const b=this.action(title,async()=>{options.scope=value;setScope();await load();},"tab");
+          b.setAttribute("aria-pressed",String(options.scope===value));tabs.append(b);
+        }
+      } else {options.scope="all";tabs.append(el("strong","Мої заявки"));}
     };
     this.reload=()=>load();
     setScope();
@@ -180,8 +212,24 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     picker.setAttribute("role","listbox");picker.setAttribute("aria-label","Доступні об’єкти");
     editor.setAttribute("aria-controls",picker.id);editor.setAttribute("aria-autocomplete","list");
     const chips=group("chips"), hint=el("small","","draft");hint.setAttribute("aria-live","polite");
-    let matches:TicketRef[]=[], cursor=0, serial=0, pending:ReturnType<typeof setTimeout>|undefined;
-    let active:{start:number;end:number;query:string}|null=null;
+    let choices:(()=>void)[]=[], cursor=0, serial=0, pending:ReturnType<typeof setTimeout>|undefined;
+    let active:{start:number;end:number;query:string}|null=null, category:Category|undefined, categoryStart=-1;
+    const place=()=>{
+      const parent=picker.parentElement;if(!parent)return;
+      const style=getComputedStyle(editor),mirror=el("div"),mark=el("span","|");
+      Object.assign(mirror.style,{position:"absolute",visibility:"hidden",pointerEvents:"none",inset:"0 auto auto 0",
+        width:editor.offsetWidth+"px",whiteSpace:"pre-wrap",overflowWrap:"break-word",font:style.font,
+        lineHeight:style.lineHeight,padding:style.padding,border:style.border,boxSizing:"border-box",height:"auto"});
+      mirror.append(document.createTextNode(editor.value.slice(0,editor.selectionStart)),mark);parent.append(mirror);
+      const line=parseFloat(style.lineHeight)||20,cursorY=Math.max(0,Math.min(editor.clientHeight-line,mark.offsetTop-editor.scrollTop));
+      const x=mark.offsetLeft-editor.scrollLeft;mirror.remove();
+      const fieldRect=editor.getBoundingClientRect(),rootRect=parent.getBoundingClientRect();
+      const top=fieldRect.top-rootRect.top+cursorY;
+      picker.style.left=Math.max(0,Math.min(x,parent.clientWidth-Math.min(330,parent.clientWidth)))+"px";
+      const above=window.innerHeight-fieldRect.top-cursorY-line<150 && fieldRect.top+cursorY>220;
+      picker.style.top=above?"auto":(top+line+3)+"px";
+      picker.style.bottom=above?(parent.clientHeight-top+2)+"px":"auto";
+    };
     const sync=()=>{
       draft.description=editor.value;
       hint.textContent=draft.description||draft.references.length||draft.priority!=="normal"?"Чернетка у відкритому модулі":"";
@@ -196,7 +244,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       sync();
     };
     const close=()=>{
-      clearTimeout(pending); ++serial; active=null; matches=[]; picker.hidden=true;
+      clearTimeout(pending); ++serial; active=null; choices=[]; picker.hidden=true;
       editor.removeAttribute("aria-activedescendant"); picker.replaceChildren();
     };
     const token=()=>{
@@ -212,53 +260,68 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         draft.references.push(ref);
       }
       editor.setRangeText(ref.displayName+" ",typed.start,typed.end,"end");
-      close();drawChips();editor.focus();
+      category=undefined;close();drawChips();editor.focus();
     };
     const paint=()=>{
-      Array.from(picker.children).forEach((node,i)=>node.setAttribute("aria-selected",String(i===cursor)));
-      const selected=picker.children.item(cursor) as HTMLElement|null;
-      if(selected){editor.setAttribute("aria-activedescendant",selected.id);picker.scrollTop=Math.max(0,selected.offsetTop-picker.offsetTop-picker.clientHeight/2);}
+      const rows=picker.querySelectorAll<HTMLElement>("[role=option]");
+      rows.forEach((node,i)=>node.setAttribute("aria-selected",String(i===cursor)));
+      const selected=rows.item(cursor);
+      if(selected){editor.setAttribute("aria-activedescendant",selected.id);
+        if(selected.offsetTop<picker.scrollTop)picker.scrollTop=selected.offsetTop;
+        if(selected.offsetTop+selected.offsetHeight>picker.scrollTop+picker.clientHeight)
+          picker.scrollTop=selected.offsetTop+selected.offsetHeight-picker.clientHeight;}
+    };
+    const enter=(next?:Category)=>{
+      const t=token();if(!t)return;
+      category=next;categoryStart=t.start;editor.setRangeText("@",t.start,t.end,"end");sync();void search(true);
     };
     const search=async(force=false)=>{
       const typed=token();
-      if(!typed){close();return;}
+      if(!typed){category=undefined;close();return;}
       if(!force&&active?.query===typed.query&&active?.start===typed.start&&active.end===typed.end)return;
+      if(categoryStart!==typed.start)category=undefined;
       close();active=typed;
-      const seq=serial;picker.hidden=false;picker.append(el("small","Пошук…","empty"));
+      const seq=serial;picker.hidden=false;picker.append(el("small","Пошук…","empty"));place();
       try{
-        const result=await this.client.invoke<TicketRef[]>("references",{query:typed.query.trim()});
+        const result=await this.client.invoke<ReferenceMenu>("reference-menu",{query:typed.query.trim(),
+          moduleId:category?.moduleId,entityType:category?.entityType});
         if(page!==this.generation||seq!==serial)return;
-        matches=result;cursor=0;picker.replaceChildren();
-        for(const [i,ref] of result.entries()){
-          const option=group("",el("strong",ref.displayName),el("small",refDetails(ref)));
-          option.id="task-ref-"+i;option.setAttribute("role","option");
-          option.onmousedown=e=>e.preventDefault();option.onclick=()=>choose(ref);picker.append(option);
-        }
-        if(matches.length)paint();else picker.append(el("small","Доступних збігів немає.","empty"));
-      }catch(e){if(page===this.generation&&seq===serial){close();this.report(e);}}
+        cursor=0;picker.replaceChildren();
+        const row=(title:string,subtitle:string|undefined,icon:string|undefined,run:()=>void)=>{
+          const option=group("",group("reference-label",el("strong",title)));
+          if(subtitle)option.firstElementChild!.append(el("small",subtitle));
+          option.prepend(categoryIcon(icon));option.id="task-ref-"+choices.length;
+          option.setAttribute("role","option");option.setAttribute("aria-label",title);
+          option.onpointerdown=e=>e.preventDefault();option.onclick=run;picker.append(option);choices.push(run);
+        };
+        if(category){const back=el("button","‹  "+(category.categoryName||category.displayName),"breadcrumb");back.type="button";
+          back.setAttribute("aria-label","До категорій");back.onpointerdown=e=>e.preventDefault();back.onclick=()=>enter();picker.append(back);}
+        if(result.categories.length)picker.append(el("small","Категорії","group-title"));
+        for(const c of result.categories)row(c.categoryName||c.displayName,"Відкрити категорію ›",c.icon,()=>enter(c));
+        if(result.items.length&&!category)picker.append(el("small","Об’єкти","group-title"));
+        for(const r of result.items)row(r.displayName,refDetails(r),category?.icon,()=>choose(r));
+        if(choices.length)paint();else picker.append(el("small","Доступних збігів немає.","empty"));
+      }catch(e){if(page===this.generation&&seq===serial){
+        choices=[];picker.replaceChildren(el("small",e instanceof Error?e.message:"Не вдалося отримати результати.","empty"));}}
     };
     const schedule=()=>{
       clearTimeout(pending);
-      const t=token();if(!t){close();return;}
+      const t=token();if(!t){category=undefined;close();return;}
       if(active&&(active.start!==t.start||active.end!==t.end||active.query!==t.query))close();
       pending=setTimeout(()=>{if(page===this.generation&&this.shadow.activeElement===editor)void search();},140);
     };
-    editor.oninput=()=>{sync();schedule();};editor.onclick=schedule;editor.onblur=close;
+    editor.oninput=()=>{sync();schedule();};editor.onclick=schedule;editor.onblur=()=>{category=undefined;close();};editor.onscroll=()=>{if(!picker.hidden)place();};
     editor.onkeyup=e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key))schedule();};
     editor.onkeydown=e=>{
       if(e.isComposing)return;
-      if(!picker.hidden&&e.key==="Escape"){e.preventDefault();close();return;}
-      if(!matches.length)return;
-      if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();cursor=(cursor+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length;paint();}
-      else if(e.key==="Enter"){e.preventDefault();choose(matches[cursor]);}
+      if(!picker.hidden&&e.key==="Escape"){e.preventDefault();category=undefined;close();return;}
+      if(!picker.hidden&&category&&e.key==="ArrowLeft"&&!token()?.query){e.preventDefault();enter();return;}
+      if(!choices.length)return;
+      if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();cursor=(cursor+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;paint();}
+      else if(e.key==="Enter"){e.preventDefault();choices[cursor]();}
     };
     this.reload=async()=>{if(this.shadow.activeElement===editor&&token())await search(true);else close();};
-    const levels=el("fieldset","","priority-set");levels.append(el("legend","Пріоритет"));
-    for(const [value,title] of Object.entries(priorities)){
-      const choice=el("input");choice.type="radio";choice.name="priority";choice.value=value;choice.checked=value===draft.priority;
-      choice.onchange=()=>{if(choice.checked){draft.priority=value;sync();}};
-      const label=el("label");label.append(choice,badge(value,priorities));choice.setAttribute("aria-label",title);levels.append(label);
-    }
+    const levels=choiceGroup("Пріоритет","priority",priorities,draft.priority,()=>{draft.priority=levels.value;sync();});
     drawChips();
     const submit=this.action("Створити заявку",async()=>{
       sync();if(!draft.description.trim()){editor.focus();throw new Error("Введіть опис заявки.");}
@@ -266,7 +329,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       this.createDraft={description:"",priority:"normal",references:[]};
       if(page===this.generation)await this.detail(made.id);
     },"primary");
-    const form=group("surface form",group("mention-area",field("Опис заявки",editor),help,picker),chips,levels,group("submit",submit,hint));
+    const form=group("surface form",group("mention-area",field("Опис заявки",editor),help,picker),chips,levels.box,group("submit",submit,hint));
     this.body.append(group("return-head",this.back(),el("h2","Нова заявка")),form);editor.focus();
   }
 
@@ -282,26 +345,30 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const side=group("column",author,info),events=section("Історія заявки",timeline);
     let ticket:Ticket|undefined, revision=0, pending=0, writing=false;
     const canManage=this.client.can("tasks.manage");
-    const status=select(statuses,"new"),who=el("select"),comment=el("textarea");
+    const status=choiceGroup("Статус","edit-status",statuses,"new",()=>sync());
+    const priority=choiceGroup("Пріоритет","edit-priority",priorities,"normal",()=>sync());
+    const who=el("select"),comment=el("textarea");
     comment.rows=2;comment.maxLength=4000;comment.value=draft.comment;
     const note=el("small","","draft");
     const sync=()=>{
       if(!ticket)return;
       draft.status=status.value===ticket.status?undefined:status.value;
+      draft.priority=priority.value===ticket.priority?undefined:priority.value;
       draft.assignee=who.value===(ticket.assignee??"")?undefined:who.value;
       draft.comment=comment.value;
-      note.textContent=draft.status!==undefined||draft.assignee!==undefined||draft.comment?"Є незбережені зміни":"";
+      note.textContent=draft.status!==undefined||draft.priority!==undefined||draft.assignee!==undefined||draft.comment?"Є незбережені зміни":"";
     };
-    status.onchange=who.onchange=comment.oninput=sync;
+    who.onchange=comment.oninput=sync;
     const save=async(kind:"update"|"comment")=>{
       if(writing||!ticket)return;
-      const s=status.value,a=who.value,body=comment.value;
+      const s=status.value,p=priority.value,a=who.value,body=comment.value;
       if(kind==="comment"&&!body.trim()){comment.focus();throw new Error("Введіть коментар.");}
       writing=true;
       try{
-        await this.client.invoke(kind,kind==="update"?{id,revision,status:s,assignee:a||null}:{id,revision,text:body});
+        await this.client.invoke(kind,kind==="update"?{id,revision,status:s,priority:p,assignee:a||null}:{id,revision,text:body});
         if(kind==="update"){
           if(status.value===s)delete draft.status;
+          if(priority.value===p)delete draft.priority;
           if(who.value===a)delete draft.assignee;
         }else if(comment.value===body){comment.value="";draft.comment="";}
         if(page===this.generation){msg.textContent=kind==="update"?"Зміни збережено.":"Коментар додано.";await load();}
@@ -310,7 +377,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     if(canManage){
       const update=this.action("Зберегти зміни",()=>save("update"),"primary");
       const send=this.action("Додати коментар",()=>save("comment"));
-      main.append(section("Обробка заявки",group("edit-row",field("Новий статус",status),field("Призначити",who),update),
+      main.append(section("Обробка заявки",group("edit-choices",status.box,priority.box),group("edit-row",field("Відповідальний",who),update),
         group("comment-box",field("Коментар",comment),group("submit",send,note,msg))));
     }
     main.append(events);
@@ -337,7 +404,8 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         eventIds.add(e.id);
         const node=el("li","","event "+e.kind);
         const title=e.kind==="created"?"Створено заявку":e.kind==="comment"?"Коментар":e.kind==="status"?
-          "Статус · "+statuses[e.before!]+" → "+statuses[e.after!]:"Відповідальний · "+(e.before||"Не призначено")+" → "+(e.after||"Не призначено");
+          "Статус · "+statuses[e.before!]+" → "+statuses[e.after!]:e.kind==="priority"?
+          "Пріоритет · "+priorities[e.before!]+" → "+priorities[e.after!]:"Відповідальний · "+(e.before||"Не призначено")+" → "+(e.after||"Не призначено");
         node.append(el("strong",title),el("small",(e.actorName||e.actor)+" · "+time(e.at)));
         if(e.kind==="comment")node.append(el("p",e.after??"","prose"));timeline.prepend(node);
       }
@@ -347,7 +415,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         if(t.assignee&&!options[t.assignee])options[t.assignee]=t.assignee;
         const signature=JSON.stringify(options);
         if(who.dataset.choices!==signature){who.replaceChildren(...Object.entries(options).map(([v,n])=>new Option(n,v)));who.dataset.choices=signature;}
-        status.value=draft.status??t.status;who.value=draft.assignee??t.assignee??"";sync();
+        status.value=draft.status??t.status;priority.value=draft.priority??t.priority;who.value=draft.assignee??t.assignee??"";sync();
       }
       if(first)this.body.append(columns);
     };

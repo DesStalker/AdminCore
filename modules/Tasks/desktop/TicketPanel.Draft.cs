@@ -2,6 +2,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.VisualTree;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -12,6 +15,14 @@ namespace Tasks.Desktop;
 
 internal sealed partial class TicketPanel
 {
+    private sealed record Category(string ModuleId,string EntityType,string DisplayName,string? CategoryName,string? Icon);
+    private sealed record ReferenceMenu(Category[] Categories,TicketReference[] Items);
+    // Standard symbol names are shared by all providers; unknown icons have a neutral fallback.
+    private static string IconGlyph(string? name)=>name switch
+    {
+        "printer"=>"\uE749","building"=>"\uE80F","computer"=>"\uE7F8","software"=>"\uE737",_=>"\uE8B7"
+    };
+
     private static (int Start,int End,string Query)? MentionAt(TextBox editor)
     {
         var value=editor.Text??"";
@@ -32,7 +43,11 @@ internal sealed partial class TicketPanel
         var form=Stack();area.Children.Add(Surface(form));
         var chips=new WrapPanel();
         var rows=Stack(); rows.Spacing=1;
-        var suggestions=new ScrollViewer { Content=rows,MaxHeight=178,IsVisible=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        var scroll=new ScrollViewer {Content=rows,MaxHeight=202,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var popup=new Popup { PlacementTarget=editor,Placement=PlacementMode.AnchorAndGravity,
+            PlacementAnchor=PopupAnchor.BottomLeft,PlacementGravity=PopupGravity.BottomRight,ShouldUseOverlayLayer=true,
+            IsLightDismissEnabled=false,Child=Surface(scroll,4) };
+        Identify(scroll,"TasksMentionMenu");
         var hint=Muted("");
         AutomationProperties.SetLiveSetting(hint,AutomationLiveSetting.Polite);
         void Sync(){
@@ -52,10 +67,22 @@ internal sealed partial class TicketPanel
             }
             Sync();
         }
-        TicketReference[] found=[]; int serial=0, cursor=0;
+        var options=new List<(Button Row,Action Invoke)>(); int serial=0,cursor=0,categoryStart=-1;
+        Category? category=null;
         (int Start,int End,string Query)? active=null;
         void Close(){
-            ++serial;active=null;found=[];rows.Children.Clear();suggestions.IsVisible=false;
+            ++serial;active=null;options.Clear();rows.Children.Clear();popup.IsOpen=false;
+        }
+        void Place(){
+            var presenter=editor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+            Rect rect=new(0,editor.Bounds.Height-4,1,1);
+            if(presenter!=null){
+                var hit=presenter.TextLayout.HitTestTextPosition(editor.CaretIndex);
+                var point=presenter.TranslatePoint(hit.TopLeft,editor);
+                if(point is {} pt)rect=new Rect(Math.Clamp(pt.X,0,Math.Max(0,editor.Bounds.Width-100)),
+                    Math.Clamp(pt.Y,0,Math.Max(0,editor.Bounds.Height-18)),1,Math.Max(16,hit.Height));
+            }
+            scroll.Width=Math.Max(120,Math.Min(324,editor.Bounds.Width-8));popup.PlacementRect=rect;
         }
         void SelectReference(TicketReference r){
             var span=MentionAt(editor);
@@ -66,64 +93,80 @@ internal sealed partial class TicketPanel
             }
             editor.SelectionStart=span.Value.Start;editor.SelectionEnd=span.Value.End;
             editor.SelectedText=r.DisplayName+" ";editor.CaretIndex=span.Value.Start+r.DisplayName.Length+1;
-            Close();ShowReferences();editor.Focus();
+            category=null;Close();ShowReferences();editor.Focus();
         }
         void Highlight(){
-            for(int i=0;i<rows.Children.Count;i++)if(rows.Children[i] is Button b){
-                b.Background=i==cursor?wash:panel;b.BorderBrush=i==cursor?accent:line;
+            for(int i=0;i<options.Count;i++){
+                var b=options[i].Row;b.Background=i==cursor?wash:panel;b.BorderBrush=i==cursor?accent:panel;
                 if(i==cursor)b.BringIntoView();
             }
         }
+        void Enter(Category? next){
+            if(MentionAt(editor) is not {} span)return;
+            category=next;categoryStart=span.Start;editor.SelectionStart=span.Start;editor.SelectionEnd=span.End;
+            editor.SelectedText="@";editor.CaretIndex=span.Start+1;editor.Focus();
+            _=Search(true);
+        }
+        void MenuRow(string title,string? subtitle,string? icon,string id,Action run){
+            var b=new Button { Focusable=false,HorizontalAlignment=HorizontalAlignment.Stretch,
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(6,3),CornerRadius=new CornerRadius(4) };
+            Identify(b,id);AutomationProperties.SetName(b,title);b.Click+=(_,_)=>run();
+            var glyph=new TextBlock{Text=IconGlyph(icon),FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,
+                Foreground=accent,VerticalAlignment=VerticalAlignment.Center};
+            var text=Stack(Heading(title,13));text.Spacing=0;if(!string.IsNullOrWhiteSpace(subtitle))text.Children.Add(Muted(subtitle));
+            var grid=new Grid{ColumnDefinitions=new("22,*"),ColumnSpacing=6};
+            grid.Children.Add(glyph);Grid.SetColumn(text,1);grid.Children.Add(text);b.Content=grid;
+            options.Add((b,run));rows.Children.Add(b);
+        }
         async Task Search(bool immediate,CancellationToken ct=default){
             var span=MentionAt(editor);
-            if(span is null){Close();return;}
+            if(span is null){category=null;Close();return;}
             if(!immediate && span==active)return;
+            if(span.Value.Start!=categoryStart)category=null;
             Close();active=span;
             int version=serial;
             try {
-                if(!immediate)await Task.Delay(145,ct);
+                if(!immediate)await Task.Delay(140,ct);
                 if(version!=serial||generation!=view)return;
-                var result=await client.InvokeAsync<TicketReference[]>("references",new{query=span.Value.Query.Trim()},ct);
+                Place();rows.Children.Add(Muted("Пошук…"));popup.IsOpen=true;
+                var result=await client.InvokeAsync<ReferenceMenu>("reference-menu",new{query=span.Value.Query.Trim(),
+                    moduleId=category?.ModuleId,entityType=category?.EntityType},ct);
                 if(version!=serial||generation!=view||ct.IsCancellationRequested)return;
-                found=result;cursor=0;suggestions.IsVisible=true;
-                if(found.Length==0)rows.Children.Add(Muted("Доступних збігів немає."));
-                foreach(var r in found){
-                    var b=Action(r.DisplayName,"TasksMention-"+r.ModuleId+"-"+r.EntityId,()=>{SelectReference(r);return Task.CompletedTask;});
-                    b.Focusable=false;b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;
-                    b.Content=Stack(Heading(r.DisplayName,14),Muted(ReferenceLabel(r))); rows.Children.Add(b);
+                rows.Children.Clear();cursor=0;
+                if(category!=null){
+                    var back=new Button {Content="‹  "+(category.CategoryName??category.DisplayName),Focusable=false,
+                        HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
+                    Identify(back,"TasksCategoriesBack");AutomationProperties.SetName(back,"До категорій");back.Click+=(_,_)=>Enter(null);rows.Children.Add(back);
                 }
+                if(result.Categories.Length>0)rows.Children.Add(Muted("Категорії"));
+                foreach(var c in result.Categories)MenuRow(c.CategoryName??c.DisplayName,"Відкрити категорію ›",c.Icon,
+                    "TasksCategory-"+c.ModuleId+"-"+c.EntityType,()=>Enter(c));
+                if(result.Items.Length>0&&category==null)rows.Children.Add(Muted("Об’єкти"));
+                foreach(var r in result.Items)MenuRow(r.DisplayName,ReferenceLabel(r),category?.Icon,
+                    "TasksMention-"+r.ModuleId+"-"+r.EntityId,()=>SelectReference(r));
+                if(options.Count==0)rows.Children.Add(Muted("Доступних збігів немає."));
                 Highlight();
             }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
-            catch(Exception ex){if(version==serial&&view==generation){Close();Report(ex.Message);}}
+            catch(Exception ex){if(version==serial&&view==generation){rows.Children.Clear();options.Clear();rows.Children.Add(Muted(ex.Message));popup.IsOpen=true;}}
         }
         void Schedule()=>Dispatcher.UIThread.Post(async()=>{if(view==generation && editor.IsFocused)await Search(false);});
         editor.TextChanged+=(_,_)=>{Sync();Schedule();};
         editor.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.CaretIndexProperty)Schedule();};
-        editor.LostFocus+=(_,_)=>Close();
+        editor.LostFocus+=(_,_)=>{category=null;Close();};
+        editor.DetachedFromVisualTree+=(_,_)=>Close();
         editor.AddHandler(InputElement.KeyDownEvent,(_,e)=>{
-            if(!suggestions.IsVisible)return;
-            if(e.Key==Key.Escape){Close();e.Handled=true;return;}
-            if(found.Length==0)return;
+            if(!popup.IsOpen)return;
+            if(e.Key==Key.Escape){category=null;Close();e.Handled=true;return;}
+            if(e.Key==Key.Left&&category!=null&&MentionAt(editor)?.Query.Length==0){Enter(null);e.Handled=true;return;}
+            if(options.Count==0)return;
             if(e.Key is Key.Up or Key.Down){
-                cursor=(cursor+(e.Key==Key.Down?1:-1)+found.Length)%found.Length;Highlight();e.Handled=true;
-            }else if(e.Key==Key.Enter){SelectReference(found[cursor]);e.Handled=true;}
+                cursor=(cursor+(e.Key==Key.Down?1:-1)+options.Count)%options.Count;Highlight();e.Handled=true;
+            }else if(e.Key==Key.Enter){options[cursor].Invoke();e.Handled=true;}
         },Avalonia.Interactivity.RoutingStrategies.Tunnel);
         refresh=ct=>editor.IsFocused?Search(true,ct):Task.CompletedTask;
 
-        var levels=new WrapPanel();
-        var choices=new List<RadioButton>();
-        foreach(var option in Priorities){
-            var choice=new RadioButton{Content=Badge(option.Value,false),GroupName="TicketPriority",
-                IsChecked=option.Value==draftPriority,Margin=new Thickness(0,0,10,3)};
-            Identify(choice,"TasksPriority-"+option.Value);AutomationProperties.SetName(choice,option.Label);
-            choice.IsCheckedChanged+=(_,_)=>{if(choice.IsChecked==true){draftPriority=option.Value;Sync();}};
-            choice.KeyDown+=(_,e)=>{
-                if(e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down))return;
-                int next=(choices.IndexOf(choice)+(e.Key is Key.Left or Key.Up?-1:1)+choices.Count)%choices.Count;
-                choices[next].IsChecked=true;choices[next].Focus();e.Handled=true;
-            };
-            choices.Add(choice);levels.Children.Add(choice);
-        }
+        Segments? levels=null;
+        levels=Choices("TasksPriority",Priorities,draftPriority,()=>{draftPriority=levels!.Read();Sync();});
         var submit=Action("Створити заявку","TasksSubmit",async()=>{
             if(string.IsNullOrWhiteSpace(editor.Text)){editor.Focus();Report("Введіть опис заявки.");return;}
             var refs=draftRefs.Select(r=>new{r.ModuleId,r.EntityType,r.EntityId}).ToArray();
@@ -136,7 +179,7 @@ internal sealed partial class TicketPanel
         },true);
         form.Children.Add(Field("Опис заявки",editor));
         form.Children.Add(Muted("Введіть @ в описі, щоб додати посилання на об’єкт."));
-        form.Children.Add(suggestions);form.Children.Add(chips);form.Children.Add(Field("Пріоритет",levels));form.Children.Add(Row(submit,hint));
+        form.Children.Add(popup);form.Children.Add(chips);form.Children.Add(Field("Пріоритет",levels.View));form.Children.Add(Row(submit,hint));
         ShowReferences();Dispatcher.UIThread.Post(()=>editor.Focus());
     }
 }

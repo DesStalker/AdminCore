@@ -11,10 +11,10 @@ public sealed class TasksModule : IReferenceModule
     public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
     {
         ["list"] = List, ["get"] = Get, ["create"] = Create, ["update"] = Update,
-        ["comment"] = Comment, ["references"] = References, ["staff"] = StaffDirectory
+        ["comment"] = Comment, ["reference-menu"] = ReferenceMenu, ["references"] = References, ["staff"] = StaffDirectory
     };
     public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } =
-        new Dictionary<string, ModuleHandler> { ["tasks.prefill"] = Prefill };
+        new Dictionary<string, ModuleHandler> { ["tasks.prefill"] = Prefill, ["tasks.active-summary"] = ActiveSummary };
 
     private static readonly string[] Statuses = ["new", "in_progress", "completed"];
     private static readonly string[] Priorities = ["low", "normal", "high"];
@@ -63,11 +63,16 @@ public sealed class TasksModule : IReferenceModule
         if (priority != "") Choice(priority, Priorities);
         string search = Text(input, "query", 160);
         bool mine = input.TryGetProperty("mine", out var own) && own.ValueKind == JsonValueKind.True;
+        string scope = Text(input, "scope", 16);
+        if (scope == "") scope = mine ? "authored" : "all";
+        Choice(scope, ["all", "authored", "assigned", "unassigned"]);
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);
         await using var query = new NpgsqlCommand($"""
             SELECT {Columns} FROM tickets
-            WHERE (@all OR author_login=@actor) AND id < @before
+            WHERE (@staff OR author_login=@actor) AND id < @before
+                AND (@scope='all' OR (@scope='authored' AND author_login=@actor)
+                    OR (@scope='assigned' AND assignee=@actor) OR (@scope='unassigned' AND assignee IS NULL))
                 AND (@status='' OR status=@status) AND (@priority='' OR priority=@priority)
                 AND (@search='' OR id::text=ltrim(@search,'#') OR
                     strpos(lower(concat_ws(' ',description,author_login,author_name,assignee)),
@@ -77,7 +82,8 @@ public sealed class TasksModule : IReferenceModule
             ORDER BY id DESC LIMIT 51
             """, db);
         query.Parameters.AddWithValue("profile", false);
-        query.Parameters.AddWithValue("all", call.Actor.Allows("tasks.manage") && !mine);
+        query.Parameters.AddWithValue("staff", call.Actor.Allows("tasks.manage"));
+        query.Parameters.AddWithValue("scope", scope);
         query.Parameters.AddWithValue("actor", call.Actor.Username);
         query.Parameters.AddWithValue("status", status);
         query.Parameters.AddWithValue("priority", priority);
@@ -125,6 +131,45 @@ public sealed class TasksModule : IReferenceModule
     private static async Task<JsonElement> References(ModuleCall call, JsonElement input, CancellationToken ct) =>
         Json(await call.Broker.SearchReferencesAsync(Text(input, "query", 100), ct));
 
+    private static async Task<JsonElement> ReferenceMenu(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        string query = Text(input, "query", 100);
+        string module = Text(input, "moduleId", 64), type = Text(input, "entityType", 64);
+        var categories = call.Broker.ListReferenceProviders();
+        if (module != "" || type != "")
+        {
+            if (!categories.Any(c => c.ModuleId == module && c.EntityType == type))
+                throw new ModuleNotFoundException("Категорія недоступна.");
+            return Json(new { categories = Array.Empty<ReferenceProviderInfo>(),
+                items = await call.Broker.SearchReferencesAsync(query, module, type, ct) });
+        }
+        var matched = categories.Where(c => (c.CategoryName ?? c.DisplayName).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || c.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || c.EntityType.Contains(query, StringComparison.OrdinalIgnoreCase));
+        IReadOnlyList<ModuleReference> items = query.Length == 0 ? [] : await call.Broker.SearchReferencesAsync(query, ct);
+        return Json(new { categories = matched, items });
+    }
+
+    private static ReferenceKey Key(JsonElement input) => new(Text(input, "moduleId", 64, true),
+        Text(input, "entityType", 64, true), Text(input, "entityId", 200, true));
+
+    private static async Task<JsonElement> ActiveSummary(ModuleCall call, JsonElement input, CancellationToken ct)
+    {
+        var key = Key(input);
+        await call.Broker.ResolveReferenceAsync(key, ct);
+        await using var db = new NpgsqlConnection(call.ConnectionString);
+        await db.OpenAsync(ct);
+        // Array containment counts each ticket once even if an old snapshot repeats the same object.
+        await using var cmd = new NpgsqlCommand("""
+            SELECT count(*), count(DISTINCT author_login) FROM tickets
+            WHERE status IN ('new','in_progress') AND object_refs @> CAST(@reference AS jsonb)
+            """, db);
+        cmd.Parameters.AddWithValue("reference", Json(new[] { key }).GetRawText());
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        await row.ReadAsync(ct);
+        return Json(new { activeTickets = row.GetInt64(0), uniqueAuthors = row.GetInt64(1) });
+    }
+
     private static async Task<IReadOnlyList<ModuleReference>> ResolveReferences(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         if (input.ValueKind != JsonValueKind.Object) throw new ModuleInputException("Очікується JSON-об’єкт.");
@@ -138,8 +183,7 @@ public sealed class TasksModule : IReferenceModule
         var resolved = new List<ModuleReference>();
         foreach (var entry in refs.EnumerateArray())
         {
-            var key = new ReferenceKey(Text(entry, "moduleId", 64, true), Text(entry, "entityType", 64, true),
-                Text(entry, "entityId", 256, true));
+            var key = Key(entry);
             if (seen.Add(key)) resolved.Add(await call.Broker.ResolveReferenceAsync(key, ct));
         }
         return resolved;
@@ -190,19 +234,22 @@ public sealed class TasksModule : IReferenceModule
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var prior = await Lock(db, tx, id, expected, ct);
+        string priority = input.TryGetProperty("priority", out _) ? Choice(Text(input, "priority", 12, true), Priorities) : prior.Priority;
         if (assignee != prior.Assignee && assignee.Length > 0 &&
             !(await call.FindUsersAsync("tasks.manage", ct)).Any(x => x.Username == assignee))
             throw new ModuleInputException("Оберіть активного відповідального працівника зі списку.");
-        if (prior.Status != status || prior.Assignee != assignee)
+        if (prior.Status != status || prior.Assignee != assignee || prior.Priority != priority)
         {
             await using var update = new NpgsqlCommand("""
-                UPDATE tickets SET status=@status,assignee=NULLIF(@assignee,''),revision=revision+1,updated_at=now() WHERE id=@id
+                UPDATE tickets SET status=@status,priority=@priority,assignee=NULLIF(@assignee,''),revision=revision+1,updated_at=now() WHERE id=@id
                 """, db, tx);
             update.Parameters.AddWithValue("status", status);
+            update.Parameters.AddWithValue("priority", priority);
             update.Parameters.AddWithValue("assignee", assignee);
             update.Parameters.AddWithValue("id", id);
             await update.ExecuteNonQueryAsync(ct);
             if (prior.Status != status) await Log(db, tx, id, call.Actor, "status", prior.Status, status, ct);
+            if (prior.Priority != priority) await Log(db, tx, id, call.Actor, "priority", prior.Priority, priority, ct);
             if (prior.Assignee != assignee) await Log(db, tx, id, call.Actor, "assignee", prior.Assignee, assignee, ct);
         }
         await tx.CommitAsync(ct);
@@ -225,15 +272,15 @@ public sealed class TasksModule : IReferenceModule
         return Json(new { id });
     }
 
-    private static async Task<(string Status, string Assignee)> Lock(NpgsqlConnection db, NpgsqlTransaction tx,
+    private static async Task<(string Status, string Assignee, string Priority)> Lock(NpgsqlConnection db, NpgsqlTransaction tx,
         long id, long expected, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("SELECT status,assignee,revision FROM tickets WHERE id=@id FOR UPDATE", db, tx);
+        await using var command = new NpgsqlCommand("SELECT status,assignee,revision,priority FROM tickets WHERE id=@id FOR UPDATE", db, tx);
         command.Parameters.AddWithValue("id", id);
         await using var row = await command.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) throw new ModuleNotFoundException("Заявку не знайдено.");
         if (row.GetInt64(2) != expected) throw new ModuleConflictException("Заявку вже змінено. Оновіть картку.");
-        return (row.GetString(0), Optional(row, 1) ?? "");
+        return (row.GetString(0), Optional(row, 1) ?? "", row.GetString(3));
     }
 
     private static async Task Log(NpgsqlConnection db, NpgsqlTransaction tx, long id, ModuleActor actor,

@@ -62,7 +62,7 @@ def proof(args):
 
             def fingerprint():
                 for kind, expected in (("web", web), ("desktop", desktop)):
-                    h = {"Authorization":"Bearer " + actor, "X-AdminCore-Module-Version":version, "X-AdminCore-Desktop-Contract":"2"}
+                    h = {"Authorization":"Bearer " + actor, "X-AdminCore-Module-Version":version, "X-AdminCore-Desktop-Contract":str(tasks_manifest.get("desktopContract", 1))}
                     response = api.get(f"/api/modules/tasks/assets/{kind}", headers=h)
                     assert response.ok and response.body() == expected, f"Installed Tasks {kind} artifact differs"
                 assert hashlib.sha256(args.tasks.read_bytes()).hexdigest() == digest
@@ -90,7 +90,16 @@ def proof(args):
             tasks = page.locator("ac-tasks")
             tasks.get_by_role("button",name="Нова заявка").click()
             editor = tasks.get_by_label("Опис заявки")
-            editor.fill("Перевірка обладнання у @204")
+            editor.fill("Перевірка обладнання у @")
+            expect(tasks.get_by_role("option", name="Принтери", exact=True)).to_be_visible()
+            tasks.get_by_role("option", name="Приміщення", exact=True).click()
+            expect(tasks.get_by_role("button",name="До категорій")).to_be_visible()
+            editor.press("ArrowLeft")
+            expect(tasks.get_by_role("option",name="Приміщення",exact=True)).to_be_visible()
+            editor.press("Escape")
+            expect(tasks.get_by_role("listbox")).not_to_be_visible()
+            editor.press("End")
+            editor.press_sequentially("204")
             suggestion = tasks.get_by_role("option").filter(has_text="Лабораторія 204")
             expect(suggestion).to_be_visible()
             if args.screenshot:

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Tasks.Contracts;
@@ -12,7 +13,7 @@ internal sealed partial class TicketPanel
 {
     private readonly SolidColorBrush ink = new(), muted = new(), panel = new(), line = new(), wash = new(), accent = new();
     private readonly SolidColorBrush blue = new(), blueFill = new(), green = new(), greenFill = new();
-    private readonly SolidColorBrush amber = new(), amberFill = new(), red = new();
+    private readonly SolidColorBrush amber = new(), amberFill = new(), red = new(), redFill = new();
 
     private void ApplyPalette()
     {
@@ -22,7 +23,7 @@ internal sealed partial class TicketPanel
         Set(line,"#DEDAD8","#4B4149"); Set(wash,"#F6F5F2","#211D22"); Set(accent,"#852441","#F2A5BF");
         Set(blue,"#315B83","#AFD1FC"); Set(blueFill,"#EDF3FA","#2C3848"); Set(amber,"#795000","#F4CB79");
         Set(amberFill,"#FCF1D8","#463B26"); Set(green,"#2C6652","#9ED9BC"); Set(greenFill,"#E8F4EC","#293E35");
-        Set(red,"#962E49","#FFADC1"); Foreground=ink;
+        Set(red,"#962E49","#FFADC1"); Set(redFill,"#FAEAED","#49313B"); Foreground=ink;
     }
 
     private TextBlock Muted(string value) => new() { Text=value, Foreground=muted, FontSize=12, TextWrapping=TextWrapping.Wrap };
@@ -58,16 +59,56 @@ internal sealed partial class TicketPanel
 
     private Border Badge(string key,bool status)
     {
-        var (sign, color, background) = key switch
-        {
-            "new" => ("●",blue,blueFill), "in_progress" => ("◐",amber,amberFill), "completed" => ("✓",green,greenFill),
-            "high" => ("↑",red,null), "low" => ("↓",muted,null), _ => ("=",muted,null)
-        };
+        var (sign, color, background) = Semantic(key);
         var title=Choice(status?Statuses:Priorities,key);
         var text=new TextBlock {Text=sign+"  "+title, FontSize=12, FontWeight=FontWeight.SemiBold, Foreground=color};
         AutomationProperties.SetName(text,(status?"Статус · ":"Пріоритет · ")+title);
         return new Border {Background=background, Child=text, HorizontalAlignment=HorizontalAlignment.Left,
-            VerticalAlignment=VerticalAlignment.Center, Padding=new Thickness(status?6:2,3), CornerRadius=new CornerRadius(4)};
+            VerticalAlignment=VerticalAlignment.Center, Padding=new Thickness(6,3), CornerRadius=new CornerRadius(4)};
+    }
+
+    private (string Symbol, SolidColorBrush Color, SolidColorBrush Fill) Semantic(string key) => key switch
+    {
+        "new" => ("●",blue,blueFill), "in_progress" => ("◐",amber,amberFill), "completed" => ("✓",green,greenFill),
+        "high" => ("↑",red,redFill), "low" => ("↓",green,greenFill), _ => ("=",amber,amberFill)
+    };
+
+    private sealed record Segments(Control View, Func<string> Read, Action<string> Set);
+    private Segments Choices(string prefix, Option[] options, string initial, Action changed)
+    {
+        string selected=initial;
+        var row=new WrapPanel();
+        var buttons=new List<Button>();
+        void Set(string value)
+        {
+            selected=value;
+            for(int i=0;i<buttons.Count;i++)
+            {
+                var option=options[i];var b=buttons[i];var (glyph,color,fill)=Semantic(option.Value);
+                bool chosen=option.Value==value;
+                b.Content=new TextBlock{Text=glyph+"  "+option.Label+(chosen?"  ✓":""),Foreground=color,
+                    FontWeight=chosen?FontWeight.Bold:FontWeight.SemiBold};
+                b.Background=chosen?fill:panel;b.BorderBrush=chosen?color:line;
+                b.BorderThickness=new Thickness(chosen?2:1);
+                b.Padding=chosen?new Thickness(8,3):new Thickness(9,4);
+                AutomationProperties.SetHelpText(b,chosen?"Вибрано":"Обрати");
+            }
+        }
+        foreach(var option in options)
+        {
+            var b=new Button{MinHeight=32,CornerRadius=new CornerRadius(5),Margin=new Thickness(0,0,6,3)};
+            Identify(b,prefix+"-"+option.Value);AutomationProperties.SetName(b,option.Label);
+            void Pick(){Set(option.Value);changed();}
+            b.Click+=(_,_)=>Pick();
+            b.KeyDown+=(_,e)=>{
+                if(e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down))return;
+                int i=(buttons.IndexOf(b)+(e.Key is Key.Left or Key.Up?-1:1)+buttons.Count)%buttons.Count;
+                Set(options[i].Value);changed();buttons[i].Focus();e.Handled=true;
+            };
+            buttons.Add(b);row.Children.Add(b);
+        }
+        Set(initial);
+        return new(row,()=>selected,Set);
     }
 
     private Control QueueCells(Control identity, Control state, Control priority,Control owner, bool headings=false)
@@ -140,6 +181,7 @@ internal sealed partial class TicketPanel
         string summary=item.Kind switch
         {
             "created"=>"Створено заявку", "comment"=>"Коментар",
+            "priority"=>$"Пріоритет · {Choice(Priorities,item.Before)} → {Choice(Priorities,item.After)}",
             "status"=>$"Статус · {Choice(Statuses,item.Before)} → {Choice(Statuses,item.After)}",
             _=>$"Відповідальний · {item.Before??"Не призначено"} → {item.After??"Не призначено"}"
         };

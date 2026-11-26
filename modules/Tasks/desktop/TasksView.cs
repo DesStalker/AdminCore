@@ -34,17 +34,17 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
     private string filter = "";
     private string priorityFilter = "";
     private string queryText = "";
-    private bool mine;
+    private string scope = "all";
     private string draftText = "";
     private string draftPriority = "normal";
     private readonly List<TicketReference> draftRefs = [];
     private Func<CancellationToken,Task> refresh = _ => Task.CompletedTask;
     private Func<Task> onAccessChanged = () => Task.CompletedTask;
-    private (bool Create,bool Manage) visibleRights;
-    private (bool Create,bool Manage) Rights() => (client.Can("tasks.create"),client.Can("tasks.manage"));
+    private (bool Create,bool Manage,bool ShowCreate,bool ShowAuthored) visibleRights;
+    private (bool Create,bool Manage,bool ShowCreate,bool ShowAuthored) Rights() => (client.Can("tasks.create"),client.Can("tasks.manage"),client.IsFeatureVisible("tasks.create-entry"),client.IsFeatureVisible("tasks.authored-filter"));
     public Task RefreshAsync(CancellationToken cancellationToken) =>
         Rights()!=visibleRights ? onAccessChanged() : refresh(cancellationToken);
-    private sealed class EditDraft { public string? Status; public string? Assignee; public string Comment = ""; }
+    private sealed class EditDraft { public string? Status; public string? Priority; public string? Assignee; public string Comment = ""; }
     private readonly Dictionary<long, EditDraft> edits = [];
 
     public TicketPanel(IModuleClient client)
@@ -153,12 +153,15 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
     {
         var create=Action(draftText.Length>0||draftPriority!="normal"||draftRefs.Count>0?"Продовжити чернетку":"Нова заявка","TasksNew",
             ()=>{ CreateForm(); return Task.CompletedTask; },true);
-        int view=Start("Список заявок",client.Can("tasks.create")?[create]:[]);
+        int view=Start("Список заявок");
         var search=new TextBox { Text=queryText,Watermark="Номер, опис або ім’я",Width=224,MaxLength=160 };
         Identify(search,"TasksQuery");
         var status=Select("TasksStatusFilter",[new("","Усі статуси"),..Statuses],filter);
         var priority=Select("TasksPriorityFilter",[new("","Усі пріоритети"),..Priorities],priorityFilter);
-        area.Children.Add(Surface(Row(Field("Пошук",search),Field("Статус",status),Field("Пріоритет",priority)),10));
+        var filters=Row(Field("Пошук",search),Field("Статус",status),Field("Пріоритет",priority));
+        if(client.Can("tasks.create")&&client.IsFeatureVisible("tasks.create-entry"))filters.Children.Add(create);
+        create.VerticalAlignment=VerticalAlignment.Bottom;create.Margin=new Thickness(0,0,0,4);
+        area.Children.Add(Surface(filters,10));
         var tools=new WrapPanel();
         var count=Muted("");
         AutomationProperties.SetLiveSetting(count,AutomationLiveSetting.Polite);
@@ -169,12 +172,15 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
         toolbar.Children.Add(tools);
         if(client.Can("tasks.manage"))
         {
-            var scope=Select("TasksScope",[new("all","Усі заявки"),new("mine","Лише мої")],mine?"mine":"all");
-            AutomationProperties.SetName(scope,"Показати");
-            tools.Children.Add(scope);
-            scope.SelectionChanged+=async (_,_)=>{mine=Value(scope)=="mine";await Load(null);};
+            var scopes=new List<Option>{new("all","Усі доступні"),new("assigned","Призначені мені"),new("unassigned","Непризначені")};
+            if(client.IsFeatureVisible("tasks.authored-filter"))scopes.Add(new("authored","Створені мною"));
+            if(!scopes.Any(x=>x.Value==scope))scope="all";
+            var picker=Select("TasksScope",scopes.ToArray(),scope);
+            AutomationProperties.SetName(picker,"Показати");
+            tools.Children.Add(picker);
+            picker.SelectionChanged+=async (_,_)=>{scope=Value(picker);await Load(null);};
         }
-        else tools.Children.Add(Heading("Мої заявки",14));
+        else {scope="all";tools.Children.Add(Heading("Мої заявки",14));}
         var labels=new Border {Background=wash,Padding=new Thickness(11,6),
             Child=QueueCells(Muted("Заявка"),Muted("Статус"),Muted("Пріоритет"),Muted("Відповідальний"),true)};
         var queue=Stack(toolbar,labels,records,pages);queue.Spacing=0;
@@ -184,7 +190,7 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
             int stamp=++serial;queryText=(search.Text??"").Trim();
             try
             {
-                var data=await client.InvokeAsync<Page>("list",new {status=filter,priority=priorityFilter,query=queryText,mine,beforeId=before});
+                var data=await client.InvokeAsync<Page>("list",new {status=filter,priority=priorityFilter,query=queryText,scope,beforeId=before});
                 if(view!=generation||stamp!=serial)return;
                 if(before is null){records.Children.Clear();total=0;}
                 foreach(var t in data.Items) records.Children.Add(TicketRow(t));
