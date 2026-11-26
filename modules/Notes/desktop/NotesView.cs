@@ -21,7 +21,7 @@ public sealed record Note(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAt);
 
-internal sealed class NotesPanel : Grid
+internal sealed class NotesPanel : Grid, IRefreshableModuleView
 {
     private readonly IModuleClient client;
     private readonly TextBox input = new()
@@ -30,7 +30,6 @@ internal sealed class NotesPanel : Grid
         TextWrapping = TextWrapping.Wrap, Watermark = "Введіть текст нотатки"
     };
     private readonly Button save = new() { Content = "Зберегти" };
-    private readonly Button refresh = new() { Content = "Оновити список" };
     private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly StackPanel rows = new() { Spacing = 8 };
     private int revision;
@@ -45,7 +44,6 @@ internal sealed class NotesPanel : Grid
         AutomationProperties.SetAutomationId(input, "NotesText");
         AutomationProperties.SetName(input, "Текст нотатки");
         AutomationProperties.SetAutomationId(save, "NotesSave");
-        AutomationProperties.SetAutomationId(refresh, "NotesRefresh");
 
         var editor = new StackPanel { Spacing = 8 };
         editor.Children.Add(Heading("Нова нотатка"));
@@ -56,8 +54,6 @@ internal sealed class NotesPanel : Grid
         compose.Classes.Add("card");
 
         var header = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(refresh, Dock.Right);
-        header.Children.Add(refresh);
         header.Children.Add(Heading("Останні нотатки"));
         var scroll = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         AutomationProperties.SetAutomationId(scroll, "NotesList");
@@ -84,7 +80,6 @@ internal sealed class NotesPanel : Grid
             if ((e.NewSize.Width >= 760) != (e.PreviousSize.Width >= 760)) ArrangeSections(e.NewSize.Width);
         };
         AttachedToVisualTree += async (_, _) => await LoadAsync();
-        refresh.Click += async (_, _) => await LoadAsync();
         save.Click += async (_, _) => await SaveAsync();
     }
 
@@ -122,13 +117,14 @@ internal sealed class NotesPanel : Grid
         }
     }
 
-    private async Task LoadAsync()
+    public Task RefreshAsync(CancellationToken cancellationToken) => LoadAsync(cancellationToken);
+    private async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         var request = ++revision;
         Report("");
         try
         {
-            var notes = await client.InvokeAsync<Note[]>("list");
+            var notes = await client.InvokeAsync<Note[]>("list", cancellationToken: cancellationToken);
             if (revision != request) return;
             rows.Children.Clear();
             foreach (var item in notes)

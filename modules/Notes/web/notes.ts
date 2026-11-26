@@ -19,7 +19,7 @@ class NotesPanel extends HTMLElement implements AdminCoreModuleElement {
   private readonly timeFormat = new Intl.DateTimeFormat("uk-UA", {dateStyle: "medium", timeStyle: "short"});
 
   connectedCallback() {
-    this.panel.innerHTML = '<style>' + styles + '</style><h2>Нотатки</h2><div class="columns"><section class="compose"><form><label for="note-text">Нова нотатка</label><textarea id="note-text" maxlength="4000" required placeholder="Введіть текст нотатки"></textarea><div class="actions"><small>До 4000 символів</small><button class="save" type="submit">Зберегти</button></div></form></section><section class="journal"><header><h3>Останні нотатки</h3><button class="refresh" type="button">Оновити список</button></header><p class="error" role="alert"></p><div class="notes" aria-live="polite"></div></section></div>';
+    this.panel.innerHTML = '<style>' + styles + '</style><h2>Notes</h2><div class="columns"><section class="compose"><form><label for="note-text">Нова нотатка</label><textarea id="note-text" maxlength="4000" required placeholder="Введіть текст нотатки"></textarea><div class="actions"><small>До 4000 символів</small><button class="save" type="submit">Зберегти</button></div></form></section><section class="journal"><header><h3>Останні нотатки</h3></header><p class="error" role="alert"></p><div class="notes" aria-live="polite"></div></section></div>';
     this.panel.querySelector("form")!.addEventListener("submit", async event => {
       event.preventDefault();
       const textarea = this.panel.querySelector("textarea")!;
@@ -35,9 +35,11 @@ class NotesPanel extends HTMLElement implements AdminCoreModuleElement {
       } catch (e) { this.report(e); }
       finally { save.disabled = false; textarea.readOnly = false; }
     });
-    this.panel.querySelector(".refresh")!.addEventListener("click", () => void this.loadNotes());
+
     void this.loadNotes();
   }
+
+  refresh(): Promise<void> { return this.loadNotes(); }
 
   private async loadNotes() {
     const version = ++this.latestRequest;

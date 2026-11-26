@@ -15,27 +15,31 @@ internal sealed class ShellWindow : Window
     private readonly TextBox server = Input("Server", max: 2048);
     private readonly TextBox username = Input("Username", max: 64);
     private readonly TextBox password = Input("Password", max: 256);
-    private WorkspaceView? workspace;
-    private ServerSession? session;
+    private readonly DesktopApp app;
+
     private bool closed;
 
-    public ShellWindow(string? initialServer)
+    public ShellWindow(DesktopApp app, string? initialServer, string? message)
     {
+        this.app = app;
         Title = "AdminCore";
-        using (var icon = AssetLoader.Open(new Uri("avares://AdminCore.Desktop/Assets/AdminCore.ico")))
-            Icon = new WindowIcon(icon);
-        Width = 1220;
-        Height = 820;
-        MinWidth = 540;
-        MinHeight = 510;
+        using var icon = AssetLoader.Open(new Uri("avares://AdminCore.Desktop/Assets/AdminCore.ico"));
+        Icon = new WindowIcon(icon);
+        CanResize = false;
+        CanMaximize = false;
+        SystemDecorations = SystemDecorations.None;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        server.Text = initialServer;
+        var screen = Screens.Primary;
+        Width = Math.Min(820, (screen?.WorkingArea.Width ?? 1000) / (screen?.Scaling ?? 1));
+        Height = Math.Min(500, (screen?.WorkingArea.Height ?? 720) / (screen?.Scaling ?? 1));
+        var last = ClientPreferences.Read<LoginIdentity>("login");
+        server.Text = initialServer ?? last?.Server;
+        username.Text = last?.Username;
         server.Watermark = "https://";
         password.PasswordChar = '●';
-        Closed += (_, _) => { closed = true; workspace?.Dispose(); session?.Dispose(); };
-        ShowLogin();
+        Closed += (_, _) => closed = true;
+        ShowLogin(message);
     }
-
     internal static Button ThemeButton()
     {
         var b = Button("Змінити тему", "Theme", "theme", "flat", iconOnly: true);
@@ -45,15 +49,6 @@ internal sealed class ShellWindow : Window
 
     private void ShowLogin(string? message = null)
     {
-        workspace?.Dispose();
-        workspace = null;
-        session?.Dispose();
-        session = null;
-        password.Clear();
-        foreach (var field in new[] { server, username, password })
-            if (field.Parent is Panel parent)
-                parent.Children.Remove(field);
-
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
         var art = new Grid { ClipToBounds = true, Background = Brush.Parse("#572139") };
         art.Children.Add(new LoginArtwork());
@@ -63,18 +58,23 @@ internal sealed class ShellWindow : Window
         brand.VerticalAlignment = VerticalAlignment.Top;
         brand.Margin = new Thickness(42, 37);
         art.Children.Add(brand);
-        var platform = Text("Модульна платформа\nадміністрування", 33, weight: FontWeight.SemiBold);
-        platform.Foreground = Brushes.White;
-        platform.VerticalAlignment = VerticalAlignment.Bottom;
-        platform.Margin = new Thickness(42, 38);
-        art.Children.Add(platform);
+        void Drag(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        }
+        art.PointerPressed += Drag;
         Cell(layout, art, 0);
-
         var formArea = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var utility = ThemeButton();
-        utility.HorizontalAlignment = HorizontalAlignment.Right;
-        utility.Margin = new Thickness(18);
-        formArea.Children.Add(utility);
+        var caption = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 44, Background = Brushes.Transparent };
+        var dragHandle = Id(new Border { Background = Brushes.Transparent }, "LoginDrag");
+        dragHandle.PointerPressed += Drag;
+        caption.Children.Add(dragHandle);
+        var minimize = Button("Згорнути", "LoginMinimize", "minimize", "flat", true);
+        minimize.Click += (_, _) => WindowState = WindowState.Minimized;
+        var close = Button("Закрити", "LoginClose", "close", "flat", true);
+        close.Click += (_, _) => Close();
+        Cell(caption, Row(2, ThemeButton(), minimize, close), 1);
+        formArea.Children.Add(caption);
         var feedback = Feedback("LoginStatus");
         Report(feedback, message ?? "", message is not null);
         var compactBrand = Row(10, Mark(30), Text("AdminCore", 20, weight: FontWeight.SemiBold));
@@ -83,20 +83,20 @@ internal sealed class ShellWindow : Window
         submit.HorizontalContentAlignment = HorizontalAlignment.Center;
         submit.Height = 42;
         submit.IsDefault = true;
-        var form = Stack(17, compactBrand, Text("Вхід до системи", 30, weight: FontWeight.SemiBold),
+        var form = Stack(12, compactBrand, Text("Вхід до системи", 30, weight: FontWeight.SemiBold),
             Field("Адреса сервера", server), Field("Логін", username), Field("Пароль", password), feedback, submit);
         form.MaxWidth = 366;
-        form.Margin = new Thickness(26, 12, 26, 38);
+        form.Margin = new Thickness(26, 6, 26, 24);
         form.VerticalAlignment = VerticalAlignment.Center;
         var scroll = new ScrollViewer { Content = form, VerticalContentAlignment = VerticalAlignment.Center };
         Cell(formArea, scroll, 0, 1);
         Cell(layout, formArea, 1);
         void Fit(double w)
         {
-            bool large = w >= 840;
+            bool large = w >= 670;
             art.IsVisible = large;
             compactBrand.IsVisible = !large;
-            layout.ColumnDefinitions[0].Width = large ? new GridLength(.85, GridUnitType.Star) : new GridLength(0);
+            layout.ColumnDefinitions[0].Width = large ? new GridLength(.72, GridUnitType.Star) : new GridLength(0);
         }
         layout.SizeChanged += (_, e) => Fit(e.NewSize.Width);
         Fit(Bounds.Width > 0 ? Bounds.Width : Width);
@@ -120,10 +120,9 @@ internal sealed class ShellWindow : Window
                 if (closed)
                     return;
                 password.Clear();
-                session = pending;
+                ClientPreferences.Write("login", new LoginIdentity(pending.Origin.GetLeftPart(UriPartial.Authority), username.Text.Trim()));
+                app.OpenWorkspace(pending, beat);
                 pending = null;
-                workspace = new WorkspaceView(this, session, beat, ShowLogin);
-                Content = workspace;
             }
             catch (Exception ex) { Report(feedback, Friendly(ex), true); }
             finally { pending?.Dispose(); submit.IsEnabled = true; }

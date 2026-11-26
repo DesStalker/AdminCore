@@ -1,9 +1,10 @@
 {
   "id": "notes",
-  "name": "Нотатки",
-  "version": "1.2.0",
+  "name": "Notes",
+  "version": "1.2.1",
   "icon": "notebook",
   "apiVersion": 1,
+  "desktopContract": 2,
   "permission": "notes.use",
   "backend": "backend/Notes.Backend.dll",
   "backendType": "Notes.Backend.NotesModule",
@@ -13,5 +14,5 @@
   "desktopType": "Notes.Desktop.NotesView",
   "database": "database/init.sql",
   "capabilities": ["notes.count"],
-  "upgrades": {"1.0.0": "database/from-1.0.0.sql", "1.1.0": "database/from-1.0.0.sql"}
+  "upgrades": {"1.0.0": "database/from-1.0.0.sql", "1.1.0": "database/from-1.0.0.sql", "1.2.0": "database/from-1.0.0.sql"}
 }

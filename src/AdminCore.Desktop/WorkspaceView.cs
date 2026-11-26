@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using AdminCore.Desktop.Contracts;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -13,7 +14,7 @@ namespace AdminCore.Desktop;
 
 internal sealed class WorkspaceView : Grid, IDisposable
 {
-    private readonly ShellWindow owner;
+    private readonly Window owner;
     private readonly ServerSession session;
     private readonly Action<string?> signedOut;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(15) };
@@ -35,7 +36,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         VerticalContentAlignment = VerticalAlignment.Stretch
     }, "ModuleView");
     private readonly StackPanel rail = Stack(16);
-    private readonly Grid work = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+    private readonly Grid work = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*"), MaxWidth = 1320 };
     private readonly Grid heading = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 16) };
     private readonly StackPanel adminGroup = Stack(6);
     private readonly Button logout = Button("Вийти", "Logout", "logout", "flat", true);
@@ -44,10 +45,11 @@ internal sealed class WorkspaceView : Grid, IDisposable
     private string serverVersion;
     private string selected = "";
     private long revision;
-    private bool compact, polling, disposed;
+    private bool compact, polling, disposed, refreshPending;
+    private CancellationTokenSource pageScope = new();
     private string? connectionError;
 
-    public WorkspaceView(ShellWindow owner, ServerSession session, Heartbeat beat, Action<string?> signedOut)
+    public WorkspaceView(Window owner, ServerSession session, Heartbeat beat, Action<string?> signedOut)
     {
         this.owner = owner;
         this.session = session;
@@ -106,8 +108,13 @@ internal sealed class WorkspaceView : Grid, IDisposable
         Cell(crumb, new Glyph("home", 15), 0);
         Cell(crumb, breadcrumb, 1);
         Cell(top, crumb, 0);
-        var refresh = Button("Оновити меню", "RefreshModules", "refresh", "flat", true);
-        refresh.Click += async (_, _) => await Sync(true);
+        var refresh = Button("Оновити активний екран", "RefreshModules", "refresh", "flat", true);
+        refresh.Click += async (_, _) =>
+        {
+            refresh.IsEnabled = false;
+            try { await Sync(true); }
+            finally { refresh.IsEnabled = true; }
+        };
         connectionBadge.Child = connection;
         connectionBadge.Classes.Add("badge");
         AutomationProperties.SetLiveSetting(connection, AutomationLiveSetting.Polite);
@@ -200,6 +207,9 @@ internal sealed class WorkspaceView : Grid, IDisposable
     }
     private long Page(string key, string group, string name, Control? tag = null)
     {
+        pageScope.Cancel();
+        pageScope.Dispose();
+        pageScope = new CancellationTokenSource();
         selected = key;
         heading.IsVisible = key.StartsWith('@');
         title.Text = name;
@@ -247,6 +257,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
             Stack(2, Section(Display(profile)), Text(profile.Username, 13, "muted"))), Rule(),
             new AdaptivePair(Detail("Роль", profile.IsAdmin ? "Адміністратор платформи" : "Користувач"), Detail("Робоче місце", profile.Workplace)),
             new AdaptivePair(Detail("Контакти", profile.Contact), Detail("Примітки", profile.Notes)));
+        about.Children.Add(Stack(6, Text("Групи доступу", 12, "muted"), GroupBadges(profile.Groups ?? [])));
         var appearance = Button("Змінити оформлення", "ProfileTheme", "theme");
         appearance.Click += (_, _) => DesktopApp.SwitchTheme();
         var settings = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
@@ -293,8 +304,8 @@ internal sealed class WorkspaceView : Grid, IDisposable
     private async void Tick(object? sender, EventArgs e) => await Sync(false);
     private async Task Sync(bool manual)
     {
-        if (polling || disposed)
-            return;
+        if (disposed) return;
+        if (polling) { refreshPending |= manual; return; }
         polling = true;
         try
         {
@@ -304,10 +315,10 @@ internal sealed class WorkspaceView : Grid, IDisposable
             var old = entries.FirstOrDefault(m => m.Id == selected);
             bool catalogChanged = !entries.Select(m => (m.Id, m.Name, m.Version, m.DesktopSha256, m.Icon))
                 .SequenceEqual(beat.Modules.Select(m => (m.Id, m.Name, m.Version, m.DesktopSha256, m.Icon)));
-            bool profileChanged = profile.Revision != beat.Profile.Revision;
-            bool lostAdmin = profile.IsAdmin && !beat.Profile.IsAdmin;
-            bool lostModulePermission = old is not null && profile.Permissions.Except(beat.Profile.Permissions, StringComparer.Ordinal)
-                .Any(p => p.StartsWith(old.Id + ".", StringComparison.Ordinal));
+            bool rightsChanged = !profile.Grants.SequenceEqual(beat.Profile.Grants);
+            bool profileChanged = profile.Revision != beat.Profile.Revision || rightsChanged ||
+                !(profile.Groups ?? []).SequenceEqual(beat.Profile.Groups ?? []);
+            bool actorChanged = rightsChanged || profile.IsAdmin != beat.Profile.IsAdmin;
             profile = beat.Profile;
             entries = beat.Modules;
             serverVersion = beat.ServerVersion;
@@ -333,10 +344,24 @@ internal sealed class WorkspaceView : Grid, IDisposable
             else if (selected == "@home" && (catalogChanged || profileChanged || manual))
                 ShowHome();
             else if (active is not null && old is not null &&
-                (lostAdmin || lostModulePermission || active.Version != old.Version || active.DesktopSha256 != old.DesktopSha256))
+                (active.Version != old.Version || active.DesktopSha256 != old.DesktopSha256 ||
+                 actorChanged && body.Content is not IRefreshableModuleView))
                 await OpenModule(active.Id, null);
+            else if ((manual || active is not null && (actorChanged || catalogChanged)) && body.Content is IRefreshableModuleView view)
+            {
+                var token = pageScope.Token;
+                try
+                {
+                    await view.RefreshAsync(token);
+                    if (manual && !token.IsCancellationRequested) Report(feedback, "");
+                }
+                catch (Exception e) when (e is not RestrictedAccessException)
+                {
+                    if (!token.IsCancellationRequested) Report(feedback, ShellWindow.Friendly(e), true);
+                }
+            }
             else if (manual)
-                Report(feedback, "Меню оновлено.");
+                Report(feedback, "Дані платформи оновлено.");
             // Unrelated catalog and profile revisions leave the same Control and its form fields mounted.
         }
         catch (RestrictedAccessException e)
@@ -362,11 +387,17 @@ internal sealed class WorkspaceView : Grid, IDisposable
                 Report(feedback, connectionError, true);
             }
         }
-        finally { polling = false; }
+        finally
+        {
+            polling = false;
+            if (refreshPending && !disposed) { refreshPending = false; await Sync(true); }
+        }
     }
     public void Dispose()
     {
         disposed = true;
+        pageScope.Cancel();
+        pageScope.Dispose();
         revision++;
         timer.Stop();
         timer.Tick -= Tick;

@@ -17,6 +17,6 @@
     <Copy SourceFiles="obj/web/notes.js" DestinationFolder="$(Stage)/web" />
     <Copy SourceFiles="database/init.sql" DestinationFolder="$(Stage)/database" />
     <Copy SourceFiles="database/from-1.0.0.sql" DestinationFolder="$(Stage)/database" />
-    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Notes-1.2.0.acmod" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Notes-1.2.1.acmod" Overwrite="true" />
   </Target>
 </Project>

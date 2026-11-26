@@ -14,6 +14,9 @@
           <SolidColorBrush x:Key="AcWash">#F7F4F5</SolidColorBrush>
           <SolidColorBrush x:Key="AcSuccess">#24674B</SolidColorBrush>
           <SolidColorBrush x:Key="AcDanger">#A6333F</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDangerFill">#FBE8E8</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWarn">#895513</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWarnFill">#FBF0D8</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#E8F3EB</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
@@ -28,6 +31,9 @@
           <SolidColorBrush x:Key="AcWash">#322C34</SolidColorBrush>
           <SolidColorBrush x:Key="AcSuccess">#A1DAB8</SolidColorBrush>
           <SolidColorBrush x:Key="AcDanger">#FFACB5</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDangerFill">#492C35</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWarn">#F6CB85</SolidColorBrush>
+          <SolidColorBrush x:Key="AcWarnFill">#443927</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#294035</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
@@ -113,6 +119,12 @@
   <Style Selector="TextBlock.accent"><Setter Property="Foreground" Value="{DynamicResource AcAccent}"/></Style>
   <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{DynamicResource AcSuccess}"/></Style>
   <Style Selector="TextBlock.danger"><Setter Property="Foreground" Value="{DynamicResource AcDanger}"/></Style>
+  <Style Selector="TextBlock.warning"><Setter Property="Foreground" Value="{DynamicResource AcWarn}"/></Style>
+  <Style Selector="Button.good, Button.good local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcSuccess}"/></Style>
+  <Style Selector="Button.danger local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcDanger}"/></Style>
+  <Style Selector="Border.badge.danger"><Setter Property="Background" Value="{DynamicResource AcDangerFill}"/></Style>
+  <Style Selector="Border.badge.warning"><Setter Property="Background" Value="{DynamicResource AcWarnFill}"/></Style>
+  <Style Selector="ScrollViewer"><Setter Property="AllowAutoHide" Value="False"/></Style>
   <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="10.5"/><Setter Property="LetterSpacing" Value="1.2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
   <Style Selector="local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
   <Style Selector="Button.primary local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcAccentInk}"/></Style>

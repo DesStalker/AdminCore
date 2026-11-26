@@ -115,10 +115,26 @@ internal static class Atelier
 
     public static void Report(TextBlock feedback, string message, bool error = false)
     {
+        feedback.Classes.Set("good", false);
         feedback.Classes.Set("danger", error);
         feedback.Classes.Set("muted", !error);
         feedback.Text = message;
         feedback.IsVisible = message.Length > 0;
+    }
+
+    public static void Success(TextBlock feedback, string message)
+    {
+        Report(feedback, message);
+        feedback.Classes.Set("muted", false);
+        feedback.Classes.Set("good", true);
+    }
+
+    public static Border StatusBadge(string caption, string state)
+    {
+        var badge = Badge(caption, state == "good");
+        badge.Classes.Set(state, true);
+        if (badge.Child is TextBlock text) { text.Classes.Set("muted", false); text.Classes.Set(state, true); }
+        return badge;
     }
 
     public static Button Button(string title, string id, string glyph = "", string? style = null, bool iconOnly = false)
@@ -184,6 +200,30 @@ internal static class Atelier
         return box;
     }
 
+    public static Control GroupBadges(IEnumerable<GroupTag> groups)
+    {
+        var tags = new WrapPanel();
+        foreach (var group in groups)
+        {
+            var dot = new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(Color.TryParse(group.Color, out var c) ? c : Colors.Gray)
+            };
+            var chip = new Border
+            {
+                Child = Row(6, dot, Text(group.Name, 12)),
+                Padding = new Thickness(7, 3),
+                Margin = new Thickness(0, 0, 5, 3)
+            };
+            chip.Classes.Add("badge");
+            tags.Children.Add(chip);
+        }
+        return tags.Children.Count == 0 ? Text("Без груп", 13, "muted") : tags;
+    }
+
     public static void Cell(Grid parent, Control child, int col, int row = 0)
     {
         Grid.SetColumn(child, col);
@@ -215,6 +255,8 @@ internal sealed class Glyph : TemplatedControl
         ["logout"] = "M10,4 H4 V20 H10 M9,12 H21 M16,7 L21,12 L16,17",
         ["refresh"] = "M20,9 A8,8 0 0 0 5,7 L3,10 M3,5 V10 H8 M4,15 A8,8 0 0 0 19,17 L21,14 M21,19 V14 H16",
         ["plus"] = "M12,4 V20 M4,12 H20",
+        ["minimize"] = "M5,12 H19",
+        ["close"] = "M5,5 L19,19 M19,5 L5,19",
         ["right"] = "M9,5 L16,12 L9,19",
         ["upload"] = "M12,16 V3 M7,8 L12,3 L17,8 M4,16 V21 H20 V16",
         ["arrow"] = "M4,12 H20 M14,6 L20,12 L14,18",

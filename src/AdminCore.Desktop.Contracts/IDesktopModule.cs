@@ -9,6 +9,12 @@ public interface IDesktopModule
     Control CreateView(IModuleClient client);
 }
 
+/// <summary>Optional on the visual returned by CreateView. Reload the current screen in place.</summary>
+public interface IRefreshableModuleView
+{
+    Task RefreshAsync(CancellationToken cancellationToken);
+}
+
 public interface IModuleClient
 {
     JsonElement? Context => null;

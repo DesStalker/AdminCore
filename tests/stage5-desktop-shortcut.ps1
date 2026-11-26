@@ -23,7 +23,10 @@ function Until($probe,$errorText){
     do{$found=& $probe;if($found){return $found};Start-Sleep -Milliseconds 150}while([datetime]::UtcNow -lt $deadline)
     throw $errorText
 }
-function Id($id){$window.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,$id)))}
+function Id($id){
+    $window=$ae::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$pidFilter)
+    if($window){try{$window.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,$id)))}catch [Windows.Automation.ElementNotAvailableException]{}}
+}
 function Control($id){Until {Id $id} "No native control $id"}
 function Click($id){(Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
 function Fill($id,$value){(Control $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)}

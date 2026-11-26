@@ -31,7 +31,17 @@ function Find-Control($root, $property, [string] $value) {
     throw "Native control did not appear: $value"
 }
 function Find-Id([string] $id) {
-    Find-Control $window $element::AutomationIdProperty $id
+    $condition=New-Object Windows.Automation.PropertyCondition($element::AutomationIdProperty,$id)
+    $deadline=[datetime]::UtcNow.AddSeconds($deadlineSeconds)
+    do {
+        $active=$element::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$processCondition)
+        if ($active) {
+            try {$control=$active.FindFirst($descendants,$condition);if($control){return $control}}
+            catch [Windows.Automation.ElementNotAvailableException] { }
+        }
+        Start-Sleep -Milliseconds 150
+    } while ([datetime]::UtcNow -lt $deadline -and !$process.HasExited)
+    throw "Native control did not appear: $id"
 }
 function Set-Field($control, [string] $value) {
     $pattern = $control.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -131,7 +141,7 @@ try {
         Set-Field (Find-Id 'NotesText') $NewText
         Invoke-Button 'NotesSave'
         Assert-Record $NewText
-        Invoke-Button 'NotesRefresh'
+        Invoke-Button 'RefreshModules'
         Assert-Record $NewText
         Write-Output 'PASS Native component submitted and displayed the new record'
     }

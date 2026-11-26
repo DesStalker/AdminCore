@@ -17,6 +17,24 @@ internal static class Program
 
 public sealed class DesktopApp : Application
 {
+    private IClassicDesktopStyleApplicationLifetime Lifetime => (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+    internal void OpenLogin(string? address = null, string? feedback = null)
+    {
+        var previous = Lifetime.MainWindow;
+        var login = new ShellWindow(this, address, feedback);
+        Lifetime.MainWindow = login;
+        if (previous is null) return; // The desktop lifetime shows its initial window.
+        login.Show();
+        previous.Close();
+    }
+    internal void OpenWorkspace(ServerSession session, Heartbeat beat)
+    {
+        var previous = Lifetime.MainWindow;
+        var window = new WorkWindow(this, session, beat);
+        Lifetime.MainWindow = window;
+        window.Show();
+        previous?.Close();
+    }
     public override void Initialize()
     {
         RequestedThemeVariant = ThemeVariant.Light;
@@ -53,7 +71,7 @@ public sealed class DesktopApp : Application
             string[] args = desktop.Args ?? [];
             int index = Array.IndexOf(args, "--server");
             string? url = index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
-            desktop.MainWindow = new ShellWindow(url);
+            OpenLogin(url);
         }
         base.OnFrameworkInitializationCompleted();
     }

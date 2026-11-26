@@ -11,8 +11,12 @@ internal sealed record ModuleInfo(string Id, string Name, string Version, int Ap
     string? Icon = null);
 
 internal sealed record SignedInUser(string Token, string Username, bool IsAdmin, int ApiVersion);
+internal sealed record GroupTag(string Id, string Name, string Color);
 internal sealed record UserProfile(string Username, bool IsAdmin, string[] Permissions, string DisplayName, string Workplace,
-    string Contact, string Notes, bool Active, long Revision);
+    string Contact, string Notes, bool Active, long Revision, string[]? GroupIds = null, string[]? EffectivePermissions = null, GroupTag[]? Groups = null)
+{
+    public string[] Grants => EffectivePermissions ?? Permissions;
+}
 internal sealed record Heartbeat(int ApiVersion, string ServerVersion, UserProfile Profile, ModuleInfo[] Modules);
 
 internal sealed class RestrictedAccessException() : HttpRequestException(
@@ -52,6 +56,7 @@ internal sealed class ServerSession : IDisposable
             Timeout = TimeSpan.FromSeconds(30)
         };
         http.DefaultRequestHeaders.Add("X-AdminCore-Api", ApiVersion.ToString());
+        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "2");
     }
 
     public async Task<SignedInUser> LoginAsync(string username, string password)
@@ -91,8 +96,8 @@ internal sealed class ServerSession : IDisposable
     {
         using var request = new HttpRequestMessage(method, relativePath) { Content = content };
         if (headers is not null)
-        foreach (var (name, value) in headers)
-            request.Headers.Add(name, value);
+            foreach (var (name, value) in headers)
+                request.Headers.Add(name, value);
         using var response = await http.SendAsync(request);
         await EnsureSuccessAsync(response, default);
         if (response.StatusCode == System.Net.HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
@@ -139,7 +144,7 @@ internal sealed class ServerSession : IDisposable
     private sealed class ModuleClient(ServerSession session, ModuleInfo module, JsonElement? context) : IModuleClient
     {
         public JsonElement? Context => context;
-        public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Permissions.Contains(permission));
+        public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Grants.Contains(permission));
         public bool HasCapability(string moduleId, string capability) => session.available.FirstOrDefault(m => m.Id == moduleId) is { } target &&
             target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability, target.Permission));
         public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId, data.Clone())
