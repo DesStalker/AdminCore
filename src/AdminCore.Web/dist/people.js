@@ -1,4 +1,5 @@
 import { action, dialog, element, icon, initials, json, message, } from "./ui.js";
+import { groupTag, permissionRows } from "./groups.js";
 function input(parent, title, value = "", type = "text") {
     const label = element("label", title);
     const field = element("input");
@@ -31,13 +32,14 @@ function identity(p) {
         copy.append(element("small", "@" + p.username));
     head.append(copy);
     if (p)
-        head.append(element("span", p.active ? "Активний" : "Деактивовано", "badge " + (p.active ? "good" : "quiet")));
+        head.append(element("span", p.active ? "Активний" : "Деактивовано", "badge " + (p.active ? "good" : "bad")));
     return head;
 }
 export async function accountsPanel(body, request) {
-    const [users, groups] = await Promise.all([
+    const [users, modules, groups] = await Promise.all([
         request("/api/admin/users").then((r) => r.json()),
         request("/api/admin/modules").then((r) => r.json()),
+        request("/api/admin/groups").then((r) => r.json()),
     ]);
     const layout = element("div", "", "people-layout"), directory = element("section", "", "directory"), form = element("form", "", "user-form surface");
     const toolbar = element("div", "", "section-bar");
@@ -58,6 +60,8 @@ export async function accountsPanel(body, request) {
     layout.append(directory, form);
     body.replaceChildren(toolbar, layout);
     let selected;
+    let dirty = false;
+    form.addEventListener("input", () => (dirty = true));
     let activeTab = "Профіль";
     function drawList() {
         links.replaceChildren();
@@ -87,6 +91,7 @@ export async function accountsPanel(body, request) {
         count.textContent = String(users.length);
     }
     function select(user) {
+        dirty = false;
         selected = user?.username;
         drawList();
         form.replaceChildren(identity(user));
@@ -131,42 +136,102 @@ export async function accountsPanel(body, request) {
         const active = toggle(accountStatus, "Активний обліковий запис", user?.active ?? true);
         active.disabled = !user;
         const admin = toggle(accountStatus, "Адміністратор платформи", user?.isAdmin ?? false, "Повний доступ до налаштувань, користувачів і модулів.");
+        const assignments = element("fieldset", "", "grant-group");
+        assignments.append(element("legend", "Групи доступу"));
+        const tags = element("div", "", "group-tags");
+        const assigned = new Set(user?.groupIds ?? []);
+        const picker = element("div", "", "group-picker");
+        const choose = element("select");
+        choose.setAttribute("aria-label", "Додати до групи");
+        const add = action("Додати", "button", () => {
+            if (choose.value) {
+                assigned.add(choose.value);
+                dirty = true;
+                drawMembership();
+            }
+        });
+        picker.append(choose, add);
+        assignments.append(tags, picker);
+        fieldsPane.append(assignments);
+        function drawMembership() {
+            tags.replaceChildren();
+            for (const g of groups.filter((g) => assigned.has(g.id))) {
+                const tag = groupTag(g);
+                const drop = action("×", "remove-tag", () => {
+                    assigned.delete(g.id);
+                    dirty = true;
+                    drawMembership();
+                });
+                drop.setAttribute("aria-label", "Вилучити з групи " + g.name);
+                tag.append(drop);
+                tags.append(tag);
+            }
+            if (!tags.childElementCount)
+                tags.append(element("small", "Без груп", "muted"));
+            choose.replaceChildren();
+            for (const g of groups.filter((g) => !assigned.has(g.id)))
+                choose.append(new Option(g.name, g.id));
+            picker.hidden = !choose.options.length;
+            showSources();
+        }
         const grants = new Map();
-        for (const g of groups.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
+        const sources = new Map();
+        rightsPane.append(element("p", "Перемикачі задають індивідуальні дозволи. Під кожною дією показано підсумковий доступ і групи, з яких він походить.", "muted"));
+        function showSources() {
+            const inherited = groups.filter((g) => assigned.has(g.id));
+            const includes = (p) => grants.get(p)?.checked ||
+                inherited.some((g) => g.permissions.includes(p));
+            for (const mod of modules)
+                for (const { id } of permissionRows(mod)) {
+                    const target = sources.get(id);
+                    if (!target)
+                        continue;
+                    const on = admin.checked || (includes(mod.permission) && includes(id));
+                    const via = inherited
+                        .filter((g) => g.permissions.includes(id))
+                        .map((g) => g.name);
+                    const labels = [
+                        ...(admin.checked ? ["Адміністратор"] : []),
+                        ...(grants.get(id)?.checked ? ["Індивідуально"] : []),
+                        ...via,
+                    ];
+                    target.textContent =
+                        (on ? "Доступ є" : "Доступу немає") +
+                            (labels.length ? " · " + labels.join(", ") : "");
+                    target.className = on ? "grant-origin effective" : "grant-origin";
+                }
+        }
+        admin.addEventListener("change", showSources);
+        for (const g of modules.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
             const group = element("fieldset", "", "grant-group"), legend = element("legend", g.name);
             legend.insertAdjacentHTML("afterbegin", icon(g.icon ?? "module", 17));
             group.append(legend);
             rightsPane.append(group);
-            const names = new Set([
-                g.permission,
-                ...Object.values(g.actionPermissions),
-                ...Object.values(g.capabilityPermissions),
-            ]);
-            const words = {
-                view: "Перегляд",
-                use: "Використання",
-                create: "Створення",
-                manage: "Керування",
-                ingest: "Приймання телеметрії",
-            };
-            for (const perm of names) {
+            const operations = permissionRows(g);
+            for (const { id: perm, title } of operations) {
                 const base = perm === g.permission;
-                const f = toggle(group, base ? "Доступ до модуля" : (words[perm.split(".").at(-1)] ?? perm), user?.permissions.includes(perm) ?? false, perm);
+                const f = toggle(group, title, user?.permissions.includes(perm) ?? false, perm);
                 f.title = perm;
                 f.dataset.permission = perm;
                 if (base)
                     f.closest("label").classList.add("grant-base");
                 grants.set(perm, f);
+                const source = element("small");
+                f.closest("label").querySelector(".row-copy").append(source);
+                sources.set(perm, source);
                 f.onchange = () => {
-                    if (f.checked)
+                    const inheritedBase = groups.some((x) => assigned.has(x.id) && x.permissions.includes(g.permission));
+                    if (f.checked && !inheritedBase)
                         grants.get(g.permission).checked = true;
-                    else if (base)
-                        for (const p of names)
-                            grants.get(p).checked = false;
+                    else if (!f.checked && base && !inheritedBase)
+                        for (const { id } of operations)
+                            grants.get(id).checked = false;
+                    showSources();
                 };
             }
         }
-        if (!groups.length)
+        drawMembership();
+        if (!modules.length)
             rightsPane.append(element("p", "Встановіть модуль, щоб призначити дозволи.", "empty"));
         const footer = element("div", "", "form-footer");
         const status = element("p", "", "notice");
@@ -192,6 +257,7 @@ export async function accountsPanel(body, request) {
                 isAdmin: admin.checked,
                 active: active.checked,
                 permissions,
+                groupIds: [...assigned],
                 revision: user?.revision,
                 password: pwd.value || undefined,
             };
@@ -205,8 +271,18 @@ export async function accountsPanel(body, request) {
                     drawList();
                     return;
                 }
-                select(users.find((p) => p.username === login.value.toLowerCase()));
-                form.querySelector("[role=status]").textContent = "Збережено.";
+                const saved = users.find((p) => p.username === login.value.toLowerCase());
+                if (saved && user) {
+                    user = saved;
+                    form.firstElementChild.replaceWith(identity(saved));
+                    dirty = false;
+                    drawList();
+                }
+                else
+                    select(saved);
+                const result = form.querySelector("[role=status]");
+                result.textContent = "Збережено.";
+                result.classList.add("saved");
             }
             catch (err) {
                 status.textContent = message(err);
@@ -218,6 +294,24 @@ export async function accountsPanel(body, request) {
     }
     search.oninput = drawList;
     select(users.find((u) => u.active && !u.isAdmin) ?? users[0]);
+    return async () => {
+        const [fresh, roles, catalog] = await Promise.all([
+            request("/api/admin/users").then((r) => r.json()),
+            request("/api/admin/groups").then((r) => r.json()),
+            request("/api/admin/modules").then((r) => r.json()),
+        ]);
+        if (!body.isConnected)
+            return;
+        users.splice(0, users.length, ...fresh);
+        groups.splice(0, groups.length, ...roles);
+        modules.splice(0, modules.length, ...catalog);
+        drawList();
+        if (!dirty)
+            select(users.find((u) => u.username === selected));
+        else
+            form.querySelector("[role=status]").textContent =
+                "Каталог оновлено. Чернетку збережено.";
+    };
 }
 export async function profilePanel(body, request) {
     const p = await (await request("/api/profile")).json();
@@ -232,6 +326,12 @@ export async function profilePanel(body, request) {
         ["Сервер", location.host],
     ])
         dl.append(element("dt", key), element("dd", value || "Не вказано"));
+    const tags = element("div", "", "group-tags");
+    for (const g of p.groups ?? [])
+        tags.append(groupTag(g));
+    if (!tags.childElementCount)
+        tags.append(element("small", "Без груп", "muted"));
+    dl.append(element("dt", "Групи доступу"), tags);
     box.append(identity(p), dl);
     body.replaceChildren(box);
 }
@@ -244,6 +344,7 @@ export async function settingsPanel(body, request, renamed) {
     const form = element("form", "", "surface settings-card");
     form.append(element("h2", "Назва робочого простору"));
     const value = input(form, "Назва платформи", settings.platformName);
+    let savedName = settings.platformName;
     value.required = true;
     value.maxLength = 100;
     const status = element("p", "", "notice");
@@ -256,6 +357,8 @@ export async function settingsPanel(body, request, renamed) {
         try {
             await request("/api/admin/settings/platform-name", json("PUT", { value: value.value }));
             renamed(value.value.trim());
+            savedName = value.value.trim();
+            value.value = savedName;
             status.textContent = "Збережено.";
         }
         catch (err) {
@@ -302,4 +405,16 @@ export async function settingsPanel(body, request, renamed) {
     };
     panel.append(form, section);
     body.replaceChildren(panel);
+    return async () => {
+        const [latest, policy] = await Promise.all([
+            request("/api/settings").then((r) => r.json()),
+            request("/api/admin/access").then((r) => r.json()),
+        ]);
+        if (!body.isConnected)
+            return;
+        if (value.value === savedName)
+            value.value = latest.platformName;
+        savedName = latest.platformName;
+        enabled.checked = policy.restricted;
+    };
 }

@@ -5,6 +5,7 @@ import {
   Profile,
 } from "./people.js";
 import { catalogPanel } from "./catalog.js";
+import { groupsPanel } from "./groups.js";
 import {
   action,
   brand,
@@ -43,6 +44,7 @@ class AdminCoreShell extends HTMLElement {
   private view = "";
   private generation = 0;
   private polling = false;
+  private refreshAdmin?: () => Promise<void>;
   private profile?: Profile;
   private workspaceName = "Робочий простір";
   private timer = 0;
@@ -156,7 +158,7 @@ class AdminCoreShell extends HTMLElement {
       const next = this.modules.find((m) => m.id === this.view);
       if (
         (old && !next) ||
-        (["@admin", "@users", "@settings"].includes(this.view) &&
+        (["@admin", "@users", "@groups", "@settings"].includes(this.view) &&
           !session.isAdmin)
       ) {
         await this.openDefault();
@@ -255,7 +257,7 @@ class AdminCoreShell extends HTMLElement {
       this.modules.some((m) => m.id === prefer) ||
       prefer === "@profile" ||
       (this.session?.isAdmin &&
-        ["@admin", "@users", "@settings"].includes(prefer))
+        ["@admin", "@users", "@groups", "@settings"].includes(prefer))
     )
       await this.open(prefer);
     else if (this.modules.length) await this.openModule(this.modules[0]);
@@ -280,7 +282,32 @@ class AdminCoreShell extends HTMLElement {
       '<div class="nav-region"></div><div class="rail-footer"></div></aside><button class="scrim" aria-label="Закрити меню"></button><div class="workspace"><header class="topbar"><button class="icon-button menu-toggle" aria-label="Меню" aria-controls="rail" aria-expanded="false">' +
       icon("menu") +
       '</button><div class="crumb"><span></span><b aria-hidden="true">/</b><strong></strong></div><span class="connection" data-online="true">Підключено</span></header><main class="content"><div class="page-head"><h1></h1></div><p class="feedback" role="alert"></p><div class="body"></div></main></div></div>';
-    this.querySelector(".topbar")!.append(this.themeButton());
+    const refresh = action(
+      "",
+      "icon-button",
+      async () => {
+        if (refresh.disabled) return;
+        const before = this.generation;
+        refresh.disabled = true;
+        try {
+          await this.heartbeat();
+          if (before !== this.generation || !this.session) return;
+          const panel = this.querySelector(".body")
+            ?.firstElementChild as AdminCoreModuleElement | null;
+          if (this.refreshAdmin) await this.refreshAdmin();
+          else if (this.view.startsWith("@")) await this.open(this.view);
+          else if (panel?.refresh) await panel.refresh();
+        } catch (error) {
+          if (before === this.generation) this.feedback(error);
+        } finally {
+          refresh.disabled = false;
+        }
+      },
+      "refresh",
+    );
+    refresh.title = "Оновити поточний екран";
+    refresh.setAttribute("aria-label", refresh.title);
+    this.querySelector(".topbar")!.append(refresh, this.themeButton());
     this.querySelector<HTMLButtonElement>(".menu-toggle")!.onclick = () =>
       this.drawer(true);
     this.querySelector<HTMLButtonElement>(".scrim")!.onclick = () =>
@@ -331,6 +358,7 @@ class AdminCoreShell extends HTMLElement {
     if (this.session!.isAdmin) {
       const admin = group("Адміністрування");
       add(admin, "@users", "Користувачі та дозволи", "people");
+      add(admin, "@groups", "Групи доступу", "shield");
       add(admin, "@admin", "Керування модулями", "layers");
       add(admin, "@settings", "Налаштування системи", "settings");
     }
@@ -377,6 +405,7 @@ class AdminCoreShell extends HTMLElement {
     });
   }
   private startView(id: string, title: string) {
+    this.refreshAdmin = undefined;
     this.generation++;
     this.view = id;
     if (id) localStorage.setItem(this.lastViewKey(), id);
@@ -418,6 +447,7 @@ class AdminCoreShell extends HTMLElement {
       "@profile": "Мій профіль",
       "@admin": "Керування модулями",
       "@users": "Користувачі та дозволи",
+      "@groups": "Групи доступу",
       "@settings": "Налаштування системи",
     };
     if (
@@ -428,20 +458,26 @@ class AdminCoreShell extends HTMLElement {
     const body = this.startView(id, names[id]);
     const request = this.request.bind(this);
     try {
-      if (id === "@users") await accountsPanel(body, request);
+      if (id === "@users") {
+        const refresh = await accountsPanel(body, request);
+        if (body.isConnected) this.refreshAdmin = refresh;
+      }
+      if (id === "@groups") await groupsPanel(body, request);
       if (id === "@profile") await profilePanel(body, request);
-      if (id === "@settings")
-        await settingsPanel(body, request, (name) => {
+      if (id === "@settings") {
+        const refresh = await settingsPanel(body, request, (name) => {
           this.workspaceName = name === "AdminCore" ? "Робочий простір" : name;
           this.navigation();
         });
+        if (body.isConnected) this.refreshAdmin = refresh;
+      }
       if (id === "@admin")
-        await catalogPanel(body, request, async () => {
+        await catalogPanel(body, request, async (reload = true) => {
           this.modules = this.sorted(
             await (await request("/api/modules")).json(),
           );
           this.navigation();
-          if (body.isConnected) await this.open("@admin");
+          if (reload && body.isConnected) await this.open("@admin");
         });
     } catch (error) {
       if (body.isConnected) this.feedback(error);

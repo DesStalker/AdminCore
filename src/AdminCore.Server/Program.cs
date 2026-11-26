@@ -101,7 +101,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.0" });
+    minApiVersion = 1, version = "2.1.1" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -123,7 +123,7 @@ IEnumerable<ModuleInfo> Catalog(HttpContext h) => kernel.List().Where(m => m.Ava
 ModuleActor Actor(HttpContext h)
 {
     var a = Current(h);
-    return new(a.Username,a.IsAdmin,a.Permissions,a.DisplayName,a.Workplace,a.Contact,a.Notes, (permission,ct) =>
+    return new(a.Username,a.IsAdmin,a.EffectivePermissions,a.DisplayName,a.Workplace,a.Contact,a.Notes, (permission,ct) =>
     {
         var module = kernel.List().FirstOrDefault(m => m.Available && m.Enabled &&
             m.ActionPermissions.Values.Contains(permission) && a.Allows(m.Permission) && a.Allows(permission));
@@ -138,12 +138,14 @@ string? ModuleVersion(HttpContext h,string id)
     return h.Request.Headers["X-AdminCore-Module-Version"].FirstOrDefault();
 }
 user.MapGet("/modules", Catalog);
-user.MapGet("/profile", (HttpContext h) => Current(h));
+Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
+user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.0", profile = Current(h), modules = Catalog(h) });
+    serverVersion = "2.1.1", profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
-    var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct);
+    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString()=="2" ? 2 : 1;
+    var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct,desktopContract);
     return Results.Bytes(asset.Bytes, asset.ContentType);
 });
 user.MapPost("/modules/{id}/actions/{action}", (string id, string action, JsonElement input, HttpContext h, CancellationToken ct) =>
@@ -151,6 +153,21 @@ user.MapPost("/modules/{id}/actions/{action}", (string id, string action, JsonEl
 user.MapPost("/broker/{id}/{capability}", (string id, string capability, JsonElement input, HttpContext h, CancellationToken ct) =>
     kernel.InvokeCapabilityAsync(id, capability, input, Actor(h), ModuleVersion(h,id), ct));
 var admin = app.MapGroup("/api/admin").WithMetadata(new Access(true));
+admin.MapGet("/groups", (CancellationToken ct) => accounts.GroupsAsync(ct));
+admin.MapPost("/groups", async (GroupEdit input, CancellationToken ct) =>
+{
+    var saved = await accounts.SaveGroupAsync(null,input,ct);
+    return Results.Created($"/api/admin/groups/{saved.Id}",saved);
+});
+admin.MapPut("/groups/{id:guid}", (Guid id, GroupEdit input, CancellationToken ct) => accounts.SaveGroupAsync(id,input,ct));
+admin.MapDelete("/groups/{id:guid}", async (Guid id, HttpRequest req, CancellationToken ct) =>
+{
+    if (!Guid.TryParse(req.Headers["X-Confirm-Group"],out var confirmed) || confirmed!=id ||
+        !long.TryParse(req.Headers["X-Group-Revision"],out var revision))
+        return Results.BadRequest(new {error="Підтвердіть видалення вибраної групи та її поточну ревізію."});
+    await accounts.DeleteGroupAsync(id,revision,ct);
+    return Results.NoContent();
+});
 admin.MapGet("/access", (HttpContext h) => new { restricted = Current(h).AccessRestricted });
 admin.MapPut("/access", async (AccessSetting input, CancellationToken ct) =>
 {
@@ -184,7 +201,7 @@ admin.MapPost("/users", async (CreateAccount input, CancellationToken ct) =>
     try
     {
         return await accounts.CreateAsync(input.Username, input.Password, input.IsAdmin, input.Permissions ?? [], ct,
-            input.DisplayName,input.Workplace,input.Contact,input.Notes)
+            input.DisplayName,input.Workplace,input.Contact,input.Notes,input.GroupIds)
             ? Results.StatusCode(201) : Results.Conflict(new { error = "Username already exists." });
     }
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }

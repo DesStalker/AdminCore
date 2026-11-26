@@ -9,4 +9,5 @@ interface AdminCoreModuleClient {
 
 interface AdminCoreModuleElement extends HTMLElement {
   client: AdminCoreModuleClient;
+  refresh?(): Promise<void>;
 }

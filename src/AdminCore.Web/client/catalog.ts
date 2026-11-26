@@ -12,7 +12,7 @@ import {
 export async function catalogPanel(
   body: HTMLElement,
   request: Requester,
-  changed: () => Promise<void>,
+  changed: (reload?: boolean) => Promise<void>,
 ) {
   const rows: ModuleInfo[] = await (await request("/api/admin/modules")).json();
   const frame = element("section", "", "registry");
@@ -154,7 +154,7 @@ export async function catalogPanel(
     const status = element(
       "span",
       item.enabled ? (item.available ? "Активний" : "Недоступний") : "Вимкнено",
-      "badge " + (item.enabled && item.available ? "good" : "quiet"),
+      "badge " + (item.enabled && item.available ? "good" : "bad"),
     );
     status.insertAdjacentHTML(
       "afterbegin",
@@ -164,14 +164,43 @@ export async function catalogPanel(
     const tools = element("div", "", "row-tools");
     const toggle = action(
       item.enabled ? "Вимкнути" : "Увімкнути",
-      "button subtle",
-      () =>
-        void run(toggle, () =>
-          request(
-            "/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled",
-            json("PUT", { enabled: !item.enabled }),
-          ),
-        ),
+      "button " + (item.enabled ? "danger" : "enable"),
+      async () => {
+        toggle.disabled = true;
+        try {
+          const saved: ModuleInfo = await (
+            await request(
+              "/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled",
+              json("PUT", { enabled: !item.enabled }),
+            )
+          ).json();
+          Object.assign(item, saved);
+          toggle.textContent = item.enabled ? "Вимкнути" : "Увімкнути";
+          toggle.className = "button " + (item.enabled ? "danger" : "enable");
+          status.className =
+            "badge " + (item.enabled && item.available ? "good" : "bad");
+          status.textContent = item.enabled
+            ? item.available
+              ? "Активний"
+              : "Недоступний"
+            : "Вимкнено";
+          status.insertAdjacentHTML(
+            "afterbegin",
+            icon(
+              !item.enabled ? "pause" : item.available ? "check" : "warning",
+              13,
+            ),
+          );
+          await changed(false);
+          result.textContent = item.name + " · " + status.textContent;
+          result.className = "notice saved";
+        } catch (err) {
+          result.className = "notice";
+          result.textContent = message(err);
+        } finally {
+          toggle.disabled = false;
+        }
+      },
     );
     const more = action(
       "",

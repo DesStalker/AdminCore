@@ -11,14 +11,17 @@ internal sealed record Account(string Username, bool IsAdmin, string[] Permissio
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AccessRestricted { get; init; }
-    public bool Allows(string permission) => IsAdmin || Permissions.Contains(permission, StringComparer.Ordinal);
+    public string[] EffectivePermissions { get; init; } = Permissions;
+    public GroupTag[] Groups { get; init; } = [];
+    public IEnumerable<Guid> GroupIds => Groups.Select(g => g.Id);
+    public bool Allows(string permission) => IsAdmin || EffectivePermissions.Contains(permission, StringComparer.Ordinal);
 }
 
 internal sealed record Login(string Username, string Password);
 internal sealed record CreateAccount(string Username, string Password, string[]? Permissions, bool IsAdmin = false,
-    string? DisplayName = null, string? Workplace = null, string? Contact = null, string? Notes = null);
+    string? DisplayName = null, string? Workplace = null, string? Contact = null, string? Notes = null, Guid[]? GroupIds = null);
 internal sealed record AccountEdit(bool? IsAdmin, bool? Active, string[]? Permissions, string? DisplayName,
-    string? Workplace, string? Contact, string? Notes, long? Revision, string? Password);
+    string? Workplace, string? Contact, string? Notes, long? Revision, string? Password, Guid[]? GroupIds = null);
 
 internal sealed partial class Accounts(string connection)
 {
@@ -45,12 +48,26 @@ internal sealed partial class Accounts(string connection)
             CREATE TABLE IF NOT EXISTS core_settings (name text PRIMARY KEY, value jsonb NOT NULL);
             INSERT INTO core_settings VALUES ('platform.name','"AdminCore"') ON CONFLICT DO NOTHING;
             INSERT INTO core_settings VALUES ('access.restricted','false') ON CONFLICT DO NOTHING;
+            CREATE TABLE IF NOT EXISTS core_access_groups (
+                id uuid PRIMARY KEY, name text NOT NULL, color text NOT NULL, permissions text[] NOT NULL,
+                revision bigint NOT NULL DEFAULT 1);
+            CREATE UNIQUE INDEX IF NOT EXISTS core_access_group_name ON core_access_groups(lower(name));
+            CREATE TABLE IF NOT EXISTS core_group_members (
+                username text NOT NULL REFERENCES core_accounts ON DELETE CASCADE,
+                group_id uuid NOT NULL REFERENCES core_access_groups ON DELETE CASCADE,
+                PRIMARY KEY(username, group_id));
+            CREATE INDEX IF NOT EXISTS core_members_by_group ON core_group_members(group_id);
+            CREATE OR REPLACE VIEW core_grants AS
+                SELECT username, unnest(permissions) AS permission FROM core_accounts
+                UNION ALL
+                SELECT m.username, unnest(g.permissions) FROM core_group_members m
+                JOIN core_access_groups g ON g.id=m.group_id;
             """, db);
         await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task<bool> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct,
-        string? displayName = null, string? workplace = null, string? contact = null, string? notes = null)
+        string? displayName = null, string? workplace = null, string? contact = null, string? notes = null, Guid[]? groupIds = null)
     {
         if (username is null || !Regex.IsMatch(username, @"\A[a-zA-Z0-9._-]{1,64}\z") ||
             password is null || password.Length is < 12 or > 256 || permissions.Length > 64 ||
@@ -60,6 +77,7 @@ internal sealed partial class Accounts(string connection)
         ValidateProfile(displayName, workplace, contact, notes);
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
         await using var cmd = new NpgsqlCommand("""
             INSERT INTO core_accounts(username,password_hash,is_admin,permissions,display_name,workplace,contact,notes)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -70,7 +88,10 @@ internal sealed partial class Accounts(string connection)
         cmd.Parameters.AddWithValue(admin);
         cmd.Parameters.AddWithValue(permissions.Distinct().ToArray());
         foreach (var field in new[] {displayName, workplace, contact, notes}) cmd.Parameters.AddWithValue(field?.Trim() ?? "");
-        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return false;
+        if (groupIds is {Length: >0}) await SetGroupMembershipAsync(db,username,groupIds,ct);
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     public async Task<(Account Account, string Token)?> LoginAsync(Login input, CancellationToken ct)
@@ -83,7 +104,7 @@ internal sealed partial class Accounts(string connection)
         await using var tx = await db.BeginTransactionAsync(ct);
         Account? account = null;
         var hash = dummy;
-        await using (var cmd = new NpgsqlCommand($"SELECT password_hash,is_admin,permissions,{Restriction} FROM core_accounts WHERE username=$1 AND active FOR SHARE", db))
+        await using (var cmd = new NpgsqlCommand($"SELECT password_hash,is_admin,{Effective},{Restriction} FROM core_accounts a WHERE username=$1 AND active FOR SHARE OF a", db))
         {
             cmd.Parameters.AddWithValue(username);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
@@ -133,7 +154,7 @@ internal sealed partial class Accounts(string connection)
         await using var cmd = new NpgsqlCommand($"SELECT {Columns},{Restriction} FROM core_sessions s JOIN core_accounts a USING (username) WHERE s.token_hash=$1 AND s.expires_at > now() AND a.active", db);
         cmd.Parameters.AddWithValue(Digest(token));
         await using var rows = await cmd.ExecuteReaderAsync(ct);
-        return await rows.ReadAsync(ct) ? ReadAccount(rows) with { AccessRestricted = rows.GetBoolean(9) } : null;
+        return await rows.ReadAsync(ct) ? ReadAccount(rows) with { AccessRestricted = rows.GetBoolean(11) } : null;
     }
 
     public async Task LogoutAsync(string token, CancellationToken ct)

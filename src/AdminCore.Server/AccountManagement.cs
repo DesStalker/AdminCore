@@ -7,9 +7,17 @@ namespace AdminCore.Server;
 
 internal sealed partial class Accounts
 {
-    private const string Columns = "a.username,a.is_admin,a.permissions,a.display_name,a.workplace,a.contact,a.notes,a.active,a.revision";
+    private const string Effective = "ARRAY(SELECT DISTINCT permission FROM core_grants WHERE username=a.username ORDER BY permission)";
+    private const string Tags = """
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('Id',g.id,'Name',g.name,'Color',g.color) ORDER BY g.name,g.id),'[]'::jsonb)
+         FROM core_group_members m JOIN core_access_groups g ON g.id=m.group_id WHERE m.username=a.username)
+        """;
+    private const string Columns = "a.username,a.is_admin,a.permissions,a.display_name,a.workplace,a.contact,a.notes,a.active,a.revision," + Effective + "," + Tags;
     private static Account ReadAccount(NpgsqlDataReader r) => new(r.GetString(0), r.GetBoolean(1), r.GetFieldValue<string[]>(2),
-        r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetInt64(8));
+        r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetInt64(8)) {
+            EffectivePermissions=r.GetFieldValue<string[]>(9),
+            Groups=System.Text.Json.JsonSerializer.Deserialize<GroupTag[]>(r.GetString(10))!
+        };
 
     private static void ValidateProfile(string? name, string? work, string? contact, string? notes)
     {
@@ -33,9 +41,9 @@ internal sealed partial class Accounts
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("""
-            SELECT username,display_name FROM core_accounts WHERE active AND
-            (is_admin OR ($1 = ANY(permissions) AND $2 = ANY(permissions))) ORDER BY username
+        await using var cmd = new NpgsqlCommand($"""
+            SELECT username,display_name FROM core_accounts a WHERE active AND
+            (is_admin OR {Effective} @> ARRAY[$1::text,$2::text]) ORDER BY username
             """, db);
         cmd.Parameters.AddWithValue(permission);
         cmd.Parameters.AddWithValue(basePermission);
@@ -88,11 +96,20 @@ internal sealed partial class Accounts
         update.Parameters.Add(new NpgsqlParameter { NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text,
             Value=change.Password is null ? DBNull.Value : passwords.HashPassword(username,change.Password) });
         await update.ExecuteNonQueryAsync(ct);
+        if (change.GroupIds is not null)
+            await SetGroupMembershipAsync(db,username,change.GroupIds,ct);
         if (!edited.Active || change.Password is not null)
         {
             await using var revoke = new NpgsqlCommand("DELETE FROM core_sessions WHERE username=$1", db);
             revoke.Parameters.AddWithValue(username);
             await revoke.ExecuteNonQueryAsync(ct);
+        }
+        await using (var read = new NpgsqlCommand($"SELECT {Columns} FROM core_accounts a WHERE username=$1", db))
+        {
+            read.Parameters.AddWithValue(username);
+            await using var row = await read.ExecuteReaderAsync(ct);
+            await row.ReadAsync(ct);
+            edited = ReadAccount(row);
         }
         await tx.CommitAsync(ct);
         return edited;

@@ -106,11 +106,37 @@ export async function catalogPanel(body, request, changed) {
         symbol.innerHTML = icon(item.icon ?? "module", 23);
         const name = element("div", "", "row-copy");
         name.append(element("strong", item.name), element("small", item.id));
-        const status = element("span", item.enabled ? (item.available ? "Активний" : "Недоступний") : "Вимкнено", "badge " + (item.enabled && item.available ? "good" : "quiet"));
+        const status = element("span", item.enabled ? (item.available ? "Активний" : "Недоступний") : "Вимкнено", "badge " + (item.enabled && item.available ? "good" : "bad"));
         status.insertAdjacentHTML("afterbegin", icon(!item.enabled ? "pause" : item.available ? "check" : "warning", 13));
         const version = element("span", "v" + item.version, "version");
         const tools = element("div", "", "row-tools");
-        const toggle = action(item.enabled ? "Вимкнути" : "Увімкнути", "button subtle", () => void run(toggle, () => request("/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled", json("PUT", { enabled: !item.enabled }))));
+        const toggle = action(item.enabled ? "Вимкнути" : "Увімкнути", "button " + (item.enabled ? "danger" : "enable"), async () => {
+            toggle.disabled = true;
+            try {
+                const saved = await (await request("/api/admin/modules/" + encodeURIComponent(item.id) + "/enabled", json("PUT", { enabled: !item.enabled }))).json();
+                Object.assign(item, saved);
+                toggle.textContent = item.enabled ? "Вимкнути" : "Увімкнути";
+                toggle.className = "button " + (item.enabled ? "danger" : "enable");
+                status.className =
+                    "badge " + (item.enabled && item.available ? "good" : "bad");
+                status.textContent = item.enabled
+                    ? item.available
+                        ? "Активний"
+                        : "Недоступний"
+                    : "Вимкнено";
+                status.insertAdjacentHTML("afterbegin", icon(!item.enabled ? "pause" : item.available ? "check" : "warning", 13));
+                await changed(false);
+                result.textContent = item.name + " · " + status.textContent;
+                result.className = "notice saved";
+            }
+            catch (err) {
+                result.className = "notice";
+                result.textContent = message(err);
+            }
+            finally {
+                toggle.disabled = false;
+            }
+        });
         const more = action("", "icon-button", () => {
             const menu = dialog(item.name);
             const actions = element("div", "", "action-menu");
