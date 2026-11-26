@@ -4,10 +4,12 @@ param([Parameter(Mandatory)][string]$Executable,
       [pscredential]$Admin,
       [string]$EvidenceDirectory,
       [switch]$PointerEdges,
-      [switch]$BaselineLogin)
+      [switch]$BaselineLogin,
+      [switch]$CloseWindowOnly,
+      [switch]$CloseAfterLogoutOnly)
 $ErrorActionPreference='Stop'
 if(!$Server.IsLoopback){throw 'Use a local acceptance server.'}
-if(!$BaselineLogin -and !$Admin){throw 'Administrator credentials needed for the local workspace.'}
+if(!$BaselineLogin -and !$CloseWindowOnly -and !$Admin){throw 'Administrator credentials needed for the local workspace.'}
 Add-Type -AssemblyName System.Drawing,UIAutomationClient,UIAutomationTypes
 Add-Type -Path (Join-Path $PSScriptRoot 'NativeWindowProbe.cs') -ReferencedAssemblies System.Drawing
 [NativeWindowProbe]::PerMonitor()
@@ -31,6 +33,14 @@ function Click($id){(Elm $id).GetCurrentPattern([Windows.Automation.InvokePatter
 function Fill($id,$value){(Elm $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)}
 function Value($id){(Elm $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value}
 function Handle { [IntPtr](Root).Current.NativeWindowHandle }
+function Close-Login {
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    Click LoginClose
+    $null=Wait { $process.HasExited -or !(Root) } 'custom close left a visible application window'
+    $windowTime=$clock.ElapsedMilliseconds
+    $null=Wait { $process.Refresh();$process.HasExited } 'closed application did not exit'
+    Write-Output "PASS custom close: HWND absent by ${windowTime}ms; process exited by $($clock.ElapsedMilliseconds)ms"
+}
 function Tab($id){(Elm $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()}
 function Login {
     Fill Username $Admin.UserName
@@ -49,6 +59,13 @@ $process=Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--ser
 try{
     $null=Elm Login
     $hwnd=Handle
+    if($CloseWindowOnly){Close-Login;return}
+    if($CloseAfterLogoutOnly){
+        Login;Click Logout;$null=Elm Login
+        Login;Click Logout;$null=Elm Login
+        Close-Login
+        return
+    }
     if($BaselineLogin){[NativeWindowProbe]::DragEdges($hwnd,540,510);return}
     $r=[NativeWindowProbe]::Bounds($hwnd)
     $dpi=[NativeWindowProbe]::Dpi($hwnd)
@@ -81,6 +98,15 @@ try{
     Click Home
     $content=(Elm 'Open-notes').Current.BoundingRectangle
     if($content.Width*96/$dpi -gt 1321){throw 'Work area exceeded maximum width'}
+    foreach($size in @(@(1707,960),@(1280,720))){
+        $w=$size[0];$h=$size[1]
+        [NativeWindowProbe]::Place($work,20,20,$w,$h)
+        Start-Sleep -Milliseconds 280
+        $entry=(Elm 'Open-notes').Current.BoundingRectangle
+        $frame=[NativeWindowProbe]::Bounds($work)
+        if($entry.Width -le 0 -or $entry.Left -le $frame.Left -or $entry.Right -ge $frame.Right -or $entry.Bottom -ge $frame.Bottom){throw "Unusable module directory at $w x $h"}
+        Write-Output "PASS actual $w x $h window at $dpi DPI (logical viewport approximation)"
+    }
     [NativeWindowProbe]::Place($work,180,95,760,610)
     Click Admin
     $null=Elm AdminUserSearch
@@ -112,8 +138,7 @@ try{
     $null=Wait {[NativeWindowProbe]::Maximized((Handle))} 'restore maximized state'
     Click Logout
     $null=Elm Login
-    Click LoginClose
-    if(!$process.WaitForExit(7000)){throw 'Custom close did not exit'}
+    Close-Login
     Write-Output "PASS fixed compact login, custom window controls, distinct restored work window, admin scroll, 1920 and 2560 widths ($dpi DPI)"
 }finally{
     if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(3000)){$process.Kill()}}
