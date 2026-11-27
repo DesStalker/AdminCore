@@ -25,9 +25,10 @@ internal sealed partial class AdminPanel
 
     private GrantEditor BuildGrants(string[] assigned, string prefix, string title, Func<string, bool>? inherited = null)
     {
-        var pane = Stack(9, Section(title));
-        if (inherited is not null)
-            pane.Children.Add(Text("Позначка призначає право індивідуально. Під кожним правом показано його фактичні джерела.", 12, "muted"));
+        string explanation = inherited is null
+            ? "Учасники отримують позначені права групи разом зі своїми індивідуальними дозволами. Для дій потрібен базовий доступ до модуля."
+            : "Позначка призначає право індивідуально. Групи також надають доступ. Під кожним правом показано його фактичні джерела.";
+        var pane = Stack(9, WithHelp(Section(title), title, explanation, prefix + "help"));
         var choices = new Dictionary<string, CheckBox>();
         var sources = new Dictionary<string, TextBlock>();
         foreach (var module in modules.OrderBy(m => m.Name))
@@ -40,14 +41,12 @@ internal sealed partial class AdminPanel
                 var label = metadata?.DisplayName ?? (basic ? "Доступ до модуля" : GrantTitle(key));
                 var box = Check(label, prefix + key, assigned.Contains(key));
                 choices.Add(key, box);
-                ToolTip.SetTip(box, key);
-                var row = Stack(2, box);
-                if (metadata?.Description is { Length: > 0 } description)
-                {
-                    var explanation = Text(description, 12, "muted");
-                    explanation.Margin = new Thickness(30, 0, 0, 1);
-                    row.Children.Add(explanation);
-                }
+                box.Content = Text(label, 14);
+                AutomationProperties.SetName(box, label);
+                var description = metadata?.Description ?? (basic
+                    ? "Базовий доступ потрібен для відкриття модуля та виконання його дій."
+                    : "Цей дозвіл діє разом із базовим доступом до модуля.");
+                var row = Stack(1, WithHelp(box, label, description, prefix + "help-" + key, key));
                 if (inherited is not null)
                 {
                     var source = Id(Text("", 12, "muted"), "Effective-" + key);
@@ -162,7 +161,7 @@ internal sealed partial class AdminPanel
             updateMembership();
             Success(feedback, "Групу збережено.");
         }, "primary");
-        var actions = Actions(save);
+        Control actions;
         if (group is not null)
         {
             var remove = Command("Видалити групу", "AdminGroupDelete", "trash", async () =>
@@ -178,8 +177,9 @@ internal sealed partial class AdminPanel
                 updateMembership();
                 Success(feedback, "Групу видалено.");
             }, "danger");
-            actions.Children.Add(remove);
+            actions = PairedActions(save, remove);
         }
+        else actions = Actions(save);
         groupEditor.Children.Add(actions);
     }
     private async Task<bool> ConfirmGroupDelete(AccessGroup group)
@@ -192,13 +192,13 @@ internal sealed partial class AdminPanel
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        var cancel = Button("Скасувати", "GroupDeleteCancel");
+        var cancel = Button("Скасувати", "GroupDeleteCancel", "close");
         var confirm = Button("Видалити групу", "GroupDeleteConfirm", "trash", "danger");
         cancel.IsCancel = true;
         cancel.Click += (_, _) => dialog.Close(false);
         confirm.Click += (_, _) => dialog.Close(true);
         var form = Stack(12, Section("Видалити групу «" + group.Name + "»?"),
-            Text("Учасники втратять дозволи, які надавала лише ця група."), Actions(cancel, confirm));
+            Text("Учасники втратять дозволи, які надавала лише ця група."), PairedActions(cancel, confirm));
         form.Margin = new Thickness(20);
         dialog.Content = form;
         return await dialog.ShowDialog<bool>(owner);

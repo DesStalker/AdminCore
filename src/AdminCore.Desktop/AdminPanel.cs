@@ -290,25 +290,26 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             Filter();
             Success(feedback, "Профіль користувача збережено.");
         }, "primary");
-        var buttons = Actions(save);
+        Control buttons;
         if (user is not null)
-            buttons.Children.Add(Command("Скасувати зміни", "AdminUserDiscard", "close", async () =>
+            buttons = PairedActions(save, Command("Скасувати зміни", "AdminUserDiscard", "close", async () =>
             {
                 if (!accountDirty()) return;
                 var dialog = new Window { Title = "Скасування змін", Width = 370, SizeToContent = SizeToContent.Height,
                     CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                var keep = Button("Продовжити редагування", "KeepAccountDraft");
-                var discard = Button("Скасувати зміни", "DiscardAccountDraft", style: "danger");
+                var keep = Button("Редагувати далі", "KeepAccountDraft", "edit");
+                var discard = Button("Скасувати зміни", "DiscardAccountDraft", "close", "danger");
                 keep.IsCancel = true;
                 keep.Click += (_, _) => dialog.Close(false);
                 discard.Click += (_, _) => dialog.Close(true);
-                dialog.Content = new Border { Padding = new Thickness(18), Child = Stack(12, Section("Скасувати незбережені зміни?"), Actions(keep, discard)) };
+                dialog.Content = new Border { Padding = new Thickness(18), Child = Stack(12, Section("Скасувати незбережені зміни?"), PairedActions(keep, discard)) };
                 if (!await dialog.ShowDialog<bool>(owner)) return;
                 users = await session.GetAsync<UserProfile[]>("api/admin/users");
                 Edit(users.First(x => x.Username == user.Username));
                 Filter();
                 Report(feedback, "Відновлено збережену картку.");
             }));
+        else buttons = Actions(save);
         editor.Children.Add(buttons);
     }
     private static CheckBox Check(string title, string id, bool value) => Id(new CheckBox { Content = title, IsChecked = value }, id);
@@ -438,7 +439,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var check = Input("AdminDeleteConfirmation", max: 64);
-        var cancel = Button("Скасувати", "AdminDeleteCancel");
+        var cancel = Button("Скасувати", "AdminDeleteCancel", "close");
         cancel.IsCancel = true;
         var remove = Button("Видалити дані", "AdminDeleteConfirm", "trash", "destructive");
         remove.IsEnabled = false;
@@ -446,7 +447,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         cancel.Click += (_, _) => dialog.Close(false);
         remove.Click += (_, _) => dialog.Close(true);
         var form = Stack(14, Section("Видалити " + m.Name + "?"), Text("Базу даних модуля та всі його записи буде видалено."),
-            Field("Для підтвердження введіть " + m.Id, check), Actions(cancel, remove));
+            Field("Для підтвердження введіть " + m.Id, check), PairedActions(cancel, remove));
         form.Margin = new Thickness(22);
         dialog.Content = form;
         return await dialog.ShowDialog<bool>(owner);
@@ -468,8 +469,9 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             Success(feedback, "Назву платформи збережено.");
         }, "primary");
         var settings = Stack(12, Card(Stack(12, Section("Платформа"), Field("Назва платформи", field), Actions(save))));
-        var restriction = Stack(12, Section("Доступ до платформи"),
-            Text("У режимі обмеження працюють лише адміністратори. Звичайні користувачі повернуться до входу під час перевірки сеансу.", 13, "muted"));
+        var restriction = Stack(12, WithHelp(Section("Доступ до платформи"), "Режим доступу",
+            "Оберіть режим і натисніть «Застосувати режим». Перевірка відкритих сеансів застосує новий режим до підключених клієнтів.",
+            "AccessModeHelp"), Text("Обмеження залишає доступ лише адміністраторам і завершує сеанси звичайних користувачів.", 13, "warning"));
         if (access is null)
             restriction.Children.Add(Text("Ця версія сервера не підтримує керування режимом доступу.", 13, "muted"));
         else

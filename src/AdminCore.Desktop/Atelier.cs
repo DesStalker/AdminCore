@@ -67,6 +67,46 @@ internal static class Atelier
         return panel;
     }
 
+    public static Control PairedActions(Button first, Button second)
+    {
+        foreach (var button in new[] { first, second })
+            button.Classes.Add("paired-action");
+        return new AdaptivePair(first, second, breakpoint: 320, gap: 8)
+        {
+            MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left
+        };
+    }
+
+    public static Control WithHelp(Control label, string title, string description, string id, string? identifier = null)
+    {
+        var trigger = Button("Довідка · " + title, id, style: "help");
+        trigger.Content = new Glyph("info", 16);
+        AutomationProperties.SetHelpText(trigger, description);
+        Control Body(string suffix)
+        {
+            var copy = Stack(4, Text(title, 13, weight: FontWeight.SemiBold), Id(Text(description, 13), id + suffix));
+            copy.MaxWidth = 286;
+            if (identifier is not null) copy.Children.Add(Text(identifier, 11, "muted"));
+            return copy;
+        }
+        var hover = Body("-hover");
+        ToolTip.SetTip(trigger, hover);
+        ToolTip.SetPlacement(trigger, PlacementMode.BottomEdgeAlignedLeft);
+        var flyout = new Flyout { Content = Body("-explanation"), Placement = PlacementMode.BottomEdgeAlignedLeft };
+        flyout.FlyoutPresenterClasses.Add("context-help");
+        flyout.Opening += (_, _) =>
+        {
+            ToolTip.SetIsOpen(trigger, false);
+            ToolTip.SetTip(trigger, null);
+        };
+        flyout.Closed += (_, _) => ToolTip.SetTip(trigger, hover);
+        trigger.Flyout = flyout;
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5, HorizontalAlignment = HorizontalAlignment.Left };
+        Cell(row, label, 0);
+        Cell(row, trigger, 1);
+        return row;
+    }
+
     public static Border Card(Control content, double padding = 18)
     {
         var card = new Border { Child = content, Padding = new Thickness(padding) };
@@ -262,6 +302,7 @@ internal sealed class Glyph : TemplatedControl
         ["refresh"] = "M20,9 A8,8 0 0 0 5,7 L3,10 M3,5 V10 H8 M4,15 A8,8 0 0 0 19,17 L21,14 M21,19 V14 H16",
         ["plus"] = "M12,4 V20 M4,12 H20",
         ["minimize"] = "M5,12 H19",
+        ["info"] = "M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 M12,10.5 V16 M12,7.4 V7.6",
         ["close"] = "M5,5 L19,19 M19,5 L5,19",
         ["right"] = "M9,5 L16,12 L9,19",
         ["upload"] = "M12,16 V3 M7,8 L12,3 L17,8 M4,16 V21 H20 V16",

@@ -71,8 +71,8 @@ internal sealed partial class AdminPanel
     private Control? FeatureForm(Dictionary<string, bool> overrides, Dictionary<string, TextBlock> rows, Action changed)
     {
         if (!modules.Any(m => m.Features is { Length: > 0 })) return null;
-        var form = Stack(8, Section("Видимість функцій"),
-            Text("Налаштовує точки входу в обох клієнтах. Для виконання дії потрібен відповідний дозвіл.", 13, "muted"));
+        var form = Stack(8, WithHelp(Section("Видимість функцій"), "Видимість функцій",
+            "Типовий вибір задає модуль. Налаштування змінює показ дії в обох клієнтах. Для виконання дії потрібен відповідний дозвіл.", "FeatureHelp"));
         foreach (var module in modules.Where(m => m.Features is { Length: > 0 }).OrderBy(m => m.Name))
         {
             form.Children.Add(Rule());
@@ -88,15 +88,16 @@ internal sealed partial class AdminPanel
                     SelectedIndex = overrides.TryGetValue(feature.Id, out var on) ? (on ? 1 : 2) : 0
                 }, "FeatureChoice-" + feature.Id);
                 AutomationProperties.SetName(choose, feature.DisplayName);
-                ToolTip.SetTip(choose, feature.Id);
                 choose.SelectionChanged += (_, _) =>
                 {
                     if (choose.SelectedIndex == 0) overrides.Remove(feature.Id);
                     else if (choose.SelectedIndex > 0) overrides[feature.Id] = choose.SelectedIndex == 1;
                     changed();
                 };
-                var heading = Stack(3, Text(feature.DisplayName, 14, weight: FontWeight.SemiBold));
-                if (!string.IsNullOrWhiteSpace(feature.Description)) heading.Children.Add(Text(feature.Description, 12, "muted"));
+                string description = string.IsNullOrWhiteSpace(feature.Description)
+                    ? "Виберіть, чи показувати цю функцію в інтерфейсі користувача." : feature.Description;
+                var heading = Stack(3, WithHelp(Text(feature.DisplayName, 14, weight: FontWeight.SemiBold),
+                    feature.DisplayName, description, "FeatureHelp-" + feature.Id, feature.Id));
                 heading.Children.Add(current);
                 form.Children.Add(new AdaptivePair(heading, choose, 382, 8, .53));
             }
