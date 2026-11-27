@@ -35,9 +35,9 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
     private string priorityFilter = "";
     private string queryText = "";
     private string scope = "all";
-    private string draftText = "";
+    private MentionDocument draft = MentionDocument.Empty;
+    private int draftCaret;
     private string draftPriority = "normal";
-    private readonly List<TicketReference> draftRefs = [];
     private Func<CancellationToken,Task> refresh = _ => Task.CompletedTask;
     private Func<Task> onAccessChanged = () => Task.CompletedTask;
     private (bool Create,bool Manage,bool ShowCreate,bool ShowAuthored) visibleRights;
@@ -68,7 +68,10 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
                     c.TryGetProperty("view", out var v) && v.GetString() == "create")
                 {
                     if(c.TryGetProperty("references", out var refs) && refs.ValueKind == JsonValueKind.Array)
-                        draftRefs.AddRange(refs.Deserialize<TicketReference[]>(JsonSerializerOptions.Web) ?? []);
+                    {
+                        draft = MentionDocument.Prefill(refs.Deserialize<TicketReference[]>(JsonSerializerOptions.Web) ?? []);
+                        draftCaret = draft.Text.Length;
+                    }
                     CreateForm();
                 }
                 else await List();
@@ -151,7 +154,7 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
 
     private async Task List()
     {
-        var create=Action(draftText.Length>0||draftPriority!="normal"||draftRefs.Count>0?"Продовжити чернетку":"Нова заявка","TasksNew",
+        var create=Action(draft.Text.Length>0||draftPriority!="normal"?"Продовжити чернетку":"Нова заявка","TasksNew",
             ()=>{ CreateForm(); return Task.CompletedTask; },true);
         int view=Start("Список заявок");
         var search=new TextBox { Text=queryText,Watermark="Номер, опис або ім’я",Width=224,MaxLength=160 };

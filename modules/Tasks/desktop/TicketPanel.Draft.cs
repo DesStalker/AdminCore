@@ -23,25 +23,34 @@ internal sealed partial class TicketPanel
         "printer"=>"\uE749","building"=>"\uE80F","computer"=>"\uE7F8","software"=>"\uE737",_=>"\uE8B7"
     };
 
-    private static (int Start,int End,string Query)? MentionAt(TextBox editor)
+    private static (int Start,int End,string Query)? MentionAtCaret(MentionEditor editor, int reopened)
     {
         var value=editor.Text??"";
         int end=editor.CaretIndex;
         if(end<=0 || end>value.Length || editor.SelectionStart!=editor.SelectionEnd)return null;
-        int start=value.LastIndexOf('@',end-1);
-        if(start<0 || end-start>101 || (start>0 && !char.IsWhiteSpace(value[start-1]) && value[start-1]!='('))return null;
+        bool editingKnown=reopened>=0 && reopened<end && value[reopened]=='@';
+        int start=editingKnown?reopened:value.LastIndexOf('@',end-1);
+        if(start<0 || end-start>201 || editor.Document.Runs.Any(r=>start<r.End && end>r.Start) ||
+           (!editingKnown && start>0 && !char.IsWhiteSpace(value[start-1]) && value[start-1]!='(' && !editor.Document.Runs.Any(r=>r.End==start)))return null;
         var query=value[(start+1)..end];
         return query.IndexOfAny(['\r','\n'])>=0?null:(start,end,query);
+    }
+
+    private static string SearchQuery(string query)
+    {
+        query=query.Trim();
+        if(query.Length<=100)return query;
+        return query[..(char.IsHighSurrogate(query[99])?99:100)];
     }
 
     private void CreateForm()
     {
         int view=Start("Нова заявка",Back());
         onAccessChanged=()=>{if(!client.Can("tasks.create"))return List();CreateForm();return Task.CompletedTask;};
-        var editor=Editor("TasksDescription",8000);
-        editor.Text=draftText;
+        var editor=new MentionEditor(draft,ReferenceChip);
+        Identify(editor,"TasksDescription");
+        editor.CaretIndex=Math.Clamp(draftCaret,0,draft.Text.Length);
         var form=Stack();area.Children.Add(Surface(form));
-        var chips=new WrapPanel();
         var rows=Stack(); rows.Spacing=1;
         var scroll=new ScrollViewer {Content=rows,MaxHeight=202,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var popup=new Popup { PlacementTarget=editor,Placement=PlacementMode.AnchorAndGravity,
@@ -51,23 +60,11 @@ internal sealed partial class TicketPanel
         var hint=Muted("");
         AutomationProperties.SetLiveSetting(hint,AutomationLiveSetting.Polite);
         void Sync(){
-            draftText=editor.Text??"";
-            hint.Text=draftText.Length>0||draftPriority!="normal"||draftRefs.Count>0?"Чернетка у відкритому модулі":"";
+            draft=editor.Document;
+            hint.Text=draft.Text.Length>0||draftPriority!="normal"?"Чернетка у відкритому модулі":"";
         }
-        void ShowReferences(){
-            chips.Children.Clear();
-            foreach(var r in draftRefs){
-                var label=Label(r.DisplayName); Identify(label,"TasksSelectedReference-"+r.ModuleId+"-"+r.EntityId);
-                ToolTip.SetTip(label,ReferenceLabel(r));
-                var remove=Action("×","TasksRemoveReference-"+r.ModuleId+"-"+r.EntityId,()=>{
-                    draftRefs.Remove(r);ShowReferences();editor.Focus();return Task.CompletedTask;
-                });
-                AutomationProperties.SetName(remove,"Вилучити посилання "+r.DisplayName);
-                var chip=Surface(Row(label,remove),4);chip.Margin=new Thickness(0,0,5,3);chips.Children.Add(chip);
-            }
-            Sync();
-        }
-        var options=new List<(Button Row,Action Invoke)>(); int serial=0,cursor=0,categoryStart=-1;
+        var options=new List<(Button Row,Action Invoke)>(); int serial=0,cursor=0,categoryStart=-1,reopened=-1;
+        (int Start,int End,string Query)? MentionAt(MentionEditor box)=>MentionAtCaret(box,reopened);
         Category? category=null;
         (int Start,int End,string Query)? active=null;
         void Close(){
@@ -87,13 +84,14 @@ internal sealed partial class TicketPanel
         void SelectReference(TicketReference r){
             var span=MentionAt(editor);
             if(span is null||span!=active)return;
-            if(!draftRefs.Any(previous=>previous.ModuleId==r.ModuleId && previous.EntityType==r.EntityType && previous.EntityId==r.EntityId)){
-                if(draftRefs.Count>=12){Report("Можна додати до 12 посилань.");return;}
-                draftRefs.Add(r);
+            var refs=editor.Document.References();
+            if(editor.Document.Runs.Length>=100 || refs.Length>=12 && !refs.Any(x=>(x.ModuleId,x.EntityType,x.EntityId)==(r.ModuleId,r.EntityType,r.EntityId))){
+                Report("Можна додати до 100 згадок і 12 різних об’єктів.");return;
             }
-            editor.SelectionStart=span.Value.Start;editor.SelectionEnd=span.Value.End;
-            editor.SelectedText=r.DisplayName+" ";editor.CaretIndex=span.Value.Start+r.DisplayName.Length+1;
-            category=null;Close();ShowReferences();editor.Focus();
+            if(!editor.Replace(span.Value.Start,span.Value.End,"@"+r.DisplayName,r)){
+                Report("Опис заявки перевищує 8000 символів.");return;
+            }
+            category=null;reopened=-1;Close();editor.Focus();
         }
         void Highlight(){
             for(int i=0;i<options.Count;i++){
@@ -103,8 +101,8 @@ internal sealed partial class TicketPanel
         }
         void Enter(Category? next){
             if(MentionAt(editor) is not {} span)return;
-            category=next;categoryStart=span.Start;editor.SelectionStart=span.Start;editor.SelectionEnd=span.End;
-            editor.SelectedText="@";editor.CaretIndex=span.Start+1;editor.Focus();
+            category=next;categoryStart=span.Start;
+            editor.Replace(span.Start,span.End,"@");editor.Focus();
             _=Search(true);
         }
         void MenuRow(string title,string? subtitle,string? icon,string id,Action run){
@@ -120,7 +118,7 @@ internal sealed partial class TicketPanel
         }
         async Task Search(bool immediate,CancellationToken ct=default){
             var span=MentionAt(editor);
-            if(span is null){category=null;Close();return;}
+            if(span is null){category=null;reopened=-1;Close();return;}
             if(!immediate && span==active)return;
             if(span.Value.Start!=categoryStart)category=null;
             Close();active=span;
@@ -129,7 +127,7 @@ internal sealed partial class TicketPanel
                 if(!immediate)await Task.Delay(140,ct);
                 if(version!=serial||generation!=view)return;
                 Place();rows.Children.Add(Muted("Пошук…"));popup.IsOpen=true;
-                var result=await client.InvokeAsync<ReferenceMenu>("reference-menu",new{query=span.Value.Query.Trim(),
+                var result=await client.InvokeAsync<ReferenceMenu>("reference-menu",new{query=SearchQuery(span.Value.Query),
                     moduleId=category?.ModuleId,entityType=category?.EntityType},ct);
                 if(version!=serial||generation!=view||ct.IsCancellationRequested)return;
                 rows.Children.Clear();cursor=0;
@@ -142,7 +140,7 @@ internal sealed partial class TicketPanel
                 foreach(var c in result.Categories)MenuRow(c.CategoryName??c.DisplayName,"Відкрити категорію ›",c.Icon,
                     "TasksCategory-"+c.ModuleId+"-"+c.EntityType,()=>Enter(c));
                 if(result.Items.Length>0&&category==null)rows.Children.Add(Muted("Об’єкти"));
-                foreach(var r in result.Items)MenuRow(r.DisplayName,ReferenceLabel(r),category?.Icon,
+                foreach(var r in result.Items)MenuRow(r.DisplayName,ReferenceLabel(r),r.Icon,
                     "TasksMention-"+r.ModuleId+"-"+r.EntityId,()=>SelectReference(r));
                 if(options.Count==0)rows.Children.Add(Muted("Доступних збігів немає."));
                 Highlight();
@@ -150,13 +148,14 @@ internal sealed partial class TicketPanel
             catch(Exception ex){if(version==serial&&view==generation){rows.Children.Clear();options.Clear();rows.Children.Add(Muted(ex.Message));popup.IsOpen=true;}}
         }
         void Schedule()=>Dispatcher.UIThread.Post(async()=>{if(view==generation && editor.IsFocused)await Search(false);});
-        editor.TextChanged+=(_,_)=>{Sync();Schedule();};
-        editor.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.CaretIndexProperty)Schedule();};
-        editor.LostFocus+=(_,_)=>{category=null;Close();};
+        editor.Changed+=()=>{Sync();Schedule();};
+        editor.SearchReopened+=span=>{category=null;reopened=span.Start;_=Search(true);};
+        editor.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.CaretIndexProperty){draftCaret=editor.CaretIndex;Schedule();}};
+        editor.LostFocus+=(_,_)=>{category=null;reopened=-1;Close();};
         editor.DetachedFromVisualTree+=(_,_)=>Close();
         editor.AddHandler(InputElement.KeyDownEvent,(_,e)=>{
             if(!popup.IsOpen)return;
-            if(e.Key==Key.Escape){category=null;Close();e.Handled=true;return;}
+            if(e.Key==Key.Escape){category=null;reopened=-1;Close();e.Handled=true;return;}
             if(e.Key==Key.Left&&category!=null&&MentionAt(editor)?.Query.Length==0){Enter(null);e.Handled=true;return;}
             if(options.Count==0)return;
             if(e.Key is Key.Up or Key.Down){
@@ -168,18 +167,43 @@ internal sealed partial class TicketPanel
         Segments? levels=null;
         levels=Choices("TasksPriority",Priorities,draftPriority,()=>{draftPriority=levels!.Read();Sync();});
         var submit=Action("Створити заявку","TasksSubmit",async()=>{
-            if(string.IsNullOrWhiteSpace(editor.Text)){editor.Focus();Report("Введіть опис заявки.");return;}
-            var refs=draftRefs.Select(r=>new{r.ModuleId,r.EntityType,r.EntityId}).ToArray();
+            if(string.IsNullOrWhiteSpace(draft.Text)){editor.Focus();Report("Введіть опис заявки.");return;}
+            var refs=draft.References().Select(r=>new{r.ModuleId,r.EntityType,r.EntityId}).ToArray();
+            var mentions=draft.Runs.Select(r=>new TicketMention(r.Start,r.End-r.Start,r.Reference.ModuleId,r.Reference.EntityType,r.Reference.EntityId)).ToArray();
             form.IsEnabled=false;
             try{
-                var made=await client.InvokeAsync<Created>("create",new{description=editor.Text,priority=draftPriority,references=refs});
-                draftText="";draftPriority="normal";draftRefs.Clear();
+                var made=await client.InvokeAsync<Created>("create",new{description=draft.Text,priority=draftPriority,references=refs,mentions});
+                draft=MentionDocument.Empty;draftCaret=0;draftPriority="normal";
                 if(view==generation)await Open(made.Id);
             }finally{form.IsEnabled=true;}
         },true);
         form.Children.Add(Field("Опис заявки",editor));
         form.Children.Add(Muted("Введіть @ в описі, щоб додати посилання на об’єкт."));
-        form.Children.Add(popup);form.Children.Add(chips);form.Children.Add(Field("Пріоритет",levels.View));form.Children.Add(Row(submit,hint));
-        ShowReferences();Dispatcher.UIThread.Post(()=>editor.Focus());
+        form.Children.Add(popup);form.Children.Add(Field("Пріоритет",levels.View));form.Children.Add(Row(submit,hint));
+        Sync();Dispatcher.UIThread.Post(()=>editor.Focus());
+    }
+
+    private Button ReferenceChip(InlineReference run)
+    {
+        var reference=run.Reference;
+        var chip=new Button {Content=ReferenceContent(reference),Focusable=false,MinHeight=23,MaxWidth=330,Padding=new Thickness(6,1),
+            Margin=new Thickness(1,0),CornerRadius=new CornerRadius(5),Background=blueFill,BorderBrush=blue,BorderThickness=new Thickness(1),
+            VerticalContentAlignment=VerticalAlignment.Center};
+        Identify(chip,"TasksSelectedReference-"+reference.ModuleId+"-"+reference.EntityId);
+        AutomationProperties.SetName(chip,reference.DisplayName);
+        AutomationProperties.SetHelpText(chip,ReferenceLabel(reference));
+        ToolTip.SetTip(chip,(reference.TypeName??reference.EntityType)+" · "+reference.DisplayName);
+        return chip;
+    }
+
+    private Grid ReferenceContent(TicketReference reference)
+    {
+        var title=new TextBlock {Text=reference.DisplayName,FontWeight=FontWeight.SemiBold,FontSize=13,
+            TextTrimming=TextTrimming.CharacterEllipsis,Foreground=blue,VerticalAlignment=VerticalAlignment.Center};
+        var glyph=new TextBlock {Text=IconGlyph(reference.Icon),FontFamily=new FontFamily("Segoe MDL2 Assets"),
+            FontSize=14,Foreground=blue,VerticalAlignment=VerticalAlignment.Center};
+        var content=new Grid {ColumnDefinitions=new("Auto,*"),ColumnSpacing=5};
+        content.Children.Add(glyph);Grid.SetColumn(title,1);content.Children.Add(title);
+        return content;
     }
 }

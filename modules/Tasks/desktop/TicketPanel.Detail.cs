@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Tasks.Contracts;
@@ -9,12 +11,51 @@ namespace Tasks.Desktop;
 
 internal sealed partial class TicketPanel
 {
+    // TextBlock's default accessibility text omits embedded controls. Read the original ticket
+    // description, including every mention, as one contiguous sentence for assistive technology.
+    private sealed class TicketDescription : TextBlock
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new DescriptionPeer(this);
+        private sealed class DescriptionPeer(TicketDescription owner) : TextBlockAutomationPeer(owner)
+        {
+            protected override string? GetNameCore() => AutomationProperties.GetName(Owner) ?? base.GetNameCore();
+        }
+    }
+
+    private void RenderDescription(TextBlock subject, WrapPanel legacyLinks, Ticket ticket)
+    {
+        var text = ticket.Description;
+        AutomationProperties.SetName(subject, text);
+        var represented = new HashSet<TicketReference>();
+        int cursor = 0;
+        foreach (var occurrence in ticket.Mentions)
+        {
+            var reference = ticket.References.FirstOrDefault(r => (r.ModuleId, r.EntityType, r.EntityId) ==
+                (occurrence.ModuleId, occurrence.EntityType, occurrence.EntityId));
+            if (reference is null || occurrence.Start < cursor || occurrence.Length < 1 ||
+                occurrence.Start > text.Length - occurrence.Length ||
+                !text.AsSpan(occurrence.Start, occurrence.Length).SequenceEqual("@" + reference.DisplayName)) continue;
+            subject.Inlines!.Add(new Run(text[cursor..occurrence.Start]));
+            var chip = new Border { Child = ReferenceContent(reference), Padding = new Thickness(6, 2),
+                CornerRadius = new CornerRadius(5), Background = blueFill, BorderBrush = blue, BorderThickness = new Thickness(1) };
+            ToolTip.SetTip(chip, ReferenceLabel(reference));
+            subject.Inlines.Add(new InlineUIContainer(chip));
+            represented.Add(reference);
+            cursor = occurrence.Start + occurrence.Length;
+        }
+        if (cursor == 0) subject.Text = text;
+        else subject.Inlines!.Add(new Run(text[cursor..]));
+        foreach (var r in ticket.References.Where(r => !represented.Contains(r)))
+            legacyLinks.Children.Add(Surface(Stack(ReferenceContent(r),Muted(ReferenceLabel(r))),6));
+        legacyLinks.IsVisible = legacyLinks.Children.Count > 0;
+    }
+
     private async Task Open(long id)
     {
         int view=Start($"Заявка #{id}",Back());
         onAccessChanged=()=>Open(id);
         var canManage=client.Can("tasks.manage");
-        var badges=Row();var subject=Label("");Identify(subject,"TasksTicketDescription");
+        var badges=Row();var subject=new TicketDescription { TextWrapping=TextWrapping.Wrap };Identify(subject,"TasksTicketDescription");
         var links=Row();
         var people=Stack();var facts=Stack();var history=Stack();history.Spacing=0;
         var main=Stack(Section("Опис заявки",badges,subject,links));
@@ -82,9 +123,7 @@ internal sealed partial class TicketPanel
             if(current!=sequence||view!=generation||ct.IsCancellationRequested)return;
             var old=ticket;ticket=detail.Ticket;var t=ticket;
             if(old==null){
-                subject.Text=t.Description;
-                foreach(var reference in t.References)links.Children.Add(Surface(Stack(Heading(reference.DisplayName,14),Muted(ReferenceLabel(reference))),6));
-                links.IsVisible=t.References.Length>0;
+                RenderDescription(subject,links,t);
             }
             if(old?.Status!=t.Status||old?.Priority!=t.Priority){
                 badges.Children.Clear();badges.Children.Add(Badge(t.Status,true));badges.Children.Add(Badge(t.Priority,false));
