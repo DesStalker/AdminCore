@@ -6,7 +6,7 @@ using Tasks.Contracts;
 
 namespace Tasks.Backend;
 
-public sealed class TasksModule : IReferenceModule
+public sealed class TasksModule : IInlineReferenceModule
 {
     public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
     {
@@ -24,16 +24,17 @@ public sealed class TasksModule : IReferenceModule
         """;
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
-    private static string Text(JsonElement input, string field, int max, bool required = false)
+    private static string Text(JsonElement input, string field, int max, bool required = false, bool preserveWhitespace = false)
     {
         if (input.ValueKind != JsonValueKind.Object) throw new ModuleInputException("Очікується JSON-об’єкт.");
         string value = "";
         if (input.TryGetProperty(field, out var part) && part.ValueKind != JsonValueKind.Null)
         {
             if (part.ValueKind != JsonValueKind.String) throw new ModuleInputException($"Поле {field} має бути текстом.");
-            value = part.GetString()!.Trim();
+            value = part.GetString()!;
+            if (!preserveWhitespace) value = value.Trim();
         }
-        if (value.Length > max || value.Contains('\0') || required && value.Length == 0)
+        if (value.Length > max || value.Contains('\0') || required && string.IsNullOrWhiteSpace(value))
             throw new ModuleInputException($"Перевірте поле {field} (до {max} символів).");
         return value;
     }
@@ -189,6 +190,38 @@ public sealed class TasksModule : IReferenceModule
         return resolved;
     }
 
+    private static TicketReference[] ValidateMentions(JsonElement input, string description, IReadOnlyList<ModuleReference> references)
+    {
+        var spans = references.ToDictionary(r => new ReferenceKey(r.ModuleId, r.EntityType, r.EntityId),
+            r => (Label: "@" + r.DisplayName, Ranges: new List<MentionSpan>()));
+        bool inline = input.TryGetProperty("mentions", out var mentions);
+        if (inline)
+        {
+            if (mentions.ValueKind != JsonValueKind.Array || mentions.GetArrayLength() > 100)
+                throw new ModuleInputException("До опису можна додати до 100 згадувань.");
+            int previousEnd = 0;
+            foreach (var entry in mentions.EnumerateArray())
+            {
+                var key = Key(entry);
+                if (!spans.TryGetValue(key, out var reference) ||
+                    !entry.TryGetProperty("start", out var pos) || pos.ValueKind != JsonValueKind.Number || !pos.TryGetInt32(out int start) ||
+                    !entry.TryGetProperty("length", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out int length) ||
+                    start < previousEnd || length != reference.Label.Length || start > description.Length - length ||
+                    !description.AsSpan(start, length).SequenceEqual(reference.Label))
+                    throw new ModuleInputException("Назва або позиція згадування змінилася. Виберіть об’єкт у тексті ще раз.");
+                reference.Ranges.Add(new(start, length));
+                previousEnd = start + length;
+            }
+            if (spans.Values.Any(v => v.Ranges.Count == 0))
+                throw new ModuleInputException("Кожне посилання має відповідати згадуванню в описі.");
+        }
+        return references.Select(r => new TicketReference(r.ModuleId, r.EntityType, r.EntityId, r.DisplayName, r.Subtitle, r.TypeName)
+        {
+            Icon = r.Icon,
+            Spans = inline ? spans[new(r.ModuleId, r.EntityType, r.EntityId)].Ranges.ToArray() : null
+        }).ToArray();
+    }
+
     private static async Task<JsonElement> Prefill(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         var references = await ResolveReferences(call, input, ct);
@@ -197,9 +230,9 @@ public sealed class TasksModule : IReferenceModule
 
     private static async Task<JsonElement> Create(ModuleCall call, JsonElement input, CancellationToken ct)
     {
-        var description = Text(input, "description", 8000, true);
+        var description = Text(input, "description", 8000, true, preserveWhitespace: true);
         var priority = Choice(Text(input, "priority", 12, true), Priorities);
-        var references = await ResolveReferences(call, input, ct);
+        var references = ValidateMentions(input, description, await ResolveReferences(call, input, ct));
         var actor = call.Actor;
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);

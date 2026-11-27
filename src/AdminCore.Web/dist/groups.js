@@ -1,4 +1,4 @@
-import { action, dialog, element, json, message, } from "./ui.js";
+import { action, dialog, element, json, message, settingTitle, } from "./ui.js";
 export function groupTag(g) {
     const tag = element("span", g.name, "group-tag");
     tag.style.setProperty("--group-color", g.color);
@@ -89,16 +89,14 @@ export async function groupsPanel(body, request) {
             const set = element("fieldset", "", "grant-group");
             set.append(element("legend", mod.name));
             for (const { id, title, description } of permissionRows(mod)) {
-                const row = element("label", "", "toggle-row");
+                const row = element("div", "", "toggle-row");
                 const copy = element("span", "", "row-copy");
-                copy.append(element("strong", title));
-                if (description)
-                    copy.append(element("small", description));
                 row.append(copy);
                 const check = element("input");
                 check.type = "checkbox";
                 check.className = "switch";
                 check.checked = chosen.has(id);
+                copy.append(settingTitle(check, title, description, id));
                 check.dataset.permission = id;
                 check.onchange = () => check.checked ? chosen.add(id) : chosen.delete(id);
                 row.append(check);

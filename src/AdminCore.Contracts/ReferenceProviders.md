@@ -20,3 +20,7 @@ The independent `tests/fixture/ReferenceFixture` package registers `reference-fi
 ### RC.3
 
 Reference providers can declare a localized plural `categoryName` and an `icon` token. The broker reports both via `ListReferenceProviders()`. Existing providers keep their original display name and use the generic icon. Client renderers map tokens to their own trusted icons. The broker overload `SearchReferencesAsync(query, moduleId, entityType, ct)` scopes a search to one permitted provider and reports its unavailability explicitly. The existing unscoped overload continues searching other permitted providers if one fails.
+
+### RC.3.1
+
+The broker also sets `ModuleReference.Icon` on every search and lookup result from the registered provider. Missing or unknown tokens render with the generic module icon. The positional constructor is unchanged. A module that needs the new property implements `IInlineReferenceModule`, so an older host rejects the package during preparation.

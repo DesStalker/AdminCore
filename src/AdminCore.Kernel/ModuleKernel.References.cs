@@ -93,6 +93,6 @@ public sealed partial class ModuleKernel
         var subtitle = Field("subtitle");
         if (!ValidText(id, 200) || !ValidText(name, 200) || (subtitle is not null && (subtitle.Length > 240 || subtitle.Any(char.IsControl))))
             throw new KernelException(503, "Reference provider returned invalid object metadata.");
-        return new(m.Id, provider.EntityType, id!, name!, subtitle, provider.DisplayName);
+        return new(m.Id, provider.EntityType, id!, name!, subtitle, provider.DisplayName) { Icon = provider.Icon ?? "module" };
     }
 }

@@ -9,7 +9,12 @@ checkpoint() {
     local db=$1 table=$2 expression=$3
     psql_read "$db" "SELECT '$table', count(*), encode(sha256(convert_to(COALESCE(string_agg(v,E'\n' ORDER BY v COLLATE \"C\"),''),'UTF8')),'hex') FROM (SELECT ($expression)::text v FROM $table AS r) rows"
 }
-checkpoint admincore core_accounts "to_jsonb(r) - 'feature_visibility'"
+# RC.3 introduced this preference. Older upgrade comparisons can omit it explicitly.
+if [[ ${2:-} == --before-rc3 ]]; then
+    checkpoint admincore core_accounts "to_jsonb(r) - 'feature_visibility'"
+else
+    checkpoint admincore core_accounts 'to_jsonb(r)'
+fi
 checkpoint admincore core_group_members 'to_jsonb(r)'
 checkpoint admincore core_access_groups 'to_jsonb(r)'
 while IFS='|' read -r module db; do

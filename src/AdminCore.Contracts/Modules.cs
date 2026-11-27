@@ -14,11 +14,17 @@ public interface IAdminCoreModule
 // A package requiring the reference broker must fail to load on hosts predating this contract.
 public interface IReferenceModule : IAdminCoreModule { }
 
+// Loading the package on an older broker must fail before its first ticket is submitted.
+public interface IInlineReferenceModule : IReferenceModule { }
+
 public sealed record ModuleUser(string Username, string? DisplayName);
 public sealed record ReferenceKey(string ModuleId, string EntityType, string EntityId);
 public sealed record ReferenceItem(string EntityId, string DisplayName, string? Subtitle = null);
 public sealed record ModuleReference(string ModuleId, string EntityType, string EntityId, string DisplayName,
-    string? Subtitle = null, string? TypeName = null);
+    string? Subtitle = null, string? TypeName = null)
+{
+    public string Icon { get; init; } = "module";
+}
 public sealed record ReferenceProviderInfo(string ModuleId, string EntityType, string DisplayName)
 {
     public string CategoryName { get; init; } = DisplayName;

@@ -1,8 +1,8 @@
 # AdminCore
 
-AdminCore об’єднує моніторинг принтерів, заявки й адміністрування в одному робочому просторі. Поточний кандидат на приймання — **2.1.0-rc.3**. Браузер і нативний Windows-клієнт завантажують окремі компоненти встановлених модулів. Для обох клієнтів діють ті самі серверні права та правила обробки даних.
+AdminCore об’єднує моніторинг принтерів, заявки й адміністрування в одному робочому просторі. Поточний кандидат на приймання — **2.1.0-rc.3.1**. Браузер і нативний Windows-клієнт завантажують окремі компоненти встановлених модулів. Для обох клієнтів діють ті самі серверні права та правила обробки даних.
 
-[Звіт, перевірки та скриншоти](docs/rc3.md) · [Завантажити кандидат](https://github.com/DesStalker/AdminCore/releases/tag/v2.1.0-rc.3) · [Контракт модулів](docs/module-contract.md) · [Відновлення](docs/restore.md) · [Прийняті етапи 2–4](docs/stages-2-4.md)
+[Доопрацювання RC.3, перевірки та скриншоти](docs/rc3-inline.md) · [Завантажити кандидат](https://github.com/DesStalker/AdminCore/releases/tag/v2.1.0-rc.3.1) · [Контракт модулів](docs/module-contract.md) · [Відновлення](docs/restore.md) · [Прийняті етапи 2–4](docs/stages-2-4.md)
 
 ## Запуск на операторському ПК
 
@@ -16,7 +16,7 @@ AdminCore об’єднує моніторинг принтерів, заявк�
 
 ## Дистрибутиви
 
-Щоб перевірити універсальний пошук, відкрийте **Task Manager → Нова заявка**, введіть `@` у тексті опису, виберіть категорію або уточніть назву й виберіть об’єкт мишею або клавішею Enter. Обране посилання з’явиться окремим тегом. Адміністратор може створити групу в розділі **Групи доступу** й призначити її в профілі користувача. [Перевірка RC.3](docs/rc3.md) · [Collector на робочому ноутбуці](modules/Printers/COLLECTOR-FIELD-GUIDE.md)
+Щоб перевірити універсальний пошук, відкрийте **Task Manager → Нова заявка**, введіть `@` у тексті опису, виберіть категорію або уточніть назву й виберіть об’єкт мишею або клавішею Enter. Згадування з назвою та іконкою з’явиться в тексті опису. Поставте курсор відразу після нього й натисніть Backspace, щоб відкрити пошук знову. Виділений фрагмент можна видалити разом зі згадуваннями. Адміністратор може створити групу в розділі **Групи доступу** й призначити її в профілі користувача. [Перевірка RC.3](docs/rc3.md) · [Collector на робочому ноутбуці](modules/Printers/COLLECTOR-FIELD-GUIDE.md)
 
 У приватному випуску є автономні Windows x64 Desktop і Printer Collector із графічним симулятором, сервер для Linux x64, три робочі пакети `.acmod`, окремий тестовий пакет ReferenceFixture для перевірки пошуку, комплект розгортання та `SHA256SUMS.txt`. Для нового ПК розпакуйте Desktop ZIP і відкрийте `AdminCore.Desktop.exe`. Адреса поточної інсталяції — `https://130.61.220.57`. Симулятор відкривається через `AdminCore.PrinterSimulator.exe` з робочим профілем `fleet.oci.json` поруч. Йому потрібен окремий обліковий запис Collector. У локальній інсталяції службові дані може підставити ярлик. [Інструкція для іншого ПК](modules/Printers/README.md)
 
@@ -44,21 +44,21 @@ $d = Import-Clixml "$store/local-user.xml"
 $c = Import-Clixml "$store/local-collector.xml"
 $packages = foreach ($module in 'Notes','Tasks','Printers') {
     $v = (Get-Content "modules/$module/manifest.json" -Raw | ConvertFrom-Json).version
-    "artifacts/rc3/modules/$module-$v.acmod"
+    "artifacts/rc3.1/modules/$module-$v.acmod"
 }
 ./deployment/Install-Package.ps1 -Server $base -Admin $a -Package $packages
 ./deployment/Initialize-Demo.ps1 -Server $base -Admin $a -Demo $d -Collector $c
 $config = (Resolve-Path modules/Printers/collector/fleet.local.json).Path
 ./deployment/Initialize-PrinterSimulatorFleet.ps1 -Config $config -Credential $a
-$tools = (Resolve-Path artifacts/rc3/printer-tools-2.1.0-win-x64).Path
+$tools = (Resolve-Path artifacts/rc3.1/printer-tools-2.1.0-win-x64).Path
 ./deployment/Start-PrinterSimulator.ps1 -Executable "$tools/AdminCore.PrinterSimulator.exe" -Config $config -CredentialFile "$store/local-collector.xml" -ExpectedServer $base
 ```
 
-Відкрийте [локальний Web](http://127.0.0.1:5080/) або запустіть `artifacts/rc3/desktop-win-x64/AdminCore.Desktop.exe` з адресою локального сервера. Новий модуль можна імпортувати і через **Керування модулями** в адміністративному інтерфейсі. Відтворення двійкових файлів виконує `Build.ps1`, пакування перевірених виходів для випуску — `Package-Release.ps1`. Збірки з різних комітів можуть мати різні контрольні суми через метадані складання.
+Відкрийте [локальний Web](http://127.0.0.1:5080/) або запустіть `artifacts/rc3.1/desktop-win-x64/AdminCore.Desktop.exe` з адресою локального сервера. Новий модуль можна імпортувати і через **Керування модулями** в адміністративному інтерфейсі. Відтворення двійкових файлів виконує `Build.ps1`, пакування перевірених виходів для випуску — `Package-Release.ps1`. Збірки з різних комітів можуть мати різні контрольні суми через метадані складання.
 
 ## Сервер Ubuntu
 
-Для розгортання з готових файлів випуску розпакуйте `AdminCore-Deployment-2.1.0-rc.3.zip` на операторському ПК. Розпакуйте `AdminCore-Server-2.1.0-rc.3-linux-x64.tar.gz` у підкаталог `artifacts/rc3/server-linux-x64` цього комплекту або передайте абсолютний шлях до розпакованого сервера через `-PublishDirectory` у команді нижче. Пакети `.acmod` імпортують через адміністративний клієнт після запуску. Для повторної збірки завантажте повне дерево Git відповідного тега. Перед оновленням чинної інсталяції створіть резервну копію.
+Для розгортання з готових файлів випуску розпакуйте `AdminCore-Deployment-2.1.0-rc.3.1.zip` на операторському ПК. Розпакуйте `AdminCore-Server-2.1.0-rc.3.1-linux-x64.tar.gz` у підкаталог `artifacts/rc3.1/server-linux-x64` цього комплекту або передайте абсолютний шлях до розпакованого сервера через `-PublishDirectory` у команді нижче. Пакети `.acmod` імпортують через адміністративний клієнт після запуску. Для повторної збірки завантажте повне дерево Git відповідного тега. Перед оновленням чинної інсталяції створіть резервну копію.
 
 Розгортання використовує наявний виділений PostgreSQL 16+, ASP.NET Core Runtime 10, Caddy, systemd та SSH-користувача з `sudo`. На OCI служба працює як ОС-користувач `admincore`. Ядро та provisioner підключаються через локальний Unix-сокет із peer-автентифікацією, модуль підключається до своєї БД на loopback через SCRAM. Скрипт підготовки змінює права підключення PUBLIC до службових БД виділеного кластера.
 

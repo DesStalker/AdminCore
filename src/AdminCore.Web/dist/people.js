@@ -1,4 +1,4 @@
-import { action, dialog, element, icon, initials, json, message, } from "./ui.js";
+import { action, dialog, element, icon, initials, json, message, settingTitle, } from "./ui.js";
 import { groupTag, permissionRows } from "./groups.js";
 function input(parent, title, value = "", type = "text") {
     const label = element("label", title);
@@ -9,16 +9,15 @@ function input(parent, title, value = "", type = "text") {
     parent.append(label);
     return field;
 }
-function toggle(parent, title, checked, description = "") {
-    const row = element("label", "", "toggle-row"), copy = element("span", "", "row-copy");
-    copy.append(element("strong", title));
-    if (description)
-        copy.append(element("small", description));
+function toggle(parent, title, checked, description = "", permissionId) {
+    const row = element("div", "", "toggle-row"), copy = element("span", "", "row-copy");
     const field = element("input");
     field.type = "checkbox";
     field.className = "switch";
     field.checked = checked;
-    field.setAttribute("aria-label", title);
+    copy.append(settingTitle(field, title, permissionId ? description : undefined, permissionId));
+    if (description && !permissionId)
+        copy.append(element("small", description));
     row.append(copy, field);
     parent.append(row);
     return field;
@@ -191,15 +190,12 @@ export async function accountsPanel(body, request) {
                 tags.append(element("small", "Без груп", "muted"));
             add.hidden = !groups.some((g) => !assigned.has(g.id));
             showSources();
-            if (dirty) {
-                const note = form.querySelector("[role=status]");
-                if (note)
-                    note.textContent = "Незбережені зміни";
-            }
+            if (dirty)
+                pending();
         }
         const grants = new Map();
         const sources = new Map();
-        rightsPane.append(element("p", "Перемикачі задають індивідуальні дозволи. Під кожною дією показано підсумковий доступ і групи, з яких він походить.", "muted"));
+        rightsPane.append(element("p", "Перемикачі змінюють індивідуальні дозволи.", "muted"));
         const visibility = { ...user?.featureVisibility };
         const previews = [];
         function showSources() {
@@ -237,14 +233,13 @@ export async function accountsPanel(body, request) {
             const operations = permissionRows(g);
             for (const { id: perm, title, description } of operations) {
                 const base = perm === g.permission;
-                const f = toggle(group, title, user?.permissions.includes(perm) ?? false, description ?? perm);
-                f.title = perm;
+                const f = toggle(group, title, user?.permissions.includes(perm) ?? false, description, perm);
                 f.dataset.permission = perm;
                 if (base)
-                    f.closest("label").classList.add("grant-base");
+                    f.closest(".toggle-row").classList.add("grant-base");
                 grants.set(perm, f);
                 const source = element("small");
-                f.closest("label").querySelector(".row-copy").append(source);
+                f.closest(".toggle-row").querySelector(".row-copy").append(source);
                 sources.set(perm, source);
                 f.onchange = () => {
                     const inheritedBase = groups.some((x) => assigned.has(x.id) && x.permissions.includes(g.permission));
@@ -257,20 +252,16 @@ export async function accountsPanel(body, request) {
                 };
             }
         }
-        visibilityPane.append(element("p", "Виберіть, які точки входу бачить цей користувач. Право виконувати дію задається у вкладці «Дозволи».", "muted"));
+        visibilityPane.append(element("p", "Право виконувати дію задається у вкладці «Дозволи».", "muted"));
         for (const mod of modules.filter((m) => m.features?.length)) {
             const section = element("fieldset", "", "grant-group feature-group");
             section.append(element("legend", mod.name));
             for (const f of mod.features) {
-                const row = element("label", "", "feature-row");
+                const row = element("div", "", "feature-row");
                 const copy = element("span", "", "row-copy");
                 const preview = element("small");
-                copy.append(element("strong", f.displayName));
-                if (f.description)
-                    copy.append(element("small", f.description));
-                copy.append(preview);
                 const mode = element("select");
-                mode.setAttribute("aria-label", f.displayName);
+                copy.append(settingTitle(mode, f.displayName, f.description, f.id), preview);
                 mode.dataset.feature = f.id;
                 mode.add(new Option("Стандартно · " + (f.defaultVisible ? "показувати" : "приховувати"), "default"));
                 mode.add(new Option("Показувати", "show"));
@@ -305,9 +296,17 @@ export async function accountsPanel(body, request) {
         status.setAttribute("role", "status");
         const save = element("button", user ? "Зберегти зміни" : "Створити", "button primary");
         save.type = "submit";
-        footer.append(status, save);
+        save.insertAdjacentHTML("afterbegin", icon("check", 16));
+        const cancel = action("Скасувати зміни", "button", () => {
+            if (dirty)
+                select(users.find(u => u.username === selected));
+        }, "close");
+        cancel.disabled = !dirty;
+        const actions = element("div", "", "form-actions");
+        actions.append(cancel, save);
+        footer.append(status, actions);
         form.append(footer);
-        const pending = () => { if (dirty) {
+        const pending = () => { cancel.disabled = !dirty; if (dirty) {
             status.classList.remove("saved");
             status.textContent = "Незбережені зміни";
         } };
@@ -316,7 +315,7 @@ export async function accountsPanel(body, request) {
         show(activeTab);
         form.onsubmit = async (e) => {
             e.preventDefault();
-            save.disabled = true;
+            save.disabled = cancel.disabled = true;
             const permissions = [
                 ...(user?.permissions ?? []).filter((p) => !grants.has(p)),
                 ...[...grants].filter(([, f]) => f.checked).map(([p]) => p),
@@ -363,6 +362,7 @@ export async function accountsPanel(body, request) {
             }
             finally {
                 save.disabled = false;
+                cancel.disabled = !dirty;
             }
         };
     }

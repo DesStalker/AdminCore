@@ -6,6 +6,7 @@ import {
   message,
   ModuleInfo,
   Requester,
+  settingTitle,
 } from "./ui.js";
 
 export interface GroupTag {
@@ -111,15 +112,15 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
       const set = element("fieldset", "", "grant-group");
       set.append(element("legend", mod.name));
       for (const { id, title, description } of permissionRows(mod)) {
-        const row = element("label", "", "toggle-row");
+        const row = element("div", "", "toggle-row");
         const copy = element("span", "", "row-copy");
-        copy.append(element("strong", title));
-        if (description) copy.append(element("small", description));
+
         row.append(copy);
         const check = element("input");
         check.type = "checkbox";
         check.className = "switch";
         check.checked = chosen.has(id);
+        copy.append(settingTitle(check, title, description, id));
         check.dataset.permission = id;
         check.onchange = () =>
           check.checked ? chosen.add(id) : chosen.delete(id);

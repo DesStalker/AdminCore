@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 11v5 M12 8v.1",
   module: "m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9z M3.5 7.5 12 12l8.5-4.5 M12 12v9",
   notebook:
     "M6 3h12a1 1 0 0 1 1 1v16H7a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2Zm-2 14c0-1.2 1.2-2 3-2h12 M8 3v12",
@@ -66,6 +67,59 @@ export function action(
   control.append(document.createTextNode(label));
   control.onclick = press;
   return control;
+}
+let nextSetting = 0;
+export function settingTitle(control: HTMLElement, title: string, description?: string, identifier?: string) {
+  const line = element("span", "", "setting-title");
+  const label = element("label", title);
+  control.id = "setting-" + (++nextSetting);
+  label.htmlFor = control.id;
+  line.append(label);
+  if (!description && !identifier) return line;
+
+  const help = element("button", "", "setting-info");
+  help.type = "button";
+  help.innerHTML = icon("info", 15);
+  help.setAttribute("aria-label", "Пояснення · " + title);
+  const tip = element("span", description || title, "setting-tooltip");
+  tip.id = control.id + "-help";
+  tip.setAttribute("role", "tooltip");
+  tip.popover = "auto";
+  if (identifier) tip.append(element("code", identifier));
+  help.setAttribute("aria-describedby", tip.id);
+  line.append(help, tip);
+  let closeTimer = 0;
+  function hide() {
+    clearTimeout(closeTimer);
+    if (tip.matches(":popover-open")) tip.hidePopover();
+  }
+  function show() {
+    clearTimeout(closeTimer);
+    if (tip.matches(":popover-open")) return;
+    tip.showPopover();
+    const anchor = help.getBoundingClientRect();
+    const box = tip.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(anchor.left, document.documentElement.clientWidth - box.width - 8)) + "px";
+    tip.style.top = (anchor.bottom + box.height + 8 < innerHeight
+      ? anchor.bottom + 4 : Math.max(4, anchor.top - box.height - 4)) + "px";
+  }
+  function leave() {
+    clearTimeout(closeTimer);
+    closeTimer = window.setTimeout(() => {
+      if (!tip.matches(":hover") && !help.matches(":hover,:focus")) hide();
+    }, 120);
+  }
+  help.onpointerenter = help.onfocus = help.onclick = show;
+  help.onpointerleave = tip.onpointerleave = help.onblur = leave;
+  tip.onpointerenter = () => clearTimeout(closeTimer);
+  help.onkeydown = event => {
+    if (event.key === "Escape" && tip.matches(":popover-open")) {
+      hide();
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  return line;
 }
 export function initials(value: string) {
   return value
