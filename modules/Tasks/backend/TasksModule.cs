@@ -230,7 +230,8 @@ public sealed class TasksModule : IInlineReferenceModule
 
     private static async Task<JsonElement> Create(ModuleCall call, JsonElement input, CancellationToken ct)
     {
-        var description = Text(input, "description", 8000, true, preserveWhitespace: true);
+        var inline = input.ValueKind == JsonValueKind.Object && input.TryGetProperty("mentions", out _);
+        var description = Text(input, "description", 8000, true, preserveWhitespace: inline);
         var priority = Choice(Text(input, "priority", 12, true), Priorities);
         var references = ValidateMentions(input, description, await ResolveReferences(call, input, ct));
         var actor = call.Actor;

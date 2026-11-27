@@ -261,7 +261,7 @@ export async function accountsPanel(body, request) {
                 const copy = element("span", "", "row-copy");
                 const preview = element("small");
                 const mode = element("select");
-                copy.append(settingTitle(mode, f.displayName, f.description, f.id), preview);
+                copy.append(settingTitle(mode, f.displayName, f.description || "Визначає, чи бачить користувач цю функцію в модулі «" + mod.name + "».", f.id), preview);
                 mode.dataset.feature = f.id;
                 mode.add(new Option("Стандартно · " + (f.defaultVisible ? "показувати" : "приховувати"), "default"));
                 mode.add(new Option("Показувати", "show"));

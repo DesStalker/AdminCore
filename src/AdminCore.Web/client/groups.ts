@@ -40,14 +40,15 @@ export function permissionRows(m: ModuleInfo) {
       ...Object.values(m.actionPermissions),
       ...Object.values(m.capabilityPermissions),
     ]),
-  ].map((id) => ({
-    id,
-    description: m.permissionLabels?.[id]?.description,
-    title: m.permissionLabels?.[id]?.displayName ?? (
-      id === m.permission
-        ? "Доступ до модуля"
-        : (permissionNames[id.split(".").at(-1)!] ?? id)),
-  }));
+  ].map(id => {
+    const meta = m.permissionLabels?.[id];
+    const base = id === m.permission;
+    const title = meta?.displayName ?? (base ? "Доступ до модуля" : permissionNames[id.split(".").at(-1)!] ?? id);
+    const description = meta?.description || (base
+      ? "Надає доступ до модуля «" + m.name + "» та дій, які використовують цей дозвіл."
+      : "Дозволяє виконувати дію «" + title + "» за наявності доступу до модуля «" + m.name + "».");
+    return {id, title, description};
+  });
 }
 
 export async function groupsPanel(body: HTMLElement, request: Requester) {
