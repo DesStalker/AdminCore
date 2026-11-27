@@ -62,6 +62,7 @@ try{
     (Control TasksDescription).SetFocus();Key 0x23;Key 8
     $null=Control TasksMention-printers-demo-lab-01;Tokens 0
     Assert ((TextValue) -ceq $label) 'Backspace altered the restored search text'
+    Capture 'native-inline-reopened'
     PickPrinter;Tokens 1
     Click TasksSelectedReference-printers-demo-lab-01;$null=Control TasksMention-printers-demo-lab-01;Tokens 0
     Key 0x1b
@@ -76,13 +77,13 @@ try{
         Assert ((TextValue) -eq '') 'Final removal left room text or a hidden token'
         Write-Output 'PASS 200-unit provider name, inner @, surrogate at search boundary and permanent deletion'
     }
-    $prefix='Перевірка редактора 🧰 '+[guid]::NewGuid().ToString('N').Substring(0,6)+' · '
+    $prefix='Перевірка друку 🧰 №'+[guid]::NewGuid().ToString('N').Substring(0,6)+': '
     Fill TasksDescription $prefix;(Control TasksDescription).SetFocus();Key 0x23
     TypeText '@';Click TasksCategory-printers-printer;TypeText 'demo-lab';$null=Control TasksMention-printers-demo-lab-01;Key 13;Tokens 1
-    TypeText ' та ';TypeText '@demo-lab';PickPrinter;Tokens 2
-    Assert ((TextValue) -ceq ($prefix+$label+' та '+$label)) 'Duplicate occurrences not represented exactly'
-    Key 0x25 16;TypeText 'без посилання';Tokens 1
-    Assert ((TextValue) -ceq ($prefix+$label+' та без посилання')) 'Shift+Left did not select one complete token'
+    TypeText '. ';TypeText '@demo-lab';PickPrinter;Tokens 2
+    Assert ((TextValue) -ceq ($prefix+$label+'. '+$label)) 'Duplicate occurrences not represented exactly'
+    Key 0x25 16;TypeText 'Назва у звіті:';Tokens 1
+    Assert ((TextValue) -ceq ($prefix+$label+'. Назва у звіті:')) 'Shift+Left did not select one complete token'
     TypeText ' ';TypeText '@demo-lab';PickPrinter;Tokens 2
     $before=TextValue
     Key 0x25 16
@@ -93,9 +94,9 @@ try{
     Key 0x5a 17;Tokens 2
     Key 0x59 17;Tokens 1
     Assert ((TextValue) -ceq $before) 'Plain-text paste/redo changed visible bytes'
-    Key 0x23;TypeText ' і ';TypeText '@demo-lab';PickPrinter;Tokens 2
-    Key 0x24;TypeText 'Тема: '
-    Key 0x23;Key 13;TypeText 'Друга лінія.'
+    Key 0x23;TypeText '. Обладнання: ';TypeText '@demo-lab';PickPrinter;Tokens 2
+    Key 0x24 17;TypeText 'Тема: '
+    Key 0x23 17;Key 13;TypeText 'Повторити після обслуговування.'
     $plain=TextValue
     Click TasksPriority-high;Click TasksBack;Click TasksNew;Tokens 2
     Assert ((TextValue) -ceq $plain) 'Plain text, paragraph or reference lost on reopening draft'
