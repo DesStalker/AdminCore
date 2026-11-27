@@ -1,11 +1,13 @@
-interface TicketRef { moduleId:string; entityType:string; entityId:string; displayName:string; subtitle?:string; typeName?:string }
+/// <reference path="./inline-editor.ts" />
+interface RefKey {moduleId:string;entityType:string;entityId:string}
+interface TicketRef extends RefKey { displayName:string; subtitle?:string; typeName?:string;icon?:string }
 interface Category { moduleId:string; entityType:string; displayName:string; categoryName?:string; icon?:string }
 interface ReferenceMenu { categories:Category[]; items:TicketRef[] }
 interface Staff { username: string; displayName: string | null }
 interface Profile { workplace: string | null; contact: string | null; notes: string | null }
 interface Ticket {
   id: number; description: string; priority: string; status: string; author: string; authorName: string | null;
-  profile: Profile | null; references: TicketRef[]; assignee: string | null; revision: number; createdAt: string; updatedAt: string;
+  profile: Profile | null; references: TicketRef[]; mentions?: MentionOffset[]; assignee: string | null; revision: number; createdAt: string; updatedAt: string;
 }
 interface Change { id: number; kind: string; actor: string; actorName: string | null; before: string | null; after: string | null; at: string }
 interface Detail { ticket: Ticket; history: Change[] }
@@ -18,7 +20,7 @@ const symbols: Record<string,string> = {new:"●",in_progress:"◐",completed:"�
 const date = new Intl.DateTimeFormat("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const time = (stamp:string) => date.format(new Date(stamp));
 const refDetails = (ref:TicketRef) => [ref.typeName || ref.entityType, ref.subtitle].filter(Boolean).join(" · ");
-const sameRef = (a:TicketRef,b:TicketRef) => a.moduleId===b.moduleId && a.entityType===b.entityType && a.entityId===b.entityId;
+const sameRef = (a:RefKey,b:RefKey) => a.moduleId===b.moduleId && a.entityType===b.entityType && a.entityId===b.entityId;
 const identity = ({moduleId,entityType,entityId}:TicketRef) => ({moduleId,entityType,entityId});
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="", cls=""): HTMLElementTagNameMap[K] {
@@ -84,12 +86,18 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:5px 10px;border:1px solid color-mix(in srgb,currentColor 36%,var(--paper));border-radius:6px;cursor:pointer;font-size:.85rem;background:var(--paper);white-space:nowrap}.choice input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}.choice:has(:checked){background:color-mix(in srgb,currentColor 12%,var(--paper));box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor;font-weight:700}.choice:has(:checked)::after{content:"✓";font-size:.72rem}.choice:has(:focus-visible){outline:2px solid var(--wine);outline-offset:3px}.choice:hover{background:color-mix(in srgb,currentColor 8%,var(--paper))}
 .low{color:light-dark(#2d6c45,#9bdab0)}.normal{color:light-dark(#79500b,#f1c778)}.filters .primary{align-self:end;justify-self:start;min-height:35px}.filters:has(.primary){grid-template-columns:minmax(145px,1.5fr) repeat(2,minmax(80px,1fr)) auto}
 .mention-area{position:relative}.suggest{position:absolute;z-index:4;width:min(330px,100%);max-height:215px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:8px;background:var(--paper);box-shadow:0 5px 20px #19131b25;padding:4px}
-.suggest [role=option],.suggest .breadcrumb{display:flex;align-items:center;gap:8px;margin:0;width:100%;padding:5px 7px;border:0;border-radius:4px;cursor:pointer;text-align:left}.suggest [aria-selected=true]{background:var(--ac-soft);box-shadow:inset 3px 0 var(--wine)}.suggest [role=option]:hover{background:var(--wash)}.suggest svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;color:var(--wine)}.suggest .reference-label{display:grid;min-width:0}.suggest small{font-size:.73rem}.suggest strong{font-size:.84rem}.suggest .empty,.suggest .group-title{display:block;padding:5px 8px}.suggest .group-title{font-size:.68rem;font-weight:650;color:var(--secondary)}
+.suggest [role=option],.suggest .breadcrumb{display:flex;align-items:center;gap:8px;margin:0;width:100%;padding:5px 7px;border:0;border-radius:4px;cursor:pointer;text-align:left}.suggest [aria-selected=true]{background:var(--ac-soft);box-shadow:inset 3px 0 var(--wine)}.suggest [role=option]:hover{background:var(--wash)}.suggest svg,.mention-token svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;color:var(--wine)}.suggest .reference-label{display:grid;min-width:0}.suggest small{font-size:.73rem}.suggest strong{font-size:.84rem}.suggest .empty,.suggest .group-title{display:block;padding:5px 8px}.suggest .group-title{font-size:.68rem;font-weight:650;color:var(--secondary)}
 @container(max-width:650px){.filters:has(.primary){grid-template-columns:1fr 1fr}}.edit-choices{display:grid;gap:11px}
 .chips{display:flex;flex-wrap:wrap;gap:5px}.chip{display:inline-flex;align-items:center;gap:5px;background:var(--wash);padding:4px 7px;border-radius:5px;font-size:.83rem;border:1px solid var(--line)}.chip button{padding:0 4px;border:0;background:transparent}
 .success{color:var(--ac-good,#286246)}.success:empty,.chips:empty{display:none}
 @container(max-width:750px){.owner{display:none}th.identity{width:52%}.columns{grid-template-columns:minmax(0,1.6fr) minmax(155px,.8fr)}.surface{padding:13px}}
 @container(max-width:550px){.columns{display:flex;flex-direction:column}.filters{grid-template-columns:1fr 1fr;gap:8px}.filters label:first-child{grid-column:1/-1}.tools{padding:7px;gap:4px}.tab,button{padding:6px 8px}table,tbody{display:block}thead{display:none}tbody tr{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:9px 10px}tbody td{padding:0}.identity{grid-column:1/-1}.surface{padding:12px}.head{align-items:start}.edit-row label{flex:1 1 115px}}
+
+.mention-editor{min-height:8.2em;max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;line-height:1.85;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:inherit;cursor:text;caret-color:var(--wine)}
+.mention-editor:focus{border-color:var(--wine);outline:2px solid color-mix(in srgb,var(--wine) 19%,transparent);outline-offset:1px}
+.mention-caption{font-size:.78rem;font-weight:650;color:var(--secondary);margin-bottom:4px}
+.mention-token{display:inline;border:1px solid color-mix(in srgb,var(--wine) 27%,var(--line));border-radius:5px;background:var(--ac-soft,#f5e7ec);color:var(--wine);font-size:.94em;font-weight:600;padding:1px 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.mention-token svg{width:.97em;height:.97em;vertical-align:-.11em;margin-inline-end:4px}.mention-editor .mention-token{cursor:pointer}.mention-editor .mention-token:hover{border-color:var(--wine)}
 `;
 
 class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
@@ -99,7 +107,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private readonly message=el("p","","error");
   private generation=0;
   private filters={status:"", priority:"", query:"", scope:"all"};
-  private createDraft:{description:string;priority:string;references:TicketRef[]}={description:"",priority:"normal",references:[]};
+  private createDraft:MentionDraft & {priority:string}={runs:[],priority:"normal"};
   private edits=new Map<number,EditDraft>();
 
   private accessState="";
@@ -118,7 +126,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     this.shadow.replaceChildren(el("style",styles),this.message,this.body);
     const context=this.client.context as {view?:string;references?:TicketRef[]}|null;
     if(context?.view==="create" && this.client.can("tasks.create")) {
-      this.createDraft.references=context.references??[]; this.form();
+      this.createDraft.runs=(context.references??[]).flatMap((ref,i):MentionRun[]=>i?[" ",ref]:[ref]); this.form();
     } else this.list();
   }
   disconnectedCallback() { this.removeEventListener("admincore-access",this.accessChanged); ++this.generation; }
@@ -143,7 +151,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const priority=select({"":"Усі пріоритети",...priorities},options.priority);
     const filters=group("filters",field("Пошук",query),field("Статус",status),field("Пріоритет",priority));
     if(this.client.can("tasks.create")&&this.client.isFeatureVisible("tasks.create-entry"))
-      filters.append(this.action((this.createDraft.description||this.createDraft.references.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
+      filters.append(this.action((this.createDraft.runs.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
     const tabs=group("scope");
     const count=el("small","","count"); count.setAttribute("aria-live","polite");
     const tools=group("tools",tabs,count);
@@ -205,62 +213,36 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private form() {
     this.refreshView=()=>this.client.can("tasks.create")?this.form():this.list();
     const page=this.start(), draft=this.createDraft;
-    const editor=el("textarea"); editor.rows=5; editor.maxLength=8000; editor.value=draft.description;
-    const help=el("small","Введіть @ в описі, щоб додати посилання на об’єкт.");
+    const rich=new MentionEditor(draft,this.shadow,msg=>this.report(msg)),editor=rich.field;
+    const help=el("small","Введіть @, щоб додати об’єкт. Backspace після згадки відкриє її для редагування.");
     help.id="mention-help"; editor.setAttribute("aria-describedby",help.id);
     const picker=el("div","","suggest"); picker.id="task-matches"; picker.hidden=true;
     picker.setAttribute("role","listbox");picker.setAttribute("aria-label","Доступні об’єкти");
     editor.setAttribute("aria-controls",picker.id);editor.setAttribute("aria-autocomplete","list");
-    const chips=group("chips"), hint=el("small","","draft");hint.setAttribute("aria-live","polite");
+    const hint=el("small","","draft");hint.setAttribute("aria-live","polite");
     let choices:(()=>void)[]=[], cursor=0, serial=0, pending:ReturnType<typeof setTimeout>|undefined;
     let active:{start:number;end:number;query:string}|null=null, category:Category|undefined, categoryStart=-1;
     const place=()=>{
       const parent=picker.parentElement;if(!parent)return;
-      const style=getComputedStyle(editor),mirror=el("div"),mark=el("span","|");
-      Object.assign(mirror.style,{position:"absolute",visibility:"hidden",pointerEvents:"none",inset:"0 auto auto 0",
-        width:editor.offsetWidth+"px",whiteSpace:"pre-wrap",overflowWrap:"break-word",font:style.font,
-        lineHeight:style.lineHeight,padding:style.padding,border:style.border,boxSizing:"border-box",height:"auto"});
-      mirror.append(document.createTextNode(editor.value.slice(0,editor.selectionStart)),mark);parent.append(mirror);
-      const line=parseFloat(style.lineHeight)||20,cursorY=Math.max(0,Math.min(editor.clientHeight-line,mark.offsetTop-editor.scrollTop));
-      const x=mark.offsetLeft-editor.scrollLeft;mirror.remove();
-      const fieldRect=editor.getBoundingClientRect(),rootRect=parent.getBoundingClientRect();
-      const top=fieldRect.top-rootRect.top+cursorY;
-      picker.style.left=Math.max(0,Math.min(x,parent.clientWidth-Math.min(330,parent.clientWidth)))+"px";
-      const above=window.innerHeight-fieldRect.top-cursorY-line<150 && fieldRect.top+cursorY>220;
-      picker.style.top=above?"auto":(top+line+3)+"px";
-      picker.style.bottom=above?(parent.clientHeight-top+2)+"px":"auto";
+      const rect=editor.getBoundingClientRect(),root=parent.getBoundingClientRect();
+      const cursorRect=rich.range()?.getClientRects()[0];
+      const line=parseFloat(getComputedStyle(editor).lineHeight)||20;
+      const y=Math.max(rect.top+4,Math.min(rect.bottom-line,cursorRect?.top??rect.top+8)),x=cursorRect?.left??rect.left+10;
+      picker.style.left=Math.max(0,Math.min(x-root.left,parent.clientWidth-Math.min(330,parent.clientWidth)))+"px";
+      const above=window.innerHeight-y-line<150&&y>220;
+      picker.style.top=above?"auto":(y-root.top+line+3)+"px";
+      picker.style.bottom=above?(parent.clientHeight-(y-root.top)+2)+"px":"auto";
     };
-    const sync=()=>{
-      draft.description=editor.value;
-      hint.textContent=draft.description||draft.references.length||draft.priority!=="normal"?"Чернетка у відкритому модулі":"";
-    };
-    const drawChips=()=>{
-      chips.replaceChildren();
-      for(const ref of draft.references){
-        const remove=this.action("×",()=>{draft.references=draft.references.filter(r=>!sameRef(r,ref));drawChips();sync();editor.focus();});
-        remove.setAttribute("aria-label","Вилучити посилання "+ref.displayName);
-        const item=group("chip",el("span",ref.displayName),remove);item.title=refDetails(ref);chips.append(item);
-      }
-      sync();
-    };
+    const sync=()=>{hint.textContent=draft.runs.length||draft.priority!=="normal"?"Чернетка у відкритому модулі":"";};
     const close=()=>{
       clearTimeout(pending); ++serial; active=null; choices=[]; picker.hidden=true;
       editor.removeAttribute("aria-activedescendant"); picker.replaceChildren();
     };
-    const token=()=>{
-      if(editor.selectionStart!==editor.selectionEnd)return null;
-      const end=editor.selectionStart, found=/(?:^|[\s(])@([^@\r\n]{0,100})$/u.exec(editor.value.slice(0,end));
-      return found?{start:end-found[1].length-1,end,query:found[1]}:null;
-    };
+    const token=()=>rich.query();
     const choose=(ref:TicketRef)=>{
       const typed=token();
       if(!active||!typed||typed.start!==active.start||typed.end!==active.end||typed.query!==active.query)return;
-      if(!draft.references.some(r=>sameRef(r,ref))){
-        if(draft.references.length>=12){this.report("Можна додати до 12 посилань.");return;}
-        draft.references.push(ref);
-      }
-      editor.setRangeText(ref.displayName+" ",typed.start,typed.end,"end");
-      category=undefined;close();drawChips();editor.focus();
+      if(rich.replace(typed.start,typed.end,ref)){category=undefined;close();sync();}
     };
     const paint=()=>{
       const rows=picker.querySelectorAll<HTMLElement>("[role=option]");
@@ -273,7 +255,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     };
     const enter=(next?:Category)=>{
       const t=token();if(!t)return;
-      category=next;categoryStart=t.start;editor.setRangeText("@",t.start,t.end,"end");sync();void search(true);
+      category=next;categoryStart=t.start;rich.replace(t.start,t.end,"@");sync();void search(true);
     };
     const search=async(force=false)=>{
       const typed=token();
@@ -283,7 +265,10 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       close();active=typed;
       const seq=serial;picker.hidden=false;picker.append(el("small","Пошук…","empty"));place();
       try{
-        const result=await this.client.invoke<ReferenceMenu>("reference-menu",{query:typed.query.trim(),
+        // A display name may be longer than a provider query. Keep the whole literal
+        // editable and send a bounded prefix without cutting a surrogate pair.
+        const prefix=typed.query.trim().slice(0,100).replace(/[\uD800-\uDBFF]$/u,"");
+        const result=await this.client.invoke<ReferenceMenu>("reference-menu",{query:prefix,
           moduleId:category?.moduleId,entityType:category?.entityType});
         if(page!==this.generation||seq!==serial)return;
         cursor=0;picker.replaceChildren();
@@ -299,7 +284,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         if(result.categories.length)picker.append(el("small","Категорії","group-title"));
         for(const c of result.categories)row(c.categoryName||c.displayName,"Відкрити категорію ›",c.icon,()=>enter(c));
         if(result.items.length&&!category)picker.append(el("small","Об’єкти","group-title"));
-        for(const r of result.items)row(r.displayName,refDetails(r),category?.icon,()=>choose(r));
+        for(const r of result.items)row(r.displayName,refDetails(r),r.icon??category?.icon,()=>choose(r));
         if(choices.length)paint();else picker.append(el("small","Доступних збігів немає.","empty"));
       }catch(e){if(page===this.generation&&seq===serial){
         choices=[];picker.replaceChildren(el("small",e instanceof Error?e.message:"Не вдалося отримати результати.","empty"));}}
@@ -310,8 +295,8 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       if(active&&(active.start!==t.start||active.end!==t.end||active.query!==t.query))close();
       pending=setTimeout(()=>{if(page===this.generation&&this.shadow.activeElement===editor)void search();},140);
     };
-    editor.oninput=()=>{sync();schedule();};editor.onclick=schedule;editor.onblur=()=>{category=undefined;close();};editor.onscroll=()=>{if(!picker.hidden)place();};
-    editor.onkeyup=e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key))schedule();};
+    rich.changed=()=>{sync();schedule();};rich.moved=schedule;editor.onblur=()=>{category=undefined;close();};editor.onscroll=()=>{if(!picker.hidden)place();};
+    editor.onkeyup=e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"))schedule();};
     editor.onkeydown=e=>{
       if(e.isComposing)return;
       if(!picker.hidden&&e.key==="Escape"){e.preventDefault();category=undefined;close();return;}
@@ -322,15 +307,15 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     };
     this.reload=async()=>{if(this.shadow.activeElement===editor&&token())await search(true);else close();};
     const levels=choiceGroup("Пріоритет","priority",priorities,draft.priority,()=>{draft.priority=levels.value;sync();});
-    drawChips();
+    sync();
     const submit=this.action("Створити заявку",async()=>{
-      sync();if(!draft.description.trim()){editor.focus();throw new Error("Введіть опис заявки.");}
-      const made=await this.client.invoke<{id:number}>("create",{description:draft.description,priority:draft.priority,references:draft.references.map(identity)});
-      this.createDraft={description:"",priority:"normal",references:[]};
+      const payload=project(draft.runs);sync();if(!payload.description.trim()){editor.focus();throw new Error("Введіть опис заявки.");}
+      const made=await this.client.invoke<{id:number}>("create",{description:payload.description,priority:draft.priority,references:payload.references.map(identity),mentions:payload.mentions});
+      this.createDraft={runs:[],priority:"normal"};
       if(page===this.generation)await this.detail(made.id);
     },"primary");
-    const form=group("surface form",group("mention-area",field("Опис заявки",editor),help,picker),chips,levels.box,group("submit",submit,hint));
-    this.body.append(group("return-head",this.back(),el("h2","Нова заявка")),form);editor.focus();
+    const form=group("surface form",group("mention-area",el("div","Опис заявки","mention-caption"),editor,help,picker),levels.box,group("submit",submit,hint));
+    this.body.append(group("return-head",this.back(),el("h2","Нова заявка")),form);rich.focus();
   }
 
   private async detail(id:number) {
@@ -391,8 +376,8 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       const t=data.ticket,first=!ticket,old=ticket;ticket=t;revision=t.revision;
       if(first||old?.status!==t.status||old.priority!==t.priority)tokens.replaceChildren(badge(t.status,statuses),badge(t.priority,priorities));
       if(first){
-        description.textContent=t.description;
-        for(const ref of t.references){const chip=el("span",ref.displayName+" · "+refDetails(ref),"chip");refs.append(chip);}
+        const legacy=showDescription(description,t);
+        for(const ref of legacy){const chip=el("span",ref.displayName+" · "+refDetails(ref),"chip");refs.append(chip);}
       }
       if(first||old?.assignee!==t.assignee){
         author.replaceChildren(el("h3","Учасники"),facts(["Автор",t.authorName?t.authorName+" ("+t.author+")":t.author],
@@ -424,4 +409,3 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   }
 }
 customElements.define("ac-tasks",TasksPanel);
-export {};

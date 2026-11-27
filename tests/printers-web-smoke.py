@@ -64,10 +64,11 @@ def main():
                 plugin_report.click()
             tasks = page.locator("ac-tasks")
             expect(tasks.get_by_text("Нова заявка",exact=True)).to_be_visible()
-            expect(tasks.get_by_role("button",name="Вилучити посилання "+args.printer)).to_be_visible()
+            expect(tasks.get_by_role("button",name="Редагувати згадку "+args.printer)).to_be_visible()
             expect(tasks.get_by_text(args.printer,exact=False).first).to_be_visible()
             if args.submit_description:
-                tasks.get_by_label("Опис заявки").fill(args.submit_description)
+                editor=tasks.get_by_label("Опис заявки")
+                editor.focus();editor.press("End");page.keyboard.insert_text(" "+args.submit_description)
                 with page.expect_response(lambda r: urlsplit(r.url).path.endswith("/tasks/actions/create") and r.ok) as created:
                     tasks.get_by_role("button",name="Створити заявку",exact=True).click()
                 print("Created explicitly confirmed task", created.value.json()["id"])

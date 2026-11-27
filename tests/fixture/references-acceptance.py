@@ -107,7 +107,7 @@ def proof(args):
                 page.evaluate("document.fonts.ready")
                 page.screenshot(path=args.screenshot)
             editor.press("Enter")
-            expect(tasks.locator(".chip").get_by_text("Лабораторія 204",exact=True)).to_be_visible()
+            expect(tasks.locator(".mention-token").filter(has_text="Лабораторія 204")).to_be_visible()
             with page.expect_response(lambda r: r.url.endswith("/tasks/actions/create") and r.ok) as created:
                 tasks.get_by_role("button",name="Створити заявку",exact=True).click()
             ticket_id = created.value.json()["id"]

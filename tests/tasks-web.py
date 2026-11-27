@@ -50,7 +50,7 @@ def main():
                 module.get_by_role("radio", name="Високий").check()
                 module.get_by_role("button", name="До списку").click()
                 module.get_by_role("button", name="Продовжити чернетку").click()
-                expect(module.get_by_label("Опис заявки")).to_have_value("Чернетка для перевірки")
+                expect(module.get_by_label("Опис заявки")).to_have_text("Чернетка для перевірки")
                 expect(module.get_by_role("radio", name="Високий")).to_be_checked()
                 module.get_by_role("button", name="До списку").click()
             if args.query:

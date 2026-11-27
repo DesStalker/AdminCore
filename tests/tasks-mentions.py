@@ -47,16 +47,16 @@ def main():
                 editor.press("Enter")
             else:
                 option.click()
-            expect(panel.get_by_role("button", name="Вилучити посилання "+label)).to_be_visible()
+            expect(panel.get_by_role("button", name="Редагувати згадку "+label)).to_be_visible()
         panel.get_by_role("button", name="До списку").click()
         panel.get_by_role("button", name="Продовжити чернетку").click()
         expect(panel.get_by_role("radio", name="Високий")).to_be_checked()
-        expect(panel.get_by_role("button", name="Вилучити посилання", exact=False)).to_have_count(len(args.object))
+        expect(panel.get_by_role("button", name="Редагувати згадку", exact=False)).to_have_count(len(args.object))
         if args.save:
             panel.get_by_role("button", name="Створити заявку").click()
             expect(panel.get_by_role("heading", name="Опис заявки")).to_be_visible()
             for pair in args.object:
-                expect(panel.locator(".chip").filter(has_text=pair.split("=", 1)[1])).to_be_visible()
+                expect(panel.locator(".prose .mention-token").filter(has_text=pair.split("=", 1)[1])).to_be_visible()
         print("PASS", len(args.object), "explicitly selected references; recovered draft and priority", "saved" if args.save else "read-only")
         page.get_by_role("button", name="Вийти").click()
         browser.close()

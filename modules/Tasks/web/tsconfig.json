@@ -2,8 +2,8 @@
   "compilerOptions": {
     "strict": true,
     "target": "ES2022",
-    "module": "ES2022",
-    "outDir": "../obj/web",
+    "module": "none",
+    "outFile": "../obj/web/tasks.js",
     "rootDir": ".",
     "noEmitOnError": true
   },

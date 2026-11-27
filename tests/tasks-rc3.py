@@ -18,13 +18,14 @@ def verify(server, output):
         def request(verb, path, token=None, body=None, status=200):
             head = {"Authorization":"Bearer "+token} if token else {}
             if path.startswith(("modules/tasks/actions/", "broker/tasks/")):
-                head["X-AdminCore-Module-Version"]="1.3.0"
+                head["X-AdminCore-Module-Version"]=tasks_version
             result=http.fetch("/api/"+path,method=verb,headers=head,data=body,max_redirects=0)
             assert result.status==status, f"{verb} {path}: expected {status}, got {result.status}"
             return result.json() if result.body() else None
 
         admin_name=os.environ["ADMINCORE_TEST_USERNAME"]
         admin=request("POST","auth/login",body={"username":admin_name,"password":os.environ["ADMINCORE_TEST_PASSWORD"]})["token"]
+        tasks_version=next(m["version"] for m in request("GET","modules",admin) if m["id"]=="tasks")
         users=[];tokens=[];tickets=[]
         def action(name, actor, body, status=200):
             return request("POST","modules/tasks/actions/"+name,actor,body,status)
@@ -99,7 +100,7 @@ def verify(server, output):
                     editor.press("ArrowLeft");expect(cat).to_be_visible();editor.press("Escape")
                     expect(panel.get_by_role("listbox")).not_to_be_visible()
                     editor.press_sequentially("204");obj=panel.get_by_role("option",name="Лабораторія 204");expect(obj).to_be_visible()
-                    editor.press("ArrowDown");editor.press("Enter");expect(panel.get_by_role("button",name="Вилучити посилання Лабораторія 204")).to_be_visible()
+                    editor.press("ArrowDown");editor.press("Enter");expect(panel.get_by_role("button",name="Редагувати згадку Лабораторія 204")).to_be_visible()
                     panel.get_by_role("button",name="До списку").click()
                     panel.get_by_role("button",name="Призначені мені").click()
                     panel.get_by_role("button",name=f"#{t} · Огляд обладнання навчального корпусу",exact=True).click()
