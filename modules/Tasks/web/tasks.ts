@@ -98,6 +98,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .mention-caption{font-size:.78rem;font-weight:650;color:var(--secondary);margin-bottom:4px}
 .mention-token{display:inline;border:1px solid color-mix(in srgb,var(--wine) 27%,var(--line));border-radius:5px;background:var(--ac-soft,#f5e7ec);color:var(--wine);font-size:.94em;font-weight:600;padding:1px 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .mention-token svg{width:.97em;height:.97em;vertical-align:-.11em;margin-inline-end:4px}.mention-editor .mention-token{cursor:pointer}.mention-editor .mention-token:hover{border-color:var(--wine)}
+.chip svg{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;color:var(--secondary)}
 `;
 
 class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
@@ -377,7 +378,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       if(first||old?.status!==t.status||old.priority!==t.priority)tokens.replaceChildren(badge(t.status,statuses),badge(t.priority,priorities));
       if(first){
         const legacy=showDescription(description,t);
-        for(const ref of legacy){const chip=el("span",ref.displayName+" · "+refDetails(ref),"chip");refs.append(chip);}
+        for(const ref of legacy){const tag=el("span","","chip");tag.append(categoryIcon(ref.icon),document.createTextNode(ref.displayName+" · "+refDetails(ref)));refs.append(tag);}
       }
       if(first||old?.assignee!==t.assignee){
         author.replaceChildren(el("h3","Учасники"),facts(["Автор",t.authorName?t.authorName+" ("+t.author+")":t.author],
