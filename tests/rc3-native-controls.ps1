@@ -66,7 +66,7 @@ foreach($theme in 'light','dark'){
         $inputField=Element Username;$inputField.SetFocus();CaptureControl 'focused-input' $inputField
         TypeValue Username $Admin.UserName;TypeValue Password $Admin.GetNetworkCredential().Password;Click Login;$null=Element Home
         [NativeWindowProbe]::Show((Hwnd),9);[NativeWindowProbe]::Place((Hwnd),70,55,1280,860)
-        Click Admin;SelectTab AdminGroupsTab
+        Click Admin;SelectTab AdminGroupsTab;Click AdminGroupPermissionsTab
         $box=Element 'GroupGrant-printers.ingest'
         $checked=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if($checked.Current.ToggleState -ne 'On'){$checked.Toggle()}
@@ -84,13 +84,15 @@ foreach($theme in 'light','dark'){
         }finally{if($hover){$hover.Dispose()}}
         $checked=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if($checked.Current.ToggleState -ne 'On'){$checked.Toggle()}
+        Click AdminGroupProfileTab
         $first=Element AdminGroupName;ScrollTo $first;Save 'groups'
-        SelectTab AdminUsersTab
+        if((Element AdminGroupDiscard).Current.IsEnabled){Click AdminGroupDiscard;Start-Sleep -Milliseconds 150}
+        SelectTab AdminUsersTab;Click AdminUserVisibilityTab
         $combo=Element 'FeatureChoice-tasks.create-entry';ScrollTo $combo
         CaptureControl 'combo' $combo
         $exp=$combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern);$exp.Expand()
         try {
-            $byName=New-Object Windows.Automation.PropertyCondition($ae::NameProperty,'Приховувати')
+            $byName=New-Object Windows.Automation.PropertyCondition($ae::NameProperty,'Приховати')
             $last=Wait {foreach($w in Windows){$option=$w.FindFirst($desc,$byName);if($option){return $option}}} 'last option in open popup'
             $r=$last.Current.BoundingRectangle
             $overlay=[NativeWindowProbe]::PopupAt((Hwnd),[int]($r.Left+10),[int]($r.Top+10))
@@ -108,12 +110,13 @@ foreach($theme in 'light','dark'){
         $toggle=$header.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if($toggle.Current.ToggleState -ne 'On'){$toggle.Toggle()}
         ScrollTo $header;CaptureControl 'expander' $header 1350
-        Click Profile;$null=Element ProfileTheme
+        Click Profile;$null=Element ThemeLight;$null=Element ThemeDark
         $work=@(Windows)[0]
         $themeKey=New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,'Theme')
         if($work.FindFirst($desc,$themeKey)){throw 'Duplicate topbar theme action'}
-        Click ProfileTheme
         $expected=if($theme -eq 'light'){'dark'}else{'light'}
+        $pick=if($expected -eq 'dark'){'ThemeDark'}else{'ThemeLight'}
+        (Element $pick).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         $null=Wait {[IO.File]::ReadAllText((Join-Path $env:ADMINCORE_DESKTOP_DATA 'appearance.txt')) -eq $expected} 'saved theme'
         Write-Output "PASS $theme native focus, checked/hover/down frames, popup HWND, printer expander, profile theme preference"
     }finally{

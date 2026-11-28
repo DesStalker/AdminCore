@@ -67,6 +67,7 @@ try {
     Fill $admin AdminUserDisplayName 'Native acceptance'
     Fill $admin AdminUserWorkplace 'UI fixture'
     Fill $admin AdminUserPassword $pass
+    Click $admin AdminUserPermissionsTab
     Check $admin 'AdminGrant-tasks.create' $true
     Click $admin AdminUserSave
     $null = Wait-For { $u=Account; $u.active -and 'tasks.view' -in $u.permissions -and 'tasks.create' -in $u.permissions } 'Native account creation or dependent permission failed'
@@ -76,6 +77,7 @@ try {
     $null = Control $employee 'Module-tasks'
     if (Lookup $employee Admin) { throw 'Employee was shown an administrative section' }
     Check $admin 'AdminGrant-tasks.view' $false
+    Click $admin AdminUserProfileTab
     Fill $admin AdminUserDisplayName 'Updated native acceptance'
     Click $admin AdminUserSave
     $null = Wait-For { $u=Account; $u.displayName -eq 'Updated native acceptance' -and !$u.permissions.Count } 'Native profile or permission removal failed'

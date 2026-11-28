@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$Server,
@@ -38,7 +38,7 @@ if($Server -notmatch '^https?://[A-Za-z0-9._:\[\]-]+/?$'){throw 'Expected a serv
 $ae=[Windows.Automation.AutomationElement]
 $desc=[Windows.Automation.TreeScope]::Descendants
 $evidence=New-Item -Path $EvidenceDirectory -ItemType Directory -Force
-$preference=Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'
+$preference=if($env:ADMINCORE_DESKTOP_DATA){Join-Path $env:ADMINCORE_DESKTOP_DATA 'appearance.txt'}else{Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'}
 function Get-Theme {
     if((Test-Path $preference) -and ([IO.File]::ReadAllText($preference).Trim() -eq 'dark')){'dark'}else{'light'}
 }
@@ -54,10 +54,17 @@ function Select-Tab($id){(Find-Id $id).GetCurrentPattern([Windows.Automation.Sel
 function Fill($id,$value){(Find-Id $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)}
 function Read-Value($id){(Find-Id $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value}
 function Ensure-Theme($target) {
-    if((Get-Theme) -ne $target){Invoke-Id Theme;$null=Wait-For {(Get-Theme) -eq $target} 'Theme did not change'}
+    if((Get-Theme) -eq $target){return}
+    if(Id Theme){Invoke-Id Theme}else{
+        Invoke-Id Profile
+        $key=if($target -eq 'dark'){'ThemeDark'}else{'ThemeLight'}
+        (Find-Id $key).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    }
+    $null=Wait-For {(Get-Theme) -eq $target} 'Theme did not change'
 }
 function Capture($name) {
     Start-Sleep -Milliseconds 300
+    $process.Refresh()
     [AcNativeFrame]::Save($process.MainWindowHandle,(Join-Path $evidence.FullName ($name+'.png')))
 }
 function Resize-Window($width,$height) {
@@ -82,7 +89,6 @@ $process=Start-Process -FilePath (Resolve-Path $Executable) -ArgumentList '--ser
 try {
     $filter=New-Object Windows.Automation.PropertyCondition($ae::ProcessIdProperty,[int]$process.Id)
     $window=Wait-For {$ae::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$filter)} 'Published native window did not start'
-    Resize-Window 1220 840
     Ensure-Theme light
     Capture native-login-light
     Ensure-Theme dark
@@ -91,64 +97,37 @@ try {
     Fill Username $Credential.UserName
     Fill Password $Credential.GetNetworkCredential().Password
     Invoke-Id Login
-    $null=Find-Id Home
-    Capture native-home-light
-    Ensure-Theme dark
-    Capture native-home-dark
-    Ensure-Theme light
-    Invoke-Id 'Module-notes'
-    $record=Find-Id NoteBody
-    if([string]::IsNullOrWhiteSpace($record.Current.Name)){throw 'Expected an existing note on this acceptance fixture'}
-    Capture native-notes-light
-    Ensure-Theme dark
-    Capture native-notes-dark
-    Ensure-Theme light
-    Invoke-Id Profile
-    Capture native-profile-light
-    Ensure-Theme dark
-    Capture native-profile-dark
-    Invoke-Id Admin
-    $null=Find-Id AdminUserSearch
-    Fill AdminUserSearch 'demo'
-    $directory=Find-Id AdminUserChoice
-    $entry=Wait-For {$directory.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)))} 'Fixture user not found'
-    $entry.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    Capture native-admin-users-dark
-    Ensure-Theme light
-    Capture native-admin-users-light
-    Scroll-Grants 100
-    Capture native-admin-rights-light
-    Ensure-Theme dark
-    Capture native-admin-rights-dark
-    Scroll-Grants 0
-    $draft='Unsaved acceptance draft'
-    Fill AdminUserDisplayName $draft
-    Invoke-Id RefreshModules
-    Start-Sleep -Milliseconds 400
-    if((Read-Value AdminUserDisplayName) -cne $draft){throw 'Menu refresh discarded an open administrative draft'}
-    Select-Tab AdminModulesTab
-    $null=Find-Id AdminModuleImport
-    Capture native-admin-modules-dark
-    Ensure-Theme light
-    Capture native-admin-modules-light
-    Ensure-Theme dark
-    Select-Tab AdminSettingsTab
-    $null=Find-Id AdminPlatformName
-    Capture native-admin-settings-dark
-    Ensure-Theme light
-    Capture native-admin-settings-light
-    Resize-Window 680 640
-    Invoke-Id Home
-    Capture native-home-compact
-    Invoke-Id Admin
-    $null=Find-Id AdminUserSearch
-    Capture native-admin-compact
-    Ensure-Theme $initialTheme
-    Invoke-Id Logout
-    $null=Find-Id Login
+    $window=Wait-For {foreach($w in $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$filter)){
+        try{if($w.FindFirst($desc,[Windows.Automation.PropertyCondition]::new($ae::AutomationIdProperty,'Home'))){return $w}}
+        catch [Windows.Automation.ElementNotAvailableException]{}
+    }} 'New workspace window not found'
+    Resize-Window 1220 840
+    foreach($theme in 'light','dark'){
+        Ensure-Theme $theme;Invoke-Id Home;Capture "native-home-$theme"
+        Invoke-Id Module-notes
+        $record=Find-Id NoteBody
+        if([string]::IsNullOrWhiteSpace($record.Current.Name)){throw 'Expected a fixture note'}
+        Capture "native-notes-$theme"
+        Invoke-Id Profile;$null=Find-Id ThemeLight;Capture "native-profile-$theme"
+        Invoke-Id Admin;Fill AdminUserSearch 'demo'
+        $directory=Find-Id AdminUserChoice
+        $entry=Wait-For {$directory.FindFirst($desc,[Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem))} 'Fixture user not found'
+        $entry.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Capture "native-admin-users-$theme"
+        Invoke-Id AdminUserPermissionsTab;Scroll-Grants 100;Capture "native-admin-rights-$theme"
+        Invoke-Id AdminUserProfileTab;Fill AdminUserDisplayName 'Unsaved acceptance draft'
+        Invoke-Id RefreshModules;Start-Sleep -Milliseconds 400
+        if((Read-Value AdminUserDisplayName) -cne 'Unsaved acceptance draft'){throw 'Refresh discarded a draft'}
+        Invoke-Id AdminUserDiscard
+        Select-Tab AdminModulesTab;$null=Find-Id AdminModuleImport;Capture "native-admin-modules-$theme"
+        Select-Tab AdminSettingsTab;$null=Find-Id AdminPlatformName;Capture "native-admin-settings-$theme"
+    }
+    Resize-Window 680 640;Invoke-Id Home;Capture native-home-compact
+    Invoke-Id Admin;$null=Find-Id AdminUserSave;Capture native-admin-compact
+    Ensure-Theme $initialTheme;Invoke-Id Logout
     Write-Output 'PASS real native login, workspace, saved notes, profile, user/permission editor, modules and settings in both themes, draft preservation, compact layout and logout'
 } finally {
-    if($window -and !$process.HasExited -and (Get-Theme) -ne $initialTheme -and (Id Theme)){Ensure-Theme $initialTheme}
+    if($window -and !$process.HasExited -and (Get-Theme) -ne $initialTheme){try{Ensure-Theme $initialTheme}catch{}}
     if(!$process.HasExited){$null=$process.CloseMainWindow();if(!$process.WaitForExit(2500)){$process.Kill()}}
     $process.Dispose()
 }

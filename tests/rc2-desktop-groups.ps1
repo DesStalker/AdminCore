@@ -38,6 +38,7 @@ function Check($p,$id,$want){
     if(($toggle.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $want){$toggle.Toggle()}
 }
 function Member($p,$g,$on){
+    Click $p AdminUserProfileTab
     if(Find $p MembershipAdd){
         if($on){Click $p MembershipAdd;Fill $p MembershipSearch $g.name;Click $p ('MemberAdd-'+$g.id)}
         else{Click $p ('MemberRemove-'+$g.id)}
@@ -86,7 +87,7 @@ function FixtureGroup($name){(Api GET '/api/admin/groups')|Where-Object name -eq
 function Account {(Api GET '/api/admin/users')|Where-Object username -eq $user}
 function Create-Group($p,$name,$grant,$color){
     Click $p AdminGroupNew;Fill $p AdminGroupName $name;Click $p ('GroupColor-'+$color)
-    Check $p ('GroupGrant-'+$grant) $true;Click $p AdminGroupSave
+    Click $p AdminGroupPermissionsTab;Check $p ('GroupGrant-'+$grant) $true;Click $p AdminGroupSave
     Wait {$g=FixtureGroup $name;if($g -and $grant -in $g.permissions -and $g.color -eq ('#'+$color)){return $g}} 'Group did not persist'
 }
 function Select-User($p){
@@ -111,29 +112,31 @@ try{
     $e=New-Session $user $password
     if(Find $e Module-tasks){throw 'No-grant employee has Tasks'}
     $null=Elm $a AdminUserLogin
-    Member $a $g1 $true;Check $a ('AdminGrant-notes.use') $true;Click $a AdminUserSave
+    Member $a $g1 $true;Click $a AdminUserPermissionsTab;Check $a ('AdminGrant-notes.use') $true;Click $a AdminUserSave
     $null=Wait {$u=Account;$u.groupIds.Count -eq 1 -and 'tasks.create' -in $u.effectivePermissions -and 'notes.use' -in $u.permissions} 'First membership failed'
     $null=Elm $e Module-tasks
     Member $a $g2 $true;Click $a AdminUserSave
     $null=Wait {$u=Account;$u.groupIds.Count -eq 2 -and 'printers.view' -in $u.effectivePermissions} 'Second membership failed'
     $null=Elm $e Module-printers
+    Click $a AdminUserPermissionsTab
     $evidence=Elm $a 'Effective-tasks.create'
     if(!$evidence.Current.Name.Contains($first)){throw 'Permission source was not rendered'}
     if($FeatureVisibility){
+        Click $a AdminUserVisibilityTab
         $null=Elm $a 'FeatureChoice-reference-fixture.room-list'
         Click $e Module-tasks;$null=Elm $e TasksNew
         Fill $e TasksQuery 'keep my query'
-        Choice $a 'tasks.create-entry' 'Приховувати'
-        if(!(Find $a AccountAccessPending)){throw 'No unsaved visibility indicator'}
+        Choice $a 'tasks.create-entry' 'Приховати'
+        if(!(Elm $a AdminUserSave).Current.IsEnabled){throw 'No unsaved visibility indicator'}
         Click $a AdminUserSave
         $null=Wait {$u=Account;$u.featureVisibility.'tasks.create-entry' -eq $false} 'Hidden override not persisted'
         $null=Wait {!(Find $e TasksNew)} 'Open native task list kept hidden entry'
         if((Value $e TasksQuery) -ne 'keep my query'){throw 'Visibility heartbeat erased search'}
-        Choice $a 'tasks.create-entry' 'Типово · показувати';Click $a AdminUserSave
+        Choice $a 'tasks.create-entry' 'За замовчуванням';Click $a AdminUserSave
         $null=Wait {$u=Account;!($u.featureVisibility.PSObject.Properties.Name -contains 'tasks.create-entry')} 'Reset did not remove override'
         $null=Elm $e TasksNew
-        Scroll-To $a 'Effective-tasks.create';Capture $a 'direct-and-group-rights'
-        Scroll-To $a 'FeatureChoice-reference-fixture.room-list';Capture $a 'feature-visibility'
+        Click $a AdminUserPermissionsTab;Scroll-To $a 'Effective-tasks.create';Capture $a 'direct-and-group-rights'
+        Click $a AdminUserVisibilityTab;Scroll-To $a 'FeatureChoice-reference-fixture.room-list';Capture $a 'feature-visibility'
         Tab $a AdminModulesTab;Capture $a 'module-lifecycle'
         Tab $a AdminUsersTab
         Write-Output 'PASS ReferenceFixture feature appeared without special UI; per-user visibility hidden/reset via native editor, active second window preserved filter and reflected both changes'
@@ -151,9 +154,9 @@ try{
     } 'Active Notes failed to reload the server record'
     if((Value $e NotesText) -ne 'unsaved note'){throw 'Topbar refresh discarded draft'}
     Tab $a AdminGroupsTab;Click $a ('AdminGroup-'+$g1.id)
-    Check $a GroupGrant-tasks.create $false;Click $a AdminGroupSave
+    Click $a AdminGroupPermissionsTab;Check $a GroupGrant-tasks.create $false;Click $a AdminGroupSave
     $null=Wait {$u=Account; 'tasks.create' -notin $u.effectivePermissions -and 'tasks.view' -in $u.effectivePermissions} 'Editing group failed'
-    Click $a AdminGroupDelete;Click $a GroupDeleteCancel
+    Click $a AdminGroupProfileTab;Click $a AdminGroupDelete;Click $a GroupDeleteCancel
     if(!(FixtureGroup $first)){throw 'Cancel unexpectedly deleted group'}
     Click $a AdminGroupDelete;Click $a GroupDeleteConfirm
     $null=Wait {!(FixtureGroup $first)} 'Confirmed group deletion failed'

@@ -63,11 +63,15 @@ try{
     $null=Control PrinterReport
     Click PrinterReport
     $null=Control "TasksSelectedReference-printers-$device"
-    Click Profile;Click ProfileTheme;Click Module-printers;Click "PrinterDevice-$device"
+    Fill TasksDescription 'Тимчасова перевірка переходу'
+    Click Profile
+    $window=Wait-WindowWithControl DraftDiscard;Click DraftDiscard
+    $window=Wait-WindowWithControl ThemeLight
+    (Control ThemeLight).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select();Click Module-printers;Click "PrinterDevice-$device"
     $null=Named "Активні заявки: $($count.activeTickets) · Автори: $($count.uniqueAuthors)"
     Capture 'printers-native-light'
     EditUser @{permissions=@('printers.view','printers.manage','tasks.view','tasks.create')}
-    Click Profile;Click ProfileTheme;Click Module-printers;Click "PrinterDevice-$device"
+    Click Profile;(Control ThemeDark).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select();Click Module-printers;Click "PrinterDevice-$device"
     $box=Control PrinterStateEditor
     $toggle=$box.FindFirst($desc,(New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty,'ExpanderHeader')))
     $switch=$toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)

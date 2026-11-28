@@ -7,7 +7,9 @@ $preference=Join-Path $env:LOCALAPPDATA 'AdminCore/Desktop/appearance.txt'
 function CurrentTheme {if((Test-Path $preference) -and ([IO.File]::ReadAllText($preference).Trim() -eq 'dark')){'dark'}else{'light'}}
 function SetTheme($theme){
     if((CurrentTheme) -ne $theme){
-        Click Profile;Click ProfileTheme;$null=Wait-For {(CurrentTheme) -eq $theme} 'Theme change failed'
+        Click Profile
+        $pick=if($theme -eq 'dark'){'ThemeDark'}else{'ThemeLight'}
+        (Control $pick).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select();$null=Wait-For {(CurrentTheme) -eq $theme} 'Theme change failed'
         Click Module-printers;Click PrinterDevice-sim-archive-02
         $null=Named 'Демонстраційний тонер · 46 %'
     }

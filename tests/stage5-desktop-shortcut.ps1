@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param(
     [Parameter(Mandatory)][string]$Shortcut,
     [Parameter(Mandatory)][string]$Executable,
@@ -74,7 +74,7 @@ foreach($account in @($Administrator,$Employee)){
                 [NativeWindowProbe]::Capture($process.MainWindowHandle,(Join-Path $evidence.FullName $filename))
             }
         }
-        if($adminMode){Click Admin;$null=Control AdminUserSearch}
+        if($adminMode){Click Admin;$null=Control AdminUserSave}
         if(!$adminMode -and $KeepEmployee){
             Click Home
             $null=Control Open-tasks

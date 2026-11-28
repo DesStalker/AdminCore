@@ -120,6 +120,7 @@ foreach($theme in 'light','dark'){
         if((Control AdminUserLogin).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $FixtureLogin){throw 'Wrong profile selected'}
         Pair 1180;Pair 792
         [NativeWindowProbe]::Place((Hwnd),35,35,1180,870)
+        Click AdminUserPermissionsTab
         $id='AdminGrant-help-printers.ingest';$trigger=Control $id;ScrollTo $trigger
         if(!$trigger.Current.IsKeyboardFocusable -or !$trigger.Current.HelpText){throw 'Info trigger is not keyboard accessible'}
         $source=(Control 'Effective-printers.ingest').Current.Name
@@ -149,6 +150,7 @@ foreach($theme in 'light','dark'){
         if($copy.Current.Name -ne $trigger.Current.HelpText){throw 'Popup did not expose the permission description'}
         Capture (Join-Path $dir ($theme+'-permission.png')) $copy
         Dismiss $id $copy
+        Click AdminUserVisibilityTab
         $id='FeatureHelp-tasks.create-entry';$trigger=Control $id;ScrollTo $trigger
         $r=$trigger.Current.BoundingRectangle
         foreach($message in 0x200,0x201,0x202){[NativeWindowProbe]::PointerMessage((Hwnd),$message,[int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2),$message -eq 0x201)}
@@ -158,19 +160,20 @@ foreach($theme in 'light','dark'){
         Capture (Join-Path $dir ($theme+'-visibility.png')) $copy
         Dismiss $id $copy
         ScrollTo (Control AdminUserSave);Capture (Join-Path $dir ($theme+'-footer.png')) $null
+        Click AdminUserProfileTab
         $field=Control AdminUserDisplayName
         $before=$field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
         Fill AdminUserDisplayName ($before + ' · чернетка')
-        Click AdminUserDiscard;Aligned @('KeepAccountDraft','DiscardAccountDraft') -SameWidth;Click KeepAccountDraft
+        (Control AdminGroupsTab).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select();Click AdminGuardStay
         if((Control AdminUserDisplayName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne ($before+' · чернетка')){throw 'Draft lost after keeping edits.'}
-        Click AdminUserDiscard;Click DiscardAccountDraft
+        Click AdminUserDiscard;Start-Sleep -Milliseconds 200
         if((Control AdminUserDisplayName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $before){throw 'Discard failed to restore the original name.'}
         $settings=Control AdminSettingsTab
         $settings.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Click AccessModeHelp;$copy=Control AccessModeHelp-explanation;Dismiss 'AccessModeHelp' $copy
         (Control AdminGroupsTab).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         ScrollTo (Control AdminGroupSave)
-        Aligned @('AdminGroupSave','AdminGroupDelete') -SameWidth
+        Aligned @('AdminGroupSave','AdminGroupDiscard') -SameWidth
         Click AdminGroupDelete
         Aligned @('GroupDeleteCancel','GroupDeleteConfirm') -SameWidth
         Click GroupDeleteCancel
@@ -185,7 +188,7 @@ foreach($theme in 'light','dark'){
         Aligned @('TasksPriority-low','TasksPriority-normal','TasksPriority-high')
         Click TasksBack
         Click Module-printers;Click PrinterDevice-sim-color-03;$null=Control PrinterReport;$null=Control PrinterStateEditor
-        Click Profile;$null=Control ProfileTheme
+        Click Profile;$null=Control ThemeLight;$null=Control ThemeDark
         Write-Output "PASS $theme read-only Notes, Tasks queue/create, Printer Monitoring card and profile"
         Write-Output "PASS $theme permission help with Enter/Escape, feature help via pointer, settings help, persistent status and sources"
         Click Logout;$null=Control Login

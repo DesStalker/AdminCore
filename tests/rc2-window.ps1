@@ -109,19 +109,12 @@ try{
     }
     [NativeWindowProbe]::Place($work,180,95,760,610)
     Click Admin
-    $null=Elm AdminUserSearch
-    $walker=[Windows.Automation.TreeWalker]::ControlViewWalker
-    $nearest=Elm AdminUserSave
-    $scroll=$null
-    while($nearest){ $s=$null; if($nearest.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$s) -and $s.Current.VerticallyScrollable){$scroll=$s;break}; $nearest=$walker.GetParent($nearest) }
-    if(!$scroll){throw 'Administrative form has no vertical scrolling at its small size'}
+    $scroll=(Elm AdminUserProfileScroll).GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    if(!$scroll.Current.VerticallyScrollable){throw 'Compact form must scroll'}
+    $before=(Elm AdminUserSave).Current.BoundingRectangle
     $scroll.SetScrollPercent(-1,100)
-    $null=Wait {!(Elm AdminUserSave).Current.IsOffscreen} 'save button inaccessible after scrolling'
-    Start-Sleep -Milliseconds 700
-    $last=(Elm AdminUserSave).Current.BoundingRectangle
-    $port=$nearest.Current.BoundingRectangle
-    Write-Output "Scroll check viewport bottom $($port.Bottom), action bottom $($last.Bottom), percent $($scroll.Current.VerticalScrollPercent)"
-    if($last.Bottom -gt $port.Bottom+2){throw 'The bottom action is only partly visible after reaching the end'}
+    $after=(Elm AdminUserSave).Current.BoundingRectangle
+    if($before.Y -ne $after.Y -or $after.Bottom -gt ([NativeWindowProbe]::Bounds($work)).Bottom){throw 'Footer moved or clipped'}
     Picture admin-compact
     $position=[NativeWindowProbe]::Bounds($work)
     Click Logout
