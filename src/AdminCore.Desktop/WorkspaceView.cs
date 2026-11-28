@@ -45,6 +45,33 @@ internal sealed class WorkspaceView : Grid, IDisposable
     private string serverVersion;
     private string selected = "";
     private long revision;
+    private bool confirmingLeave;
+    internal bool HasUnsavedChanges => body.Content is AdminPanel { HasUnsavedChanges:true } or IModuleDraftState { HasUnsavedDraft:true };
+
+    internal async Task<bool> ConfirmNavigationAsync()
+    {
+        if (confirmingLeave) return false;
+        if (!HasUnsavedChanges) return true;
+        confirmingLeave = true;
+        try
+        {
+            if (body.Content is AdminPanel admin) return await admin.ConfirmNavigationAsync();
+            var prompt = new Window { Title = "Чернетка", Width = 410, CanResize = false,
+                SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var stay = Button("Продовжити редагування", "DraftStay", style:"primary");
+            var leave = Button("Вийти без збереження", "DraftDiscard");
+            stay.IsCancel = true;
+            stay.Click += (_, _) => prompt.Close(false);
+            leave.Click += (_, _) => prompt.Close(true);
+            var content = Stack(14, Section("Залишити чернетку?"),
+                Text("Після виходу з модуля незбережені дані буде втрачено."), Actions(leave, stay));
+            content.Margin = new Thickness(20);
+            prompt.Content = content;
+            prompt.Opened += (_, _) => stay.Focus();
+            return await prompt.ShowDialog<bool>(owner);
+        }
+        finally { confirmingLeave = false; }
+    }
     private bool compact, polling, disposed, refreshPending;
     private CancellationTokenSource pageScope = new();
     private string? connectionError;
@@ -86,6 +113,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         Cell(account, logout, 2);
         logout.Click += async (_, _) =>
         {
+            if (!await ConfirmNavigationAsync() || disposed) return;
             IsEnabled = false;
             try
             {
@@ -131,7 +159,11 @@ internal sealed class WorkspaceView : Grid, IDisposable
         Cell(work, body, 0, 2);
         Cell(right, work, 0, 1);
         Cell(this, right, 1);
-        session.Navigate = (id, context) => OpenModule(id, context);
+        session.Navigate = async (id, context) =>
+        {
+            var before = revision;
+            if (await ConfirmNavigationAsync() && !disposed && before == revision) await OpenModule(id, context);
+        };
         RenderMenu();
         UpdateAccount();
         ShowHome();
@@ -167,7 +199,9 @@ internal sealed class WorkspaceView : Grid, IDisposable
         {
             try
             {
-                await action();
+                if (key == selected) return;
+                var before = revision;
+                if (await ConfirmNavigationAsync() && !disposed && before == revision) await action();
             }
             catch (Exception ex) { Report(feedback, ShellWindow.Friendly(ex), true); }
         };
@@ -262,12 +296,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
             new AdaptivePair(Detail("Роль", profile.IsAdmin ? "Адміністратор платформи" : "Користувач"), Detail("Робоче місце", profile.Workplace)),
             new AdaptivePair(Detail("Контакти", profile.Contact), Detail("Примітки", profile.Notes)));
         about.Children.Add(Stack(6, Text("Групи доступу", 12, "muted"), GroupBadges(profile.Groups ?? [])));
-        var appearance = Button("Змінити оформлення", "ProfileTheme", "theme");
-        appearance.Click += (_, _) => DesktopApp.SwitchTheme();
-        var settings = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        Cell(settings, Section("Оформлення"), 0);
-        Cell(settings, appearance, 1);
-        body.Content = new ScrollViewer { Content = Stack(14, Card(about), Card(settings)) };
+        body.Content = new ScrollViewer { Content = Stack(14, Card(about), AppearancePicker.Build()) };
     }
 
     private async Task OpenModule(string id, JsonElement? context)
@@ -354,7 +383,10 @@ internal sealed class WorkspaceView : Grid, IDisposable
             else if (active is not null && old is not null &&
                 (active.Version != old.Version || active.DesktopSha256 != old.DesktopSha256 ||
                  actorChanged && body.Content is not IRefreshableModuleView))
-                await OpenModule(active.Id, null);
+            {
+                if (HasUnsavedChanges) Report(feedback, "Інтерфейс модуля оновлено. Скопіюйте потрібний текст і відкрийте модуль знову.");
+                else await OpenModule(active.Id, null);
+            }
             else if ((manual || active is not null && (actorChanged || catalogChanged || visibilityChanged)) && body.Content is IRefreshableModuleView view)
             {
                 var token = pageScope.Token;

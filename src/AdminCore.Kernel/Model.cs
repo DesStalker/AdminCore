@@ -48,7 +48,7 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         if (m is null || !Identifier(m.Id) || m.Id.Contains('.') || m.Id.Length > 40 ||
             string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 100 || (m.Icon is not null && !Identifier(m.Icon)) ||
             !System.Version.TryParse(m.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
-            m.ApiVersion is not (1 or 2) || m.DesktopContract is not (1 or 2 or 3) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
+            m.ApiVersion is not (1 or 2) || m.DesktopContract is not (1 or 2 or 3 or 4) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
             !TypeName(m.BackendType) || !TypeName(m.DesktopType) ||
             m.WebTag is null || !Regex.IsMatch(m.WebTag, @"\A[a-z][a-z0-9]*(-[a-z0-9]+)+\z") ||
             m.Capabilities is null || m.Capabilities.Length > 100 ||

@@ -14,7 +14,7 @@ def check(origin, directory, publish):
     cfg.read_string("[connection]\n"+Path("credentials.txt").read_text(encoding="utf-8-sig"))
     assert origin == cfg["connection"]["server"].rstrip("/") or urlsplit(origin).hostname in ("localhost","127.0.0.1","::1")
     token = None
-    def request(path, body=None, version=None, contract=3):
+    def request(path, body=None, version=None, contract=4):
         h = {"X-AdminCore-Api":"2","X-AdminCore-Desktop-Contract":str(contract)}
         if token: h["Authorization"] = "Bearer " + token
         if version: h["X-AdminCore-Module-Version"] = version
@@ -27,7 +27,7 @@ def check(origin, directory, publish):
         token = json.loads(request("/api/auth/login",{"username":cfg[role]["login"],"password":cfg[role]["password"]}))["token"]
         try:
             beat = json.loads(request("/api/heartbeat"))
-            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.3"
+            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.4"
             if role == "demo": continue
             catalog = {m["id"]:m for m in beat["modules"]}
             for folder in ("Notes","Printers","Tasks"):
@@ -40,10 +40,10 @@ def check(origin, directory, publish):
                     for kind in ("web","desktop"):
                         path = "/api/modules/"+key+"/assets/"+kind
                         assert request(path,version=m["version"]) == z.read(manifest[kind]), (key,kind)
-                    if m["desktopContract"] == 3:
-                        try: request(path,version=m["version"],contract=2)
+                    if m["desktopContract"] > 1:
+                        try: request(path,version=m["version"],contract=m["desktopContract"]-1)
                         except HTTPError as e: assert e.code == 426
-                        else: raise AssertionError("Obsolete native host received contract-3 DLL")
+                        else: raise AssertionError("Obsolete native host received incompatible DLL")
             print("Enabled module versions:", ", ".join(k+" "+catalog[k]["version"] for k in ("notes","printers","tasks")))
         finally:
             request("/api/auth/logout",{})
@@ -58,7 +58,7 @@ def check(origin, directory, publish):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
-    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc3.1/modules"))
-    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc3.1/server-linux-x64/wwwroot"))
+    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc3.2/modules"))
+    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc3.2/server-linux-x64/wwwroot"))
     a=parser.parse_args()
     check(a.origin.rstrip("/"),a.packages,a.wwwroot)

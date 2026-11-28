@@ -168,10 +168,11 @@ export interface ModuleInfo {
   actionPermissions: Record<string, string>;
   capabilityPermissions: Record<string, string>;
 }
+let dialogSequence = 0;
 export function dialog(title: string) {
   const modal = element("dialog", "", "modal");
   const heading = element("h2", title);
-  heading.id = "dialog-heading";
+  heading.id = "dialog-heading-" + ++dialogSequence;
   modal.setAttribute("aria-labelledby", heading.id);
   const head = element("header");
   const close = action("", "icon-button", () => modal.close(), "close");

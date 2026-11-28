@@ -19,7 +19,7 @@ await accounts.InitializeAsync();
 if (args is ["create-admin" or "rotate-admin", var username])
 {
     var password = Console.ReadLine() ?? throw new InvalidOperationException("Password expected on stdin.");
-    var success = args[0] == "create-admin" ? await accounts.CreateAsync(username, password, true, [], default)
+    var success = args[0] == "create-admin" ? await accounts.CreateAsync(username, password, true, [], default) is not null
         : await accounts.RotateAdminAsync(username, password);
     Console.WriteLine(success ? "Administrator credential saved." : "Account did not satisfy command preconditions.");
     Environment.ExitCode = success ? 0 : 2;
@@ -101,7 +101,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.3" });
+    minApiVersion = 1, version = "2.1.4" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -141,10 +141,10 @@ user.MapGet("/modules", Catalog);
 Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
 user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.3", profile = SessionProfile(h), modules = Catalog(h) });
+    serverVersion = "2.1.4", profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
-    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "3" => 3, "2" => 2, _ => 1 };
+    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "4" => 4, "3" => 3, "2" => 2, _ => 1 };
     var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct,desktopContract);
     return Results.Bytes(asset.Bytes, asset.ContentType);
 });
@@ -202,9 +202,9 @@ admin.MapPost("/users", async (CreateAccount input, CancellationToken ct) =>
     try
     {
         Accounts.ValidateVisibility(input.FeatureVisibility, KnownFeatures());
-        return await accounts.CreateAsync(input.Username, input.Password, input.IsAdmin, input.Permissions ?? [], ct,
-            input.DisplayName,input.Workplace,input.Contact,input.Notes,input.GroupIds,input.FeatureVisibility)
-            ? Results.StatusCode(201) : Results.Conflict(new { error = "Username already exists." });
+        var created = await accounts.CreateAsync(input.Username, input.Password, input.IsAdmin, input.Permissions ?? [], ct,
+            input.DisplayName,input.Workplace,input.Contact,input.Notes,input.GroupIds,input.FeatureVisibility);
+        return created is not null ? Results.Json(created, statusCode:201) : Results.Conflict(new { error = "Username already exists." });
     }
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
 });

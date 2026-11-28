@@ -62,7 +62,7 @@ internal sealed class ServerSession : IDisposable
             Timeout = TimeSpan.FromSeconds(30)
         };
         http.DefaultRequestHeaders.Add("X-AdminCore-Api", ApiVersion.ToString());
-        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "3");
+        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "4");
     }
 
     public async Task<SignedInUser> LoginAsync(string username, string password)

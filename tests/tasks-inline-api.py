@@ -25,7 +25,8 @@ def run(origin):
 
     role = cfg["demo"]
     headers["Authorization"] = "Bearer " + post("auth/login", {"username": role["login"], "password": role["password"]})["token"]
-    headers["X-AdminCore-Module-Version"] = "1.3.1"
+    with urlopen(Request(origin + "/api/modules", headers=headers), timeout=12) as catalog:
+        headers["X-AdminCore-Module-Version"] = next(m["version"] for m in json.load(catalog) if m["id"] == "tasks")
     actions = "modules/tasks/actions/"
     try:
         menu = post(actions + "reference-menu", {"moduleId": "printers", "entityType": "printer"})

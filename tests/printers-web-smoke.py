@@ -43,7 +43,7 @@ def main():
         for theme in ("light","dark"):
             if page.locator("html").get_attribute("data-theme") != theme:
                 page.get_by_role("button",name="Профіль і налаштування").click()
-                page.get_by_role("button",name="Змінити тему").click()
+                page.get_by_role("radio",name="Світла" if theme=="light" else "Темна").check()
                 page.get_by_role("button",name="Printer Monitoring",exact=True).click()
                 panel.get_by_role("button",name=args.printer,exact=False).click()
             expect(page.locator("html")).to_have_attribute("data-theme",theme)

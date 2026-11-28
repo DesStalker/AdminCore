@@ -129,10 +129,11 @@ export function json(method, data) {
         body: JSON.stringify(data),
     };
 }
+let dialogSequence = 0;
 export function dialog(title) {
     const modal = element("dialog", "", "modal");
     const heading = element("h2", title);
-    heading.id = "dialog-heading";
+    heading.id = "dialog-heading-" + ++dialogSequence;
     modal.setAttribute("aria-labelledby", heading.id);
     const head = element("header");
     const close = action("", "icon-button", () => modal.close(), "close");

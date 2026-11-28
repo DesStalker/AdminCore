@@ -63,7 +63,8 @@ internal sealed class WorkWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         normal = new WindowLayout(Position.X, Position.Y, Width, Height, false);
         if (OperatingSystem.IsWindows()) Win32Properties.AddWndProcHookCallback(this, ResizeHook);
-        var workspace = new WorkspaceView(this, session, beat, message => app.OpenLogin(null, message));
+        bool allowClose = false, closePending = false;
+        var workspace = new WorkspaceView(this, session, beat, message => { allowClose = true; app.OpenLogin(null, message); });
         Content = workspace;
         Opened += (_, _) =>
         {
@@ -74,8 +75,23 @@ internal sealed class WorkWindow : Window
         SizeChanged += (_, _) => Remember();
         PositionChanged += (_, _) => Remember();
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) Remember(); };
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            if (!allowClose && workspace.HasUnsavedChanges)
+            {
+                e.Cancel = true;
+                if (closePending) return;
+                closePending = true;
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    try
+                    {
+                        if (await workspace.ConfirmNavigationAsync()) { allowClose = true; Close(); }
+                    }
+                    finally { closePending = false; }
+                });
+                return;
+            }
             Snapshot();
             ClientPreferences.Write("workspace", normal with { Maximized = lastMaximized });
         };

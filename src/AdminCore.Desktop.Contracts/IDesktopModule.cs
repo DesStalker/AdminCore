@@ -15,6 +15,12 @@ public interface IRefreshableModuleView
     Task RefreshAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>Implemented by a module view whose local edits would be lost if the host closed it.</summary>
+public interface IModuleDraftState
+{
+    bool HasUnsavedDraft { get; }
+}
+
 public interface IModuleClient
 {
     JsonElement? Context => null;

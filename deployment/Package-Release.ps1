@@ -1,6 +1,6 @@
 #requires -Version 7
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+(?:\.[0-9]+)?)?$')][string]$Version='2.1.0-rc.3.1',
-      [string]$ServerPublishDirectory='artifacts/rc3.1/server-linux-x64')
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+(?:\.[0-9]+)?)?$')][string]$Version='2.1.0-rc.3.2',
+      [string]$ServerPublishDirectory='artifacts/rc3.2/server-linux-x64')
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 $root=Split-Path $PSScriptRoot
@@ -10,7 +10,7 @@ try {
     $output=Join-Path $artifacts "release-$Version"
     $null=New-Item -ItemType Directory -Force -Path $output
     $server=(Resolve-Path -LiteralPath $ServerPublishDirectory).Path
-    $desktop=(Resolve-Path 'artifacts/rc3.1/desktop-win-x64').Path
+    $desktop=(Resolve-Path 'artifacts/rc3.2/desktop-win-x64').Path
     $commit=(git rev-parse HEAD).Trim()
     $toolsVersion=([xml](Get-Content modules/Printers/collector/PrinterCollector.csproj -Raw)).Project.PropertyGroup.Version
     $toolsFile="AdminCore-PrinterCollector-$toolsVersion-win-x64.zip"
@@ -31,8 +31,8 @@ try {
         'src/AdminCore.Contracts/ReferenceProviders.md','modules/Notes/README.md','modules/Tasks/README.md','modules/Printers/README.md','modules/Printers/COLLECTOR-FIELD-GUIDE.md','modules/Printers/collector/fleet.local.json',
         'modules/Printers/collector/fleet.oci.json','modules/Printers/collector/ipp.example.json','modules/Printers/collector/simulator.local.json','modules/Printers/collector/simulator.oci.json')
     git archive --format=zip "--output=$output/$kit" $commit -- @tracked
-    Copy-Item -LiteralPath "$artifacts/rc3.1/$toolsFile" -Destination "$output/$toolsFile" -Force
-    foreach($name in $packages){Copy-Item -LiteralPath "$artifacts/rc3.1/modules/$name" -Destination "$output/$name" -Force}
+    Copy-Item -LiteralPath "$artifacts/rc3.2/$toolsFile" -Destination "$output/$toolsFile" -Force
+    foreach($name in $packages){Copy-Item -LiteralPath "$artifacts/rc3.2/modules/$name" -Destination "$output/$name" -Force}
     $names=@($serverFile,$desktopFile,$toolsFile)+$packages+@($kit)
     $sums=foreach($name in $names){
         $contents=tar -tf "$output/$name"

@@ -68,7 +68,7 @@ internal sealed partial class Accounts(string connection)
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task<bool> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct,
+    public async Task<Account?> CreateAsync(string username, string password, bool admin, string[] permissions, CancellationToken ct,
         string? displayName = null, string? workplace = null, string? contact = null, string? notes = null, Guid[]? groupIds = null, Dictionary<string,bool>? featureVisibility = null)
     {
         if (username is null || !Regex.IsMatch(username, @"\A[a-zA-Z0-9._-]{1,64}\z") ||
@@ -91,10 +91,11 @@ internal sealed partial class Accounts(string connection)
         cmd.Parameters.AddWithValue(permissions.Distinct().ToArray());
         foreach (var field in new[] {displayName, workplace, contact, notes}) cmd.Parameters.AddWithValue(field?.Trim() ?? "");
         cmd.Parameters.AddWithValue(System.Text.Json.JsonSerializer.Serialize(featureVisibility ?? new()));
-        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return false;
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return null;
         if (groupIds is {Length: >0}) await SetGroupMembershipAsync(db,username,groupIds,ct);
+        var created = await ReadSavedAsync(db, username, ct);
         await tx.CommitAsync(ct);
-        return true;
+        return created;
     }
 
     public async Task<(Account Account, string Token)?> LoginAsync(Login input, CancellationToken ct)

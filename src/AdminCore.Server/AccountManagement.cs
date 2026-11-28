@@ -63,6 +63,15 @@ internal sealed partial class Accounts
         return result;
     }
 
+    private static async Task<Account> ReadSavedAsync(NpgsqlConnection db, string username, CancellationToken ct)
+    {
+        await using var read = new NpgsqlCommand($"SELECT {Columns} FROM core_accounts a WHERE username=$1", db);
+        read.Parameters.AddWithValue(username);
+        await using var row = await read.ExecuteReaderAsync(ct);
+        await row.ReadAsync(ct);
+        return ReadAccount(row);
+    }
+
     public async Task<Account> EditAsync(string username, AccountEdit change, CancellationToken ct, IReadOnlySet<string> knownFeatures)
     {
         ValidateProfile(change.DisplayName, change.Workplace, change.Contact, change.Notes);
@@ -117,13 +126,7 @@ internal sealed partial class Accounts
             revoke.Parameters.AddWithValue(username);
             await revoke.ExecuteNonQueryAsync(ct);
         }
-        await using (var read = new NpgsqlCommand($"SELECT {Columns} FROM core_accounts a WHERE username=$1", db))
-        {
-            read.Parameters.AddWithValue(username);
-            await using var row = await read.ExecuteReaderAsync(ct);
-            await row.ReadAsync(ct);
-            edited = ReadAccount(row);
-        }
+        edited = await ReadSavedAsync(db, username, ct);
         await tx.CommitAsync(ct);
         return edited;
     }

@@ -1,7 +1,8 @@
 import { accountsPanel, profilePanel, settingsPanel, } from "./people.js";
+import { appearanceChoices, setTheme } from "./appearance.js";
 import { catalogPanel } from "./catalog.js";
 import { groupsPanel } from "./groups.js";
-import { action, brand, element, icon, initials, json, message, } from "./ui.js";
+import { action, brand, dialog, element, icon, initials, json, message, } from "./ui.js";
 const apiVersion = 2;
 document.documentElement.dataset.theme =
     localStorage.getItem("admincore.theme") ??
@@ -10,6 +11,52 @@ class AdminCoreShell extends HTMLElement {
     session;
     modules = [];
     webComponents = new Map();
+    adminEditor;
+    moduleDirty = false;
+    askingLeave = false;
+    beforeUnload = (e) => {
+        if (this.moduleDirty || this.adminEditor?.hasChanges()) {
+            e.preventDefault();
+            e.returnValue = "";
+        }
+    };
+    async confirmLeave() {
+        if (this.askingLeave)
+            return false;
+        this.askingLeave = true;
+        try {
+            if (this.adminEditor)
+                return await this.adminEditor.confirmLeave();
+            if (!this.moduleDirty)
+                return true;
+            const modal = dialog("Залишити чернетку?");
+            const stay = action("Продовжити редагування", "button primary", () => modal.close());
+            const leave = action("Вийти без збереження", "button", () => modal.close("discard"));
+            const actions = element("div", "", "form-actions");
+            actions.append(leave, stay);
+            modal.append(element("p", "Після виходу з модуля незбережені дані буде втрачено."), actions);
+            const result = new Promise(resolve => modal.addEventListener("close", () => resolve(modal.returnValue === "discard"), { once: true }));
+            modal.showModal();
+            stay.focus();
+            return await result;
+        }
+        finally {
+            this.askingLeave = false;
+        }
+    }
+    async navigate(id) {
+        if (id === this.view) {
+            this.drawerIfOpen();
+            return;
+        }
+        const previous = this.generation;
+        if (await this.confirmLeave() && previous === this.generation)
+            await this.open(id);
+    }
+    drawerIfOpen() {
+        if (this.querySelector(".layout.expanded"))
+            this.drawer(false);
+    }
     view = "";
     generation = 0;
     polling = false;
@@ -21,18 +68,19 @@ class AdminCoreShell extends HTMLElement {
         return "admincore.view." + this.session?.username;
     }
     connectedCallback() {
+        window.addEventListener("beforeunload", this.beforeUnload);
         this.showLogin();
         this.timer = window.setInterval(() => void this.heartbeat(), 15000);
     }
     disconnectedCallback() {
+        window.removeEventListener("beforeunload", this.beforeUnload);
         clearInterval(this.timer);
     }
     themeButton() {
         const setIcon = (node) => (node.innerHTML = icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon"));
         const theme = action("", "icon-button theme", () => {
             const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-            document.documentElement.dataset.theme = value;
-            localStorage.setItem("admincore.theme", value);
+            setTheme(value);
             this.querySelectorAll("button.theme").forEach(setIcon);
         });
         theme.title = "Змінити тему";
@@ -129,7 +177,7 @@ class AdminCoreShell extends HTMLElement {
                 this.feedback(new Error("Доступ до попереднього розділу змінився."));
             }
             else if (old && next && old.version !== next.version) {
-                this.feedback(new Error("Доступна нова версія модуля. Збережіть чернетку та перезавантажте сторінку."), true);
+                this.feedback(new Error("Доступна нова версія модуля. Скопіюйте потрібний текст і перезавантажте сторінку."), true);
             }
             else if (this.view === "@profile" && profileChanged) {
                 await this.open("@profile");
@@ -156,6 +204,8 @@ class AdminCoreShell extends HTMLElement {
     }
     showLogin(reason = "") {
         this.generation++;
+        this.adminEditor = undefined;
+        this.moduleDirty = false;
         this.session = undefined;
         this.profile = undefined;
         this.modules = [];
@@ -304,7 +354,7 @@ class AdminCoreShell extends HTMLElement {
                 "@admin": "Модулі",
                 "@settings": "Налаштування",
             };
-            const link = action(short[id] ?? label, "nav-button", () => void this.open(id), symbol);
+            const link = action(short[id] ?? label, "nav-button", () => void this.navigate(id), symbol);
             link.dataset.view = id;
             link.setAttribute("aria-label", label);
             link.title = label;
@@ -323,13 +373,15 @@ class AdminCoreShell extends HTMLElement {
             add(admin, "@settings", "Налаштування системи", "settings");
         }
         const user = this.profile;
-        const profile = action("", "account-button", () => void this.open("@profile"));
+        const profile = action("", "account-button", () => void this.navigate("@profile"));
         profile.dataset.view = "@profile";
         profile.setAttribute("aria-label", "Профіль і налаштування");
         const copy = element("span", "", "account-copy");
         copy.append(element("strong", user.displayName || user.username, "account"), element("small", user.isAdmin ? "Адміністратор" : "Користувач"));
         profile.append(element("span", initials(user.displayName || user.username), "avatar"), copy);
         const exit = action("", "icon-button signout", async () => {
+            if (!await this.confirmLeave() || !this.session)
+                return;
             try {
                 await this.request("/api/auth/logout", { method: "POST" });
                 this.showLogin();
@@ -352,6 +404,8 @@ class AdminCoreShell extends HTMLElement {
         });
     }
     startView(id, title) {
+        this.adminEditor = undefined;
+        this.moduleDirty = false;
         this.refreshAdmin = undefined;
         this.generation++;
         this.view = id;
@@ -402,15 +456,15 @@ class AdminCoreShell extends HTMLElement {
         const body = this.startView(id, names[id]);
         const request = this.request.bind(this);
         try {
-            if (id === "@users") {
-                const refresh = await accountsPanel(body, request);
-                if (body.isConnected)
-                    this.refreshAdmin = refresh;
+            if (id === "@users" || id === "@groups") {
+                const editor = await (id === "@users" ? accountsPanel : groupsPanel)(body, request);
+                if (body.isConnected) {
+                    this.adminEditor = editor;
+                    this.refreshAdmin = () => editor.refresh();
+                }
             }
-            if (id === "@groups")
-                await groupsPanel(body, request);
             if (id === "@profile")
-                await profilePanel(body, request, this.themeButton());
+                await profilePanel(body, request, appearanceChoices());
             if (id === "@settings") {
                 const refresh = await settingsPanel(body, request, (name) => {
                     this.workspaceName = name === "AdminCore" ? "Робочий простір" : name;
@@ -502,7 +556,8 @@ class AdminCoreShell extends HTMLElement {
                     const target = this.modules.find((m) => m.id === id);
                     if (!target)
                         throw new Error("Цільовий модуль недоступний.");
-                    await this.openModule(target, data);
+                    if (await this.confirmLeave() && generation === this.generation)
+                        await this.openModule(target, data);
                 },
                 invoke: async (action, input = {}) => {
                     if (!session || session !== this.session)
@@ -518,6 +573,10 @@ class AdminCoreShell extends HTMLElement {
                     return (await response.json());
                 },
             };
+            panel.addEventListener("admincore-draft", event => {
+                if (generation === this.generation && panel.isConnected)
+                    this.moduleDirty = event.detail?.dirty === true;
+            });
             body.replaceChildren(panel);
         }
         catch (e) {

@@ -193,7 +193,7 @@ def main():
             visibility({})
             expect(card.locator(".hero-ctas button")).to_be_visible(timeout=35000)
             page.get_by_role("button",name="Профіль і налаштування").click()
-            page.get_by_role("button",name="Змінити тему").click()
+            page.get_by_role("radio",name="Темна").check()
             printers();select(device)
             expect(card.get_by_text("Активні заявки: 2 · Автори: 1")).to_be_visible()
             expect(page.locator("html")).to_have_attribute("data-theme","dark")

@@ -54,7 +54,7 @@ def main():
         for mode in ["light","dark"]:
             if page.locator("html").get_attribute("data-theme")!=mode:
                 page.get_by_role("button",name="Профіль і налаштування").click()
-                page.get_by_role("button",name="Змінити тему").click()
+                page.get_by_role("radio",name="Світла" if mode=="light" else "Темна").check()
                 page.get_by_role("button",name="Printer Monitoring",exact=True).click()
                 select("sim-archive-02")
             expect(page.locator("html")).to_have_attribute("data-theme",mode)

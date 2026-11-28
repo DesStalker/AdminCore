@@ -52,11 +52,10 @@ public sealed class DesktopApp : Application
         Styles.Add(new StyleInclude(new Uri("avares://AdminCore.Desktop/")) { Source = new Uri("avares://AdminCore.Desktop/Controls.axaml") });
     }
     private static string Preference => Path.Combine(ClientPreferences.DirectoryName, "appearance.txt");
-    internal static void SwitchTheme()
+    internal static void SwitchTheme() => SetTheme(Application.Current!.ActualThemeVariant != ThemeVariant.Dark);
+    internal static void SetTheme(bool dark)
     {
-        var app = Application.Current!;
-        bool dark = app.ActualThemeVariant != ThemeVariant.Dark;
-        app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Application.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Preference)!);
