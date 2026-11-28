@@ -46,15 +46,15 @@ internal sealed partial class TicketPanel
     private void CreateForm()
     {
         const string help="Введені дані доступні після повернення зі списку заявок. Вихід із модуля або закриття клієнта видалить чернетку.";
-        var badge=new Border { Child=new TextBlock { Text="Чернетка", Foreground=amber, FontSize=12, FontWeight=FontWeight.SemiBold },
+        var badgeText=new TextBlock { Text="Чернетка", Foreground=amber, FontSize=12, FontWeight=FontWeight.SemiBold, Focusable=true };
+        var badge=new Border { Child=badgeText,
             Background=amberFill, CornerRadius=new CornerRadius(4), Padding=new Thickness(7,3),
-            Focusable=true, VerticalAlignment=VerticalAlignment.Center };
-        Identify(badge,"TasksDraftBadge");
-        AutomationProperties.SetName(badge,"Чернетка");
-        AutomationProperties.SetHelpText(badge,help);
-        ToolTip.SetTip(badge,help);
-        badge.GotFocus+=(_,_)=>ToolTip.SetIsOpen(badge,true);
-        badge.LostFocus+=(_,_)=>ToolTip.SetIsOpen(badge,false);
+            VerticalAlignment=VerticalAlignment.Center };
+        Identify(badgeText,"TasksDraftBadge");
+        AutomationProperties.SetHelpText(badgeText,help);
+        ToolTip.SetTip(badgeText,help);
+        badgeText.GotFocus+=(_,_)=>ToolTip.SetIsOpen(badgeText,true);
+        badgeText.LostFocus+=(_,_)=>ToolTip.SetIsOpen(badgeText,false);
         int view=Start("Нова заявка",Back(),badge);
         onAccessChanged=()=>{if(!client.Can("tasks.create"))return List();CreateForm();return Task.CompletedTask;};
         var editor=new MentionEditor(draft,ReferenceChip);
