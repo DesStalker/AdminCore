@@ -66,7 +66,7 @@ def run(origin, evidence):
             modes.locator('[data-feature="'+feature+'"]').select_option("hide")
             expect(modes.get_by_role("status")).to_contain_text("Незбережені зміни")
             modes.get_by_role("button",name="Зберегти зміни").click()
-            expect(modes.get_by_role("status")).to_have_text("Збережено.")
+            expect(modes.get_by_role("status")).to_have_text("Зміни збережено")
             expect(new).to_have_count(0, timeout=24000)
             profile = api("GET","/profile",actor)
             assert profile["isAdmin"] and profile["featureVisibility"] == {feature: False}
@@ -85,15 +85,15 @@ def run(origin, evidence):
             expect(new).to_be_visible(timeout=24000)
             assert api("GET","/profile",actor)["featureVisibility"] == {}
             editor.get_by_role("button",name="Профіль і налаштування").click()
-            theme = editor.get_by_role("button",name="Змінити тему")
+            theme = editor.get_by_role("radio",name="Темна",exact=True)
             expect(theme).to_have_count(1)
-            theme.click()
+            theme.check()
             assert editor.locator("html").get_attribute("data-theme") == "dark"
             editor.get_by_role("button",name="Групи доступу",exact=True).click()
-            editor.locator(".access-group-row").filter(has_text=group["name"]).get_by_role("button",name="Редагувати").click()
-            modal = editor.get_by_role("dialog")
+            editor.locator(".access-group-row").filter(has_text=group["name"]).click()
+            modal = editor.locator(".group-form")
+            modal.get_by_role("button",name="Дозволи",exact=True).click()
             expect(modal.get_by_text("Передавання телеметрії (Collector)",exact=True)).to_be_visible()
-            modal.get_by_role("button",name="Синій",exact=True).hover()
             if evidence: editor.screenshot(path=evidence/"web-group-editor-dark.png")
             print("PASS concurrent admins, heartbeat visibility, direct request with hidden feature, denial despite visible preference, reset, dynamic fixture control, profile-only theme, group permission metadata.")
         finally:

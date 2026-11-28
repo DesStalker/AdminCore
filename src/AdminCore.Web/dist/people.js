@@ -1,4 +1,5 @@
 import { action, dialog, element, icon, initials, json, message, settingTitle, } from "./ui.js";
+import { RecordEditor, changedKeys, changedMembers } from "./admin-editor.js";
 import { groupTag, permissionRows } from "./groups.js";
 function input(parent, title, value = "", type = "text") {
     const label = element("label", title);
@@ -31,10 +32,11 @@ function identity(p) {
         copy.append(element("small", "@" + p.username));
     head.append(copy);
     if (p)
-        head.append(element("span", p.active ? "Активний" : "Деактивовано", "badge " + (p.active ? "good" : "bad")));
+        head.append(element("span", p.active ? "Активний" : "Неактивний", "badge " + (p.active ? "good" : "bad")));
     return head;
 }
 export async function accountsPanel(body, request) {
+    body.classList.add("admin-editor-page");
     const [users, modules, groups] = await Promise.all([
         request("/api/admin/users").then((r) => r.json()),
         request("/api/admin/modules").then((r) => r.json()),
@@ -45,7 +47,7 @@ export async function accountsPanel(body, request) {
     const heading = element("h2", "Облікові записи");
     const count = element("span", String(users.length), "count");
     heading.append(count);
-    const create = action("Створити користувача", "button primary", () => select(undefined), "add");
+    const create = action("Створити користувача", "button primary", () => void switchTo(undefined), "add");
     toolbar.append(heading, create);
     const searchbox = element("label", "", "searchbox");
     searchbox.innerHTML = icon("search", 16);
@@ -59,8 +61,14 @@ export async function accountsPanel(body, request) {
     layout.append(directory, form);
     body.replaceChildren(toolbar, layout);
     let selected;
-    let dirty = false;
-    form.addEventListener("input", () => (dirty = true));
+    let editor;
+    let sequence = 0;
+    async function switchTo(username) {
+        if (username === selected || !await editor.confirmLeave())
+            return;
+        activeTab = "Профіль";
+        select(users.find(u => u.username === username));
+    }
     let activeTab = "Профіль";
     function drawList() {
         links.replaceChildren();
@@ -68,20 +76,14 @@ export async function accountsPanel(body, request) {
         for (const u of users.filter((p) => (p.username + " " + p.displayName + " " + p.workplace)
             .toLocaleLowerCase()
             .includes(q))) {
-            const btn = action("", "user-row", () => {
-                activeTab = "Профіль";
-                select(u);
-            });
+            const btn = action("", "user-row", () => void switchTo(u.username));
+            btn.classList.toggle("inactive", !u.active);
             if (u.username === selected)
                 btn.setAttribute("aria-current", "true");
             const copy = element("span", "", "row-copy");
-            copy.append(element("strong", u.displayName || u.username), element("small", u.username +
-                " · " +
-                (!u.active
-                    ? "Деактивовано"
-                    : u.isAdmin
-                        ? "Адміністратор"
-                        : "Користувач")));
+            copy.append(element("strong", u.displayName || u.username), element("small", u.username + " · " + (u.isAdmin ? "Адміністратор" : "Користувач")));
+            if (!u.active)
+                copy.append(element("span", "Неактивний", "inactive-label"));
             btn.append(element("span", initials(u.displayName || u.username), "avatar"), copy);
             links.append(btn);
         }
@@ -89,26 +91,18 @@ export async function accountsPanel(body, request) {
             links.append(element("p", "Користувачів не знайдено.", "empty"));
         count.textContent = String(users.length);
     }
-    function select(user) {
-        dirty = false;
+    function select(user, saved = false) {
         selected = user?.username;
         drawList();
         form.replaceChildren(identity(user));
         if (!user)
             activeTab = "Профіль";
-        const tabs = element("div", "", "tabs");
         const fieldsPane = element("section", "", "form-pane"), rightsPane = element("section", "", "form-pane"), visibilityPane = element("section", "", "form-pane");
+        const tabNames = ["Профіль", "Дозволи", "Видимість"];
         const show = (name) => {
             activeTab = name;
-            fieldsPane.hidden = name !== "Профіль";
-            rightsPane.hidden = name !== "Дозволи";
-            visibilityPane.hidden = name !== "Видимість";
-            for (const b of tabs.querySelectorAll("button"))
-                b.setAttribute("aria-pressed", String(b.textContent?.trim() === name));
+            editor.show(tabNames.indexOf(name));
         };
-        for (const label of ["Профіль", "Дозволи", "Видимість"])
-            tabs.append(action(label, "tab", () => show(label)));
-        form.append(tabs, fieldsPane, rightsPane, visibilityPane);
         const fields = element("div", "", "form-grid");
         fieldsPane.append(fields);
         const login = input(fields, "Логін", user?.username);
@@ -153,8 +147,8 @@ export async function accountsPanel(body, request) {
                 for (const g of groups.filter((x) => !assigned.has(x.id) && x.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))) {
                     const option = action("", "group-option", () => {
                         assigned.add(g.id);
-                        dirty = true;
                         drawMembership();
+                        editor.update();
                         modal.close();
                     });
                     option.setAttribute("aria-label", g.name);
@@ -179,8 +173,8 @@ export async function accountsPanel(body, request) {
                 const tag = groupTag(g);
                 const drop = action("×", "remove-tag", () => {
                     assigned.delete(g.id);
-                    dirty = true;
                     drawMembership();
+                    editor.update();
                 });
                 drop.setAttribute("aria-label", "Вилучити з групи " + g.name);
                 tag.append(drop);
@@ -190,8 +184,6 @@ export async function accountsPanel(body, request) {
                 tags.append(element("small", "Без груп", "muted"));
             add.hidden = !groups.some((g) => !assigned.has(g.id));
             showSources();
-            if (dirty)
-                pending();
         }
         const grants = new Map();
         const sources = new Map();
@@ -263,16 +255,15 @@ export async function accountsPanel(body, request) {
                 const mode = element("select");
                 copy.append(settingTitle(mode, f.displayName, f.description || "Визначає, чи бачить користувач цю функцію в модулі «" + mod.name + "».", f.id), preview);
                 mode.dataset.feature = f.id;
-                mode.add(new Option("Стандартно · " + (f.defaultVisible ? "показувати" : "приховувати"), "default"));
+                mode.add(new Option("За замовчуванням", "default"));
                 mode.add(new Option("Показувати", "show"));
-                mode.add(new Option("Приховувати", "hide"));
+                mode.add(new Option("Приховати", "hide"));
                 mode.value = visibility[f.id] == null ? "default" : visibility[f.id] ? "show" : "hide";
                 mode.onchange = () => {
                     if (mode.value === "default")
                         delete visibility[f.id];
                     else
                         visibility[f.id] = mode.value === "show";
-                    dirty = true;
                     showSources();
                 };
                 previews.push(() => {
@@ -291,103 +282,96 @@ export async function accountsPanel(body, request) {
         drawMembership();
         if (!modules.length)
             rightsPane.append(element("p", "Встановіть модуль, щоб призначити дозволи.", "empty"));
-        const footer = element("div", "", "form-footer");
-        const status = element("p", "", "notice");
-        status.setAttribute("role", "status");
-        const save = element("button", user ? "Зберегти зміни" : "Створити", "button primary");
-        save.type = "submit";
-        save.insertAdjacentHTML("afterbegin", icon("check", 16));
-        const cancel = action("Скасувати зміни", "button", () => {
-            if (dirty)
-                select(users.find(u => u.username === selected));
-        }, "close");
-        cancel.disabled = !dirty;
-        const actions = element("div", "", "form-actions");
-        actions.append(cancel, save);
-        footer.append(status, actions);
-        form.append(footer);
-        const pending = () => { cancel.disabled = !dirty; if (dirty) {
-            status.classList.remove("saved");
-            status.textContent = "Незбережені зміни";
-        } };
-        form.oninput = () => { dirty = true; pending(); };
-        form.onchange = () => { dirty = true; pending(); };
-        show(activeTab);
-        form.onsubmit = async (e) => {
-            e.preventDefault();
-            save.disabled = cancel.disabled = true;
-            const permissions = [
-                ...(user?.permissions ?? []).filter((p) => !grants.has(p)),
-                ...[...grants].filter(([, f]) => f.checked).map(([p]) => p),
-            ];
-            const data = {
-                username: login.value,
-                displayName: name.value,
-                workplace: place.value,
-                contact: contact.value,
-                notes: notes.value,
-                isAdmin: admin.checked,
-                active: active.checked,
-                permissions,
-                groupIds: [...assigned],
-                featureVisibility: visibility,
-                revision: user?.revision,
-                password: pwd.value || undefined,
-            };
-            try {
-                await request("/api/admin/users" +
-                    (user ? "/" + encodeURIComponent(user.username) : ""), json(user ? "PUT" : "POST", data));
-                pwd.value = "";
-                const fresh = await (await request("/api/admin/users")).json();
-                users.splice(0, users.length, ...fresh);
-                if (!save.isConnected) {
-                    drawList();
+        const originalVisibility = new Map(Object.entries(user?.featureVisibility ?? {}));
+        const permissionValues = () => [
+            ...(user?.permissions ?? []).filter(id => !grants.has(id)),
+            ...Array.from(grants).filter(([, control]) => control.checked).map(([id]) => id),
+        ];
+        const profileFields = [login, name, place, contact, notes, pwd];
+        const baseline = profileFields.map(field => field.value.trim());
+        let createdLogin;
+        const counts = () => [
+            profileFields.filter((field, index) => (field.type === "password" ? field.value : field.value.trim()) !== baseline[index]).length +
+                Number(active.checked !== (user?.active ?? true)) + Number(admin.checked !== (user?.isAdmin ?? false)) +
+                Number(changedMembers(user?.groupIds ?? [], assigned) > 0),
+            changedMembers(user?.permissions ?? [], permissionValues()),
+            changedKeys(originalVisibility, new Map(Object.entries(visibility))),
+        ];
+        const persist = async () => {
+            ++sequence;
+            let record;
+            if (!createdLogin) {
+                const data = {
+                    username: login.value.trim(), displayName: name.value, workplace: place.value,
+                    contact: contact.value, notes: notes.value, isAdmin: admin.checked, active: active.checked,
+                    permissions: permissionValues(), groupIds: [...assigned], featureVisibility: visibility,
+                    revision: user?.revision, password: pwd.value || undefined,
+                };
+                const response = await request("/api/admin/users" + (user ? "/" + encodeURIComponent(user.username) : ""), json(user ? "PUT" : "POST", data));
+                if (user || response.headers.get("Content-Type")?.includes("application/json")) {
+                    record = await response.json();
+                    const index = users.findIndex(u => u.username === record.username);
+                    if (index >= 0)
+                        users[index] = record;
+                    else
+                        users.push(record);
+                    select(record, true);
                     return;
                 }
-                const saved = users.find((p) => p.username === login.value.toLowerCase());
-                if (saved && user) {
-                    user = saved;
-                    form.firstElementChild.replaceWith(identity(saved));
-                    dirty = false;
-                    drawList();
-                }
-                else
-                    select(saved);
-                const result = form.querySelector("[role=status]");
-                result.textContent = "Збережено.";
-                result.classList.add("saved");
+                // Legacy servers return an empty 201. A read retry must never issue a second POST.
+                createdLogin = data.username.toLowerCase();
+                pwd.value = "";
+                for (const pane of [fieldsPane, rightsPane, visibilityPane])
+                    pane.inert = true;
             }
-            catch (err) {
-                status.textContent = message(err);
+            try {
+                await readCatalog();
+                const created = users.find(u => u.username === createdLogin);
+                if (!created)
+                    throw new Error("Відсутній запис.");
+                select(created, true);
             }
-            finally {
-                save.disabled = false;
-                cancel.disabled = !dirty;
+            catch {
+                throw new Error("Обліковий запис створено. Повторіть запит, щоб отримати його підтверджений стан.");
             }
         };
+        editor = new RecordEditor(form, {
+            title: user?.displayName || user?.username || "Новий обліковий запис", counts, persist,
+            restore: async () => {
+                await readCatalog();
+                select(users.find(u => u.username === (createdLogin ?? selected)));
+            },
+        }, user ? "Зберегти зміни" : "Створити");
+        [fieldsPane, rightsPane, visibilityPane].forEach((pane, i) => editor.tab(tabNames[i], pane, () => show(tabNames[i])));
+        show(activeTab);
+        editor.update(saved);
     }
-    search.oninput = drawList;
-    select(users.find((u) => u.active && !u.isAdmin) ?? users[0]);
-    return async () => {
+    async function readCatalog() {
+        const generation = ++sequence;
         const [fresh, roles, catalog] = await Promise.all([
-            request("/api/admin/users").then((r) => r.json()),
-            request("/api/admin/groups").then((r) => r.json()),
-            request("/api/admin/modules").then((r) => r.json()),
+            request("/api/admin/users").then(r => r.json()), request("/api/admin/groups").then(r => r.json()),
+            request("/api/admin/modules").then(r => r.json()),
         ]);
-        if (!body.isConnected)
-            return;
+        if (!body.isConnected || generation !== sequence)
+            return false;
         users.splice(0, users.length, ...fresh);
         groups.splice(0, groups.length, ...roles);
         modules.splice(0, modules.length, ...catalog);
         drawList();
-        if (!dirty)
-            select(users.find((u) => u.username === selected));
-        else
-            form.querySelector("[role=status]").textContent =
-                "Каталог оновлено. Чернетку збережено.";
+        return true;
+    }
+    search.oninput = drawList;
+    select(users.find(u => u.active && !u.isAdmin) ?? users[0]);
+    return {
+        hasChanges: () => editor.hasChanges(),
+        confirmLeave: () => editor.confirmLeave(),
+        refresh: async () => {
+            if (!editor.busy && await readCatalog() && !editor.hasChanges())
+                select(users.find(u => u.username === selected));
+        },
     };
 }
-export async function profilePanel(body, request, theme) {
+export async function profilePanel(body, request, appearance) {
     const p = await (await request("/api/profile")).json();
     const box = element("section", "", "surface profile");
     const dl = element("dl", "", "profile-values");
@@ -406,10 +390,10 @@ export async function profilePanel(body, request, theme) {
     if (!tags.childElementCount)
         tags.append(element("small", "Без груп", "muted"));
     dl.append(element("dt", "Групи доступу"), tags);
-    const appearance = element("div", "", "toggle-row appearance");
-    appearance.append(element("strong", "Тема оформлення"), theme);
-    box.append(identity(p), dl, appearance);
-    body.replaceChildren(box);
+    box.append(identity(p), dl);
+    const layout = element("div", "", "profile-stack");
+    layout.append(box, appearance);
+    body.replaceChildren(layout);
 }
 export async function settingsPanel(body, request, renamed) {
     const [settings, access] = await Promise.all([

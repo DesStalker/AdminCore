@@ -1,7 +1,9 @@
+import { AdminEditor, RecordEditor, changedMembers } from "./admin-editor.js";
 import {
   action,
   dialog,
   element,
+  icon,
   json,
   message,
   ModuleInfo,
@@ -51,146 +53,171 @@ export function permissionRows(m: ModuleInfo) {
   });
 }
 
-export async function groupsPanel(body: HTMLElement, request: Requester) {
-  const [groups, modules]: [AccessGroup[], ModuleInfo[]] = await Promise.all([
-    request("/api/admin/groups").then((r) => r.json()),
-    request("/api/admin/modules").then((r) => r.json()),
-  ]);
-  const list = element("div", "", "registry-list");
-  const filter = element("input", "", "group-filter");
-  filter.type = "search";
-  filter.placeholder = "Знайти групу";
-  filter.setAttribute("aria-label", "Пошук груп");
-  filter.oninput = () => draw();
-  const bar = element("div", "", "section-bar");
-  const count = element("span", "", "count");
-  const heading = element("h2", "Групи доступу");
-  heading.append(count);
-  const feedback = element("p", "", "notice");
-  feedback.setAttribute("role", "status");
+export async function groupsPanel(body: HTMLElement, request: Requester): Promise<AdminEditor> {
   const route = "/api/admin/groups";
-  function announce(text: string) {
-    feedback.textContent = text;
-    feedback.className = "notice saved";
+  const [groups, modules]: [AccessGroup[], ModuleInfo[]] = await Promise.all([
+    request(route).then(r => r.json()), request("/api/admin/modules").then(r => r.json()),
+  ]);
+  body.classList.add("admin-editor-page");
+  const bar = element("div", "", "section-bar");
+  const heading = element("h2", "Каталог груп"), count = element("span", "", "count");
+  heading.append(count);
+  const layout = element("div", "", "people-layout"), directory = element("section", "", "directory");
+  const searchBox = element("label", "", "searchbox");
+  searchBox.innerHTML = icon("search", 16);
+  const search = element("input");
+  search.type = "search";
+  search.placeholder = "Знайти групу";
+  search.setAttribute("aria-label", "Пошук груп");
+  searchBox.append(search);
+  const links = element("div", "", "user-links");
+  directory.append(searchBox, links);
+  const form = element("form", "", "user-form group-form surface");
+  bar.append(heading, action("Створити групу", "button primary", () => void switchTo(undefined), "add"));
+  body.replaceChildren(bar, layout);
+  layout.append(directory, form);
+
+  let selected: string | undefined;
+  let tab = 0;
+  let sequence = 0;
+  let editor: RecordEditor;
+
+  async function switchTo(id?: string) {
+    if (id === selected || !await editor.confirmLeave()) return;
+    tab = 0;
+    select(groups.find(g => g.id === id));
   }
-  function edit(g?: AccessGroup) {
-    const modal = dialog(g ? "Редагувати групу" : "Створити групу");
-    const form = element("form", "", "dialog-form");
+
+  function drawList() {
+    links.replaceChildren();
+    count.textContent = String(groups.length);
+    const q = search.value.trim().toLocaleLowerCase();
+    const matching = groups.filter(g => g.name.toLocaleLowerCase().includes(q)).sort((a,b) => a.name.localeCompare(b.name,"uk"));
+    for (const g of matching) {
+      const row = action("", "user-row access-group-row", () => void switchTo(g.id));
+      row.style.setProperty("--group-color", g.color);
+      if (g.id === selected) row.setAttribute("aria-current", "true");
+      const copy = element("span", "", "row-copy");
+      copy.append(groupTag(g), element("small", "Учасники · " + g.memberCount + "   Дозволи · " + g.permissions.length));
+      row.append(copy);
+      links.append(row);
+    }
+    if (!matching.length) links.append(element("p", groups.length ? "Груп не знайдено." : "Груп поки немає.", "empty"));
+  }
+
+  function select(g?: AccessGroup, saved = false) {
+    selected = g?.id;
+    drawList();
+    const identity = element("div", "", "identity");
+    const tile = element("span", "", "avatar large");
+    tile.innerHTML = icon("people", 23);
+    if (g) tile.style.setProperty("--group-color", g.color);
+    const title = element("div", "", "row-copy");
+    title.append(element("h2", g?.name || "Нова група"), element("small", g ? "Учасники · " + g.memberCount : "Група доступу"));
+    identity.append(tile, title);
+    if (g) {
+      const remove = action("Видалити", "button danger delete-group", () => void confirmDelete(g.id));
+      identity.append(remove);
+    }
+    form.replaceChildren(identity);
+    const settings = element("section", "", "form-pane"), rights = element("section", "", "form-pane");
     const name = element("input");
     name.required = true;
     name.maxLength = 80;
-    name.value = g?.name ?? "";
-    const label = element("label", "Назва групи");
-    label.append(name);
+    name.value = g?.name || "";
+    name.oninvalid = () => show(0);
+    const nameLabel = element("label", "Назва групи");
+    nameLabel.append(name);
     const color = element("input");
     color.type = "color";
     color.value = g?.color ?? "#80526d";
-    const tint = element("label", "Колір тегу");
-    tint.append(color);
+    const initialColor = color.value;
+    const colorLabel = element("label", "Колір тегу");
+    colorLabel.append(color);
     const fields = element("div", "", "group-fields");
-    fields.append(label, tint);
+    fields.append(nameLabel, colorLabel);
     const palette = element("div", "", "swatches");
-    const preview = groupTag({id: g?.id ?? "", name: name.value || "Нова група", color: color.value});
+    const preview = groupTag({id:g?.id ?? "", name:"", color:color.value});
     function recolor() {
-      preview.textContent = name.value || "Нова група";
+      preview.textContent = name.value.trim() || "Нова група";
       preview.style.setProperty("--group-color", color.value);
       for (const swatch of palette.querySelectorAll("button")) swatch.setAttribute("aria-pressed", String(swatch.value === color.value));
     }
     for (const [label, hex] of [["Бордо","#983754"],["Синій","#336fa0"],["Зелений","#357658"],["Бурштин","#a06416"],["Фіолетовий","#7653a8"],["Бірюзовий","#26777c"]]) {
-      const swatch = action("", "swatch", () => { color.value = hex; recolor(); });
+      const swatch = action("", "swatch", () => { color.value = hex; recolor(); editor.update(); });
       swatch.value = hex;
       swatch.style.setProperty("--swatch", hex);
       swatch.title = label;
       swatch.setAttribute("aria-label", label);
       palette.append(swatch);
     }
-    color.oninput = recolor;
-    name.oninput = recolor;
+    color.oninput = name.oninput = recolor;
     recolor();
-    form.append(preview, fields, palette);
+    settings.append(fields, palette, preview);
     const chosen = new Set(g?.permissions ?? []);
     for (const mod of modules) {
       const set = element("fieldset", "", "grant-group");
-      set.append(element("legend", mod.name));
-      for (const { id, title, description } of permissionRows(mod)) {
+      const caption = element("legend", mod.name);
+      caption.insertAdjacentHTML("afterbegin", icon(mod.icon ?? "module",17));
+      set.append(caption);
+      for (const {id, title, description} of permissionRows(mod)) {
         const row = element("div", "", "toggle-row");
-        const copy = element("span", "", "row-copy");
-
-        row.append(copy);
         const check = element("input");
         check.type = "checkbox";
         check.className = "switch";
         check.checked = chosen.has(id);
-        copy.append(settingTitle(check, title, description, id));
         check.dataset.permission = id;
-        check.onchange = () =>
-          check.checked ? chosen.add(id) : chosen.delete(id);
-        row.append(check);
+        if (id === mod.permission) row.classList.add("grant-base");
+        check.onchange = () => { if (check.checked) chosen.add(id); else chosen.delete(id); };
+        row.append(settingTitle(check, title, description, id), check);
         set.append(row);
       }
-      form.append(set);
+      rights.append(set);
     }
-    const status = element("p", "", "notice");
-    status.setAttribute("role", "alert");
-    const save = element("button", "Зберегти групу", "button primary");
-    save.type = "submit";
-    const footer = element("div", "", "dialog-save");
-    footer.append(status, save);
-    form.append(footer);
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      if (save.disabled) return;
-      save.disabled = true;
-      try {
-        const saved: AccessGroup = await (
-          await request(
-            g ? route + "/" + g.id : route,
-            json(g ? "PUT" : "POST", {
-              name: name.value,
-              color: color.value,
-              permissions: [...chosen],
-              revision: g?.revision,
-            }),
-          )
-        ).json();
-        if (g) groups.splice(groups.indexOf(g), 1, saved);
-        else groups.push(saved);
-        modal.close();
-        draw();
-        announce("Групу збережено.");
-      } catch (err) {
-        status.textContent = message(err);
-      } finally {
-        save.disabled = false;
-      }
-    };
-    modal.append(form);
-    modal.showModal();
-    name.focus();
+    if (!modules.length) rights.append(element("p", "Встановлених модулів немає.", "empty"));
+    editor = new RecordEditor(form, {
+      title: g?.name || "Нова група",
+      counts: () => [Number(name.value.trim() !== (g?.name ?? "")) + Number(color.value !== initialColor),
+        changedMembers(g?.permissions ?? [], chosen)],
+      persist: async () => {
+        ++sequence;
+        const record: AccessGroup = await (await request(g ? route + "/" + g.id : route, json(g ? "PUT" : "POST", {
+          name:name.value.trim(), color:color.value, permissions:[...chosen], revision:g?.revision,
+        }))).json();
+        const index = groups.findIndex(x => x.id === record.id);
+        if (index >= 0) groups[index] = record; else groups.push(record);
+        select(record, true);
+      },
+      restore: async () => {
+        await readCatalog();
+        select(groups.find(x => x.id === selected) ?? (selected ? groups[0] : undefined));
+      },
+    }, g ? "Зберегти групу" : "Створити");
+    function show(index: number) { tab = index; editor.show(index); }
+    editor.tab("Налаштування", settings, () => show(0));
+    editor.tab("Дозволи", rights, () => show(1));
+    show(tab);
+    editor.update(saved);
   }
-  function remove(g: AccessGroup) {
+
+  async function confirmDelete(id: string) {
+    if (!await editor.confirmLeave()) return;
+    const g = groups.find(x => x.id === id);
+    if (!g) return;
     const modal = dialog("Видалити групу «" + g.name + "»?");
-    const warning = element(
-      "p",
-      "Учасники одразу втратять дозволи, які надавала лише ця група. Їхні облікові записи та індивідуальні дозволи збережуться.",
-    );
+    const warning = element("p", "Учасники одразу втратять дозволи, які надавала лише ця група. Їхні облікові записи та індивідуальні дозволи збережуться.");
     const status = element("p", "", "notice");
     status.setAttribute("role", "alert");
     const cancel = action("Скасувати", "button", () => modal.close());
     const accept = action("Видалити групу", "button destructive", async () => {
       accept.disabled = true;
       try {
-        await request(route + "/" + g.id, {
-          method: "DELETE",
-          headers: {
-            "X-Confirm-Group": g.id,
-            "X-Group-Revision": String(g.revision),
-          },
-        });
-        groups.splice(groups.indexOf(g), 1);
+        ++sequence;
+        await request(route + "/" + g.id, {method:"DELETE", headers:{"X-Confirm-Group":g.id, "X-Group-Revision":String(g.revision)}});
+        const index = groups.findIndex(x => x.id === id);
+        if (index >= 0) groups.splice(index, 1);
         modal.close();
-        draw();
-        announce("Групу видалено.");
+        select(groups[0]);
       } catch (err) {
         status.textContent = message(err);
       } finally {
@@ -203,41 +230,25 @@ export async function groupsPanel(body: HTMLElement, request: Requester) {
     modal.showModal();
     cancel.focus();
   }
-  function draw() {
-    list.replaceChildren();
-    count.textContent = String(groups.length);
-    const query = filter.value.trim().toLocaleLowerCase();
-    const matching = groups.filter((g) => g.name.toLocaleLowerCase().includes(query)).sort((a,b) => a.name.localeCompare(b.name,"uk"));
-    if (groups.length && !matching.length) list.append(element("p","Груп не знайдено.","empty"));
-    for (const g of matching) {
-      const row = element("article", "", "access-group-row");
-      const summary = element("div", "", "row-copy");
-      summary.append(
-        groupTag(g),
-        element("small", "Учасники: " + g.memberCount + "  ·  Дозволи: " + g.permissions.length),
-      );
-      const controls = element("div", "", "row-tools");
-      controls.append(
-        action("Редагувати", "button", () => edit(g)),
-        action("Видалити", "button danger", () => remove(g)),
-      );
-      row.style.setProperty("--group-color", g.color);
-      row.append(summary, controls);
-      list.append(row);
-    }
-    if (!groups.length)
-      list.append(
-        element(
-          "p",
-          "Груп поки немає. Створіть групу, щоб призначати однакові дозволи кільком користувачам.",
-          "empty",
-        ),
-      );
+
+  async function readCatalog() {
+    const generation = ++sequence;
+    const [fresh, catalog]: [AccessGroup[], ModuleInfo[]] = await Promise.all([
+      request(route).then(r => r.json()), request("/api/admin/modules").then(r => r.json()),
+    ]);
+    if (!body.isConnected || generation !== sequence) return false;
+    groups.splice(0,groups.length,...fresh);
+    modules.splice(0,modules.length,...catalog);
+    drawList();
+    return true;
   }
-  bar.append(
-    heading,
-    action("Створити групу", "button primary", () => edit(), "add"),
-  );
-  body.replaceChildren(bar, filter, list, feedback);
-  draw();
+  search.oninput = drawList;
+  select(groups[0]);
+  return {
+    hasChanges: () => editor.hasChanges(),
+    confirmLeave: () => editor.confirmLeave(),
+    refresh: async () => {
+      if (!editor.busy && await readCatalog() && !editor.hasChanges()) select(groups.find(x => x.id === selected) ?? (selected ? groups[0] : undefined));
+    },
+  };
 }

@@ -1,8 +1,9 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 const fontRoot = "node_modules/@fontsource-variable/inter";
 await mkdir("dist/fonts", { recursive: true });
 await Promise.all([
-  ...["index.html", "app.css", "favicon.svg"].map((file) =>
+  writeFile("dist/app.css", (await readFile("app.css", "utf8")) + "\n" + (await readFile("admin-editor.css", "utf8"))),
+  ...["index.html", "favicon.svg"].map((file) =>
     copyFile(file, "dist/" + file),
   ),
   ...["cyrillic", "latin"].map((set) =>
