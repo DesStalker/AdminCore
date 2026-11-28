@@ -4,6 +4,10 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Tasks.Contracts;
 
@@ -64,6 +68,18 @@ internal sealed partial class TicketPanel
         var addedEvents=new HashSet<long>();
 
         var assignee=Select("TasksAssignee",[new("","Не призначено")],"");
+        assignee.HorizontalAlignment=HorizontalAlignment.Stretch;
+        assignee.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        // The dropdown popup measures its items independently of the form. Constrain
+        // both presentations to the field so a long name/login wraps on either surface.
+        var availableNameWidth=new FuncValueConverter<double,double>(width=>Math.Max(80,width-52));
+        var staffName=new FuncDataTemplate<Option>((option,_)=>{
+            var text=Label(option?.Label??"");
+            text.Bind(MaxWidthProperty,new Binding("Bounds.Width") { Source=assignee,Converter=availableNameWidth });
+            return text;
+        });
+        assignee.ItemTemplate=staffName;
+        assignee.SelectionBoxItemTemplate=staffName;
         var comment=Editor("TasksComment",4000);comment.MinHeight=56;
         var hint=Muted("");var result=Muted("");result.Foreground=green;
         Identify(result,"TasksResult");AutomationProperties.SetLiveSetting(result,AutomationLiveSetting.Polite);
@@ -107,7 +123,7 @@ internal sealed partial class TicketPanel
             var save=Action("Зберегти зміни","TasksUpdate",()=>Save(false),true);
             var send=Action("Додати коментар","TasksAddComment",()=>Save(true));
             main.Children.Add(Section("Обробка заявки",Field("Статус",status.View),Field("Пріоритет",priority.View),
-                Row(Field("Відповідальний",assignee),save),
+                Field("Відповідальний",assignee),Row(save),
                 Field("Коментар",comment),Row(send,hint,result)));
         }
         main.Children.Add(Section("Історія заявки",history));
