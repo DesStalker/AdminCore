@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AdminCore · RC.3.2 — UX concept</title>
+<style>
+:root{color-scheme:dark;--bg:#1d1a20;--side:#242128;--panel:#28242c;--input:#211e24;--line:#443e48;--text:#f5eff4;--muted:#b9aeb9;--brand:#e9a0ba;--brandText:#351924;--selected:#513040;--warn:#e2b86f;--good:#8bc7a4;--danger:#ec8998;--soft:#302a33;--shadow:0 12px 32px #0003}
+[data-theme="light"]{color-scheme:light;--bg:#f5f2f4;--side:#ebe6e9;--panel:#fff;--input:#faf8f9;--line:#ded6dc;--text:#352934;--muted:#736772;--brand:#84344f;--brandText:#fff;--selected:#f0dce5;--warn:#91621a;--good:#28764d;--danger:#ae3849;--soft:#f1ebef;--shadow:0 12px 32px #38202c12}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit;color:inherit}button,select,input,textarea{border:1px solid var(--line);border-radius:7px;background:var(--input)}button{cursor:pointer;min-height:36px;padding:7px 12px;white-space:nowrap}button:hover:not(:disabled){border-color:var(--brand)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--brand);outline-offset:2px}input:not([type=checkbox]),select,textarea{width:100%;min-height:38px;padding:8px 10px}input[type=checkbox]{width:17px;height:17px;accent-color:#91425f;vertical-align:middle}select{max-width:100%}h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.5px}h2{font-size:18px}h3{font-size:14px}small,.muted{color:var(--muted);font-size:12px}.primary{background:var(--brand);color:var(--brandText);border-color:var(--brand);font-weight:650}.danger{color:var(--danger)}.ghost{background:transparent;border-color:transparent}.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:5px;background:var(--soft);font-size:12px}.good{color:var(--good)}.warn{color:var(--warn)}.badge{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn);border-radius:4px;padding:1px 6px;font-size:11px}.icon{font-size:15px;display:inline-flex;align-items:center;justify-content:center}.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.stack{display:grid;gap:16px}.scroll{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}.wrap{flex-wrap:wrap}.hint{font-size:12px;color:var(--muted);margin:5px 0}
+.app{height:100dvh;min-height:420px;display:grid;grid-template-columns:208px minmax(0,1fr);grid-template-rows:49px minmax(0,1fr);overflow:hidden}
+.sidebar{grid-row:1/3;background:var(--side);border-right:1px solid var(--line);padding:15px 11px;display:flex;flex-direction:column;gap:20px;min-height:0}.brand{font-size:19px;font-weight:750;display:flex;align-items:center;gap:9px;padding:1px 4px}.mark{width:30px;height:30px;border-radius:8px;background:#84304e;color:white;display:grid;place-items:center;font-weight:850;font-size:19px}.navlabel{font-size:10px;letter-spacing:.09em;color:var(--muted);text-transform:uppercase;padding:0 8px 6px}.nav{display:grid;gap:4px}.nav button{background:transparent;border:0;text-align:left;padding:9px;min-height:35px}.nav button.active{background:var(--selected);color:var(--brand)}.sidebar .foot{margin-top:auto;padding:8px 3px;border-top:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--side);border-bottom:1px solid var(--line);min-width:0}.top .demo{color:var(--warn);font-size:11px;text-align:right}
+main{min-width:0;min-height:0;padding:20px 26px 24px;display:flex;justify-content:center;overflow:hidden}.page{width:100%;max-width:1320px;height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:14px;min-height:0;min-width:0}.section-tabs{display:flex;align-items:center;gap:17px;border-bottom:1px solid var(--line);min-width:0;overflow:auto}.tab{border:0;border-radius:0;border-bottom:2px solid transparent;background:transparent;padding:10px 0;min-height:38px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--muted)}.tab.active{color:var(--brand);border-bottom-color:var(--brand)}.grid{display:grid;grid-template-columns:minmax(196px,.34fr) minmax(0,.66fr);gap:14px;min-height:0;min-width:0}.card{border:1px solid var(--line);border-radius:10px;background:var(--panel);min-width:0;min-height:0}.catalog{align-self:start;max-height:100%;display:flex;flex-direction:column;overflow:hidden}.catalog-head{padding:14px;border-bottom:1px solid var(--line);display:grid;gap:9px}.list{padding:6px;min-height:0}.entry{display:flex;align-items:center;gap:10px;padding:12px 9px;border-radius:6px;width:100%;text-align:left;background:transparent;border:0;white-space:normal;min-height:60px}.entry.active{background:var(--selected)}.avatar{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:#683349;color:#f5b5cc;font-size:13px;font-weight:700}.avatar.off{background:var(--soft);color:var(--muted)}.entry .entry-title{font-size:13px;font-weight:650}.entry .state{font-size:11px;color:var(--danger);white-space:nowrap}.editor{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;height:100%}.edit-head{padding:17px 20px 0}.edit-head .section-tabs{margin-top:12px}.editor-body{padding:20px;display:block;min-height:0}.editor-footer{border-top:1px solid var(--line);background:var(--panel);padding:12px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:66px;flex-wrap:wrap}.editor-footer .actions{display:flex;gap:8px;align-items:center;margin-left:auto}.editor-footer button{min-width:114px;height:38px;font-size:13px}.status{display:flex;align-items:center;gap:8px;min-width:0}.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}.status span{font-size:13px;font-weight:600}.fields{display:grid;grid-template-columns:1fr 1fr;gap:15px}.field{display:grid;gap:6px;min-width:0}.field label{font-size:12px;color:var(--muted);font-weight:550}.full{grid-column:1/-1}.section{padding:14px 0;border-bottom:1px solid var(--line)}.section:first-child{padding-top:0}.section:last-child{border-bottom:0}.section .section-title{display:flex;align-items:center;gap:8px;margin:0 0 10px}.module-icon{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;background:var(--selected);color:var(--brand)}.perm{display:flex;align-items:flex-start;gap:10px;padding:8px 0}.perm input{flex:none;margin-top:3px}.perm-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.source{font-size:12px;margin-top:3px;color:var(--muted)}.info{background:transparent;border:0;min-height:20px;padding:0 4px;color:var(--muted);font-size:13px}.visrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,205px);gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.visrow:last-child{border-bottom:0}.role{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:5px 10px;display:inline-flex;gap:7px;align-items:center}.role button{border:0;background:transparent;min-height:18px;padding:0 2px}.roles{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.profile-wrap{height:100%;overflow:auto;min-height:0;max-width:900px;width:100%;display:grid;align-content:start;gap:18px;margin:auto}.profile-card{padding:20px}.kv{display:grid;grid-template-columns: minmax(100px,1fr) 2fr;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}.kv:last-child{border-bottom:0}.theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}.theme-choice{padding:10px;white-space:normal;display:grid;gap:9px;text-align:left;border:1px solid var(--line);background:var(--input)}.theme-choice.selected{outline:2px solid var(--brand);outline-offset:-2px}.mini{display:grid;grid-template-columns:25% 75%;height:115px;border-radius:6px;overflow:hidden;border:1px solid #9995}.mini-sidebar{padding:7px;background:var(--ms);display:grid;align-content:start;gap:8px}.mini-main{padding:9px;background:var(--mb);display:grid;align-content:start;gap:8px}.mini i{height:5px;background:var(--ml);border-radius:3px}.mini .active-mini{height:10px;background:#943b5d}.mini .mini-panel{height:25px;border:1px solid var(--ml);border-radius:4px;background:var(--ms)}.mini.light{--ms:#e8e1e5;--mb:#fbf8fa;--ml:#c8bdc5}.mini.dark{--ms:#302b33;--mb:#1d1a20;--ml:#665b67}
+dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:24px;max-width:min(520px,92vw);box-shadow:var(--shadow)}dialog::backdrop{background:#0009}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:22px}.dialog-list{border-top:1px solid var(--line);margin-top:14px}.dialog-list div{display:flex;justify-content:space-between;padding:9px 0;color:var(--muted)}.dialog-list strong{color:var(--warn)}.toast{position:fixed;bottom:16px;right:18px;z-index:5;box-shadow:var(--shadow);border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px 14px;color:var(--good);font-size:13px}
+@media(max-width:1000px){.app{grid-template-columns:170px minmax(0,1fr)}main{padding:16px}.grid{grid-template-columns:minmax(155px,.30fr) minmax(0,.70fr)}.edit-head{padding:14px 14px 0}.editor-body{padding:14px}.editor-footer{padding:10px 12px}.editor-footer button{min-width:90px}.visrow{grid-template-columns:1fr;gap:8px}.theme-grid{gap:8px}}
+@media(max-width:700px){.app{grid-template-columns:53px minmax(0,1fr)}.sidebar{padding:10px 5px}.sidebar .brand span:not(.mark),.navlabel,.nav button span,.sidebar .foot span:not(.mark){display:none}.nav button{text-align:center}.top{padding:0 10px}.top .demo{max-width:130px;line-height:1.2}.top .crumb{font-size:11px}main{padding:10px}.page{gap:9px}.page h1{font-size:19px}.grid{grid-template-columns:1fr;grid-template-rows:minmax(76px,auto) minmax(0,1fr);gap:8px}.catalog{max-height:122px}.catalog-head{padding:6px;display:flex;align-items:center}.catalog-head .hint,.catalog-head h3{display:none}.list{display:flex;gap:4px;overflow:auto}.entry{width:auto;min-width:120px;min-height:38px;padding:5px}.entry .avatar,.entry .entry-sub,.entry .state{display:none}.entry .entry-title{font-size:12px}.fields{grid-template-columns:1fr}.section-tabs{gap:12px}.editor-footer{gap:7px;min-height:92px}.editor-footer .actions{margin-left:0}.editor-footer button{height:34px;min-height:34px;padding:6px 8px;min-width:85px}.theme-grid{grid-template-columns:1fr 1fr}.mini{height:78px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+ <div class="brand"><span class="mark">A</span><span>AdminCore</span></div>
+ <div><div class="navlabel">Модулі</div><div class="nav"><button disabled>▤ <span>Task Manager</span></button><button disabled>▣ <span>Printer Monitoring</span></button><button disabled>▧ <span>Notes</span></button></div></div>
+ <div><div class="navlabel">Керування</div><div class="nav"><button id="nav-admin" class="active">◇ <span>Адміністрування</span></button><button id="nav-profile">◉ <span>Профіль і вигляд</span></button></div></div>
+ <div class="foot row"><span class="avatar">O</span><span><b>operator</b><br><small>Адміністратор</small></span></div>
+</aside>
+<header class="top"><span class="crumb muted" id="crumb">Керування / Користувачі та дозволи</span><span class="demo">КОНЦЕПЦІЯ · НЕ РОБОЧИЙ КЛІЄНТ</span></header>
+<main id="main">
+ <section class="page" id="admin-page">
+  <div class="row between"><h1>Адміністрування</h1><small>Демонстраційні дані</small></div>
+  <nav class="section-tabs" aria-label="Адміністрування"><button class="tab active" data-section="users">Користувачі</button><button class="tab" data-section="groups">Групи</button><button class="tab" disabled title="Поза межами макета">Модулі</button><button class="tab" disabled title="Поза межами макета">Налаштування</button></nav>
+  <div class="grid">
+   <aside class="card catalog"><div class="catalog-head"><h3 id="catalog-title">Облікові записи</h3><input id="search" aria-label="Пошук" placeholder="Знайти користувача"><div class="hint">Вибір іншого запису перевіряє незбережені правки.</div></div><div class="list scroll" id="catalog-list"></div></aside>
+   <article class="card editor">
+    <header class="edit-head"><div id="entity-header"></div><nav class="section-tabs" id="editor-tabs" aria-label="Вкладки редактора"></nav></header>
+    <div class="editor-body scroll" id="editor-body"></div>
+    <footer class="editor-footer"><div class="status" id="change-status" role="status" aria-live="polite"></div><div class="actions"><button id="cancel">Скасувати</button><button class="primary" id="save">✓ Зберегти</button></div></footer>
+   </article>
+  </div>
+ </section>
+ <section class="profile-wrap" id="profile-page" hidden style="display:none">
+  <h1>Мій профіль</h1>
+  <div class="card profile-card"><div class="row"><span class="avatar">O</span><div class="grow"><h2>operator</h2><small>@operator</small></div><span class="chip good">Активний</span></div><div style="margin-top:18px"><div class="kv"><span class="muted">Роль</span><span>Адміністратор платформи</span></div><div class="kv"><span class="muted">Робоче місце</span><span>Не вказано</span></div><div class="kv"><span class="muted">Групи доступу</span><span class="muted">Без груп</span></div></div></div>
+  <div class="card profile-card"><h2>Оформлення</h2><p class="hint">Виберіть бажану тему інтерфейсу.</p><div class="theme-grid" id="themes"></div></div>
+ </section>
+</main>
+</div>
+<dialog id="guard"><div class="row"><span class="warn" style="font-size:25px">⚠</span><h2>Незбережені зміни</h2></div><p id="guard-summary" style="margin-top:10px;color:var(--muted)"></p><div id="guard-breakdown" class="dialog-list"></div><div class="dialog-actions"><button class="ghost" id="stay">Залишитися</button><button class="danger" id="discard">Не зберігати</button><button class="primary" id="save-go">Зберегти та перейти</button></div></dialog>
+<dialog id="help"><h2 id="help-title"></h2><p id="help-text" style="margin-top:10px;color:var(--muted)"></p><small id="help-id"></small><div class="dialog-actions"><button onclick="document.getElementById('help').close()">Закрити</button></div></dialog>
+<div class="toast" id="toast" hidden role="status"></div>
+<script>
+'use strict';
+// Local demonstration only. No API, auth, persistence, or AdminCore runtime.
+const $=id=>document.getElementById(id);
+const clone=v=>JSON.parse(JSON.stringify(v));
+const users=[
+ {id:'demo',name:'Демонстраційний користувач',login:'demo',active:true,admin:false,place:'Навчальна лабораторія',contact:'',notes:'',groups:['Юзери'],perms:{notes:true,pview:true,pingest:false,pmanage:false,tview:true,tcreate:true,tmanage:false},vis:{report:'default',create:'default',own:'default'}},
+ {id:'operator',name:'operator',login:'operator',active:true,admin:true,place:'',contact:'',notes:'',groups:[],perms:{notes:false,pview:false,pingest:false,pmanage:false,tview:false,tcreate:false,tmanage:false},vis:{report:'default',create:'default',own:'default'}},
+ {id:'viewer',name:'viewer',login:'viewer',active:false,admin:false,place:'',contact:'',notes:'',groups:[],perms:{notes:false,pview:true,pingest:false,pmanage:false,tview:false,tcreate:false,tmanage:false},vis:{report:'default',create:'default',own:'default'}}
+];
+const groups=[{id:'users',name:'Юзери',color:'#8290a4',perms:{notes:true,pview:true,pingest:false,pmanage:false,tview:true,tcreate:true,tmanage:false}},{id:'operators',name:'Оператори',color:'#76b693',perms:{notes:false,pview:true,pingest:false,pmanage:true,tview:true,tcreate:false,tmanage:true}}];
+const meta=[
+ ['Notes','▧',[['notes','Доступ до модуля','notes.view','Читання й ведення доступних нотаток.']]],
+ ['Printer Monitoring','▣',[['pview','Перегляд принтерів','printers.view','Каталог, показники та поточний стан.'],['pingest','Передавання телеметрії (Collector)','printers.ingest','Службове право передавання телеметрії. Не потрібне звичайним користувачам.'],['pmanage','Керування принтерами','printers.manage','Реєстрація, експлуатаційний стан та історія.']]],
+ ['Task Manager','▤',[['tview','Перегляд заявок','tasks.view','Перегляд дозволених заявок.'],['tcreate','Створення заявок','tasks.create','Створення нової заявки з необов’язковими посиланнями.'],['tmanage','Обробка заявок','tasks.manage','Зміна статусу, пріоритету, відповідального та коментарів.']]]
+];
+const visMeta=[['report','Повідомлення з картки принтера','Printer Monitoring','Показує точку входу до форми заявки.'],['create','Нова заявка','Task Manager','Показує кнопку створення заявки.'],['own','Фільтр «Створені мною»','Task Manager','Показує окремий фільтр за автором.']];
+let section='users',entityId='demo',tab='permissions',page='admin',theme='dark',draft,baseline,pending=null,toastTimer;
+function current(){return (section==='users'?users:groups).find(x=>x.id===entityId)}
+function load(){baseline=clone(current());draft=clone(baseline)}
+load();
+// Demonstrate two pre-existing, unsaved changes spanning tabs.
+draft.perms.tmanage=true;draft.vis.create='hide';
+function eq(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+function differences(){
+ const countKeys=(a,b)=>Object.keys(a).filter(k=>!eq(a[k],b[k])).length;
+ const pc=countKeys(draft.perms,baseline.perms);
+ if(section==='groups')return {profile:Number(draft.name!==baseline.name)+Number(draft.color!==baseline.color),permissions:pc,visibility:0};
+ return {profile:['name','place','contact','notes','active','admin','groups'].filter(k=>!eq(draft[k],baseline[k])).length,permissions:pc,visibility:countKeys(draft.vis,baseline.vis)};
+}
+function total(){return Object.values(differences()).reduce((a,b)=>a+b,0)}
+function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+function button(text,fn,cls=''){const b=node('button',cls,text);b.type='button';b.addEventListener('click',fn);return b}
+function clear(n){n.replaceChildren()}
+function showToast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2200)}
+function refreshStatus(){
+ const c=differences(),n=total();
+ $('change-status').replaceChildren(node('span','dot '+(n?'warn':'good')),node('span',n?'warn':'good',n?'Незбережені зміни: '+n:'Усі зміни збережено'));
+ $('save').disabled=!n;$('cancel').disabled=!n;
+ document.querySelectorAll('#editor-tabs .tab').forEach(b=>{const key=b.dataset.tab;const mark=b.querySelector('.badge');if(mark){mark.textContent=c[key]||'';mark.hidden=!c[key]}})
+}
+function tabLabel(id){return {profile:section==='users'?'Профіль':'Налаштування',permissions:'Дозволи',visibility:'Видимість'}[id]}
+function guarded(action){
+ if(!total()){action();return}
+ pending=action;$('guard-summary').textContent='Ви змінили '+total()+' параметр(и) запису «'+baseline.name+'». Зберегти перед переходом?';
+ clear($('guard-breakdown'));Object.entries(differences()).filter(([,v])=>v).forEach(([k,v])=>{const r=node('div');r.append(node('span','',tabLabel(k)),node('strong','',String(v)));$('guard-breakdown').append(r)});
+ $('guard').showModal();
+}
+function persist(){Object.assign(current(),clone(draft));baseline=clone(draft);renderCatalog();renderHeader();refreshStatus();showToast('Зміни збережено · демонстрація')}
+function discard(){draft=clone(baseline);renderHeader();renderBody();refreshStatus()}
+$('stay').onclick=()=>{pending=null;$('guard').close()};
+$('guard').addEventListener('cancel',()=>pending=null);
+$('discard').onclick=()=>{discard();const a=pending;pending=null;$('guard').close();if(a)a()};
+$('save-go').onclick=()=>{persist();const a=pending;pending=null;$('guard').close();if(a)a()};
+$('save').onclick=persist;$('cancel').onclick=discard;
+function openSection(next){guarded(()=>{section=next;entityId=next==='users'?'demo':'users';tab='profile';load();$('search').value='';renderAdmin()})}
+function selectEntity(id){if(id===entityId)return;guarded(()=>{entityId=id;load();renderAdmin()})}
+function renderCatalog(){
+ $('catalog-title').textContent=section==='users'?'Облікові записи':'Групи доступу';
+ $('search').placeholder=section==='users'?'Знайти користувача':'Знайти групу';
+ const term=$('search').value.toLowerCase();clear($('catalog-list'));
+ (section==='users'?users:groups).filter(x=>(x.name+' '+(x.login||'')).toLowerCase().includes(term)).forEach(x=>{
+ const b=button('',()=>selectEntity(x.id),'entry'+(entityId===x.id?' active':''));
+ const avatar=node('span','avatar'+(x.active===false?' off':''),section==='users'?x.name.slice(0,2).toUpperCase():'●');
+ if(section==='groups')avatar.style.color=x.color;
+ const txt=node('div','grow');txt.append(node('div','entry-title',x.name),node('div','muted entry-sub',section==='users'?x.login+' · '+(x.admin?'Адміністратор':'Користувач'):'Група доступу'));
+ b.append(avatar,txt);if(x.active===false)b.append(node('span','state','Неактивний'));$('catalog-list').append(b);
+ });
+}
+function renderHeader(){
+ const header=node('div','row');const av=node('span','avatar',section==='users'?baseline.name.slice(0,2).toUpperCase():'●');if(section==='groups')av.style.color=baseline.color;
+ const txt=node('div','grow');txt.append(node('h2','',baseline.name),node('small','',section==='users'?'@'+baseline.login:'Група доступу'));header.append(av,txt);
+ if(section==='users')header.append(node('span','chip '+(baseline.active?'good':'danger'),baseline.active?'Активний':'Неактивний'));
+ $('entity-header').replaceChildren(header);clear($('editor-tabs'));
+ const tabs=section==='users'?['profile','permissions','visibility']:['profile','permissions'];
+ tabs.forEach(key=>{const b=button(tabLabel(key),()=>{if(tab===key)return;tab=key;renderHeader();renderBody();refreshStatus()},'tab'+(tab===key?' active':''));b.dataset.tab=key;const mark=node('span','badge','');mark.hidden=true;b.append(mark);$('editor-tabs').append(b)});
+}
+function field(label,key,multi=false){
+ const w=node('div','field'+(multi?' full':'')),l=node('label','',label),v=node(multi?'textarea':'input');
+ l.htmlFor='f-'+key;v.id=l.htmlFor;v.value=draft[key]||'';if(multi)v.rows=3;v.addEventListener('input',()=>{draft[key]=v.value;refreshStatus()});w.append(l,v);return w;
+}
+function check(label,value,onchange){const l=node('label','row');const cb=node('input');cb.type='checkbox';cb.checked=value;cb.onchange=()=>onchange(cb.checked);l.append(cb,node('span','',label));return l}
+function info(title,description,id=''){const b=button('ⓘ',()=>{$('help-title').textContent=title;$('help-text').textContent=description;$('help-id').textContent=id;$('help').showModal()},'info');b.title=description;b.setAttribute('aria-label','Пояснення: '+title);return b}
+function source(key){
+ if(section==='groups')return draft.perms[key]?'Надано групою':'Не надано';
+ const inherited=groups.filter(g=>draft.groups.includes(g.name)&&g.perms[key]).map(g=>g.name);
+ if(draft.admin)return 'Надано · адміністратор';
+ const a=[draft.perms[key]?'індивідуально':null,...inherited].filter(Boolean);
+ return a.length?'Надано · '+a.join(', '):'Не надано';
+}
+function renderBody(){
+ const body=$('editor-body');clear(body);body.scrollTop=0;
+ if(tab==='profile'){
+  const f=node('div','fields');
+  f.append(field(section==='users'?'Ім’я':'Назва групи','name'));
+  if(section==='users'){
+   f.append(field('Робоче місце','place'),field('Контакти','contact'),field('Примітки','notes',true));
+   const states=node('div','full row wrap');states.append(check('Обліковий запис активний',draft.active,v=>{draft.active=v;refreshStatus()}),check('Адміністратор платформи',draft.admin,v=>{draft.admin=v;refreshStatus()}));f.append(states);
+   body.append(f);const membership=node('div','section');membership.append(node('h3','section-title','Членство у групах'));
+   const roles=node('div','roles');draft.groups.forEach(name=>{const r=node('span','role');const d=node('span','dot');d.style.color=groups.find(g=>g.name===name)?.color||'#8290a4';r.append(d,node('span','',name),button('×',()=>{draft.groups=draft.groups.filter(g=>g!==name);renderBody();refreshStatus()}));roles.append(r)});
+   const pick=node('select');pick.style.width='auto';pick.setAttribute('aria-label','Додати групу');const first=node('option','','+ Додати групу');first.value='';pick.append(first);groups.filter(g=>!draft.groups.includes(g.name)).forEach(g=>{const o=node('option','',g.name);o.value=g.name;pick.append(o)});pick.onchange=()=>{if(pick.value){draft.groups.push(pick.value);draft.groups.sort();renderBody();refreshStatus()}};roles.append(pick);membership.append(roles);body.append(membership);
+  }else{const c=node('input');c.type='color';c.value=draft.color;c.oninput=()=>{draft.color=c.value;refreshStatus()};const wrap=node('div','field');wrap.append(node('label','','Колір групи'),c);f.append(wrap);body.append(f)}
+ }else if(tab==='permissions'){
+  meta.forEach(([name,ico,items])=>{const s=node('section','section');const head=node('div','section-title');head.append(node('span','module-icon',ico),node('h3','',name));s.append(head);
+   items.forEach(([key,label,id,desc])=>{const row=node('div','perm');const cb=node('input');cb.type='checkbox';cb.checked=!!draft.perms[key];cb.setAttribute('aria-label',label+' · прямий дозвіл');const content=node('div','grow');const title=node('div','perm-title');title.append(node('span','',label),info(label,desc,id));const src=node('div','source',source(key));const changed=node('span','badge','Змінено');changed.hidden=eq(draft.perms[key],baseline.perms[key]);title.append(changed);content.append(title,src);row.append(cb,content);s.append(row);
+    cb.onchange=()=>{draft.perms[key]=cb.checked;changed.hidden=eq(draft.perms[key],baseline.perms[key]);src.textContent=source(key);refreshStatus()};
+   });body.append(s);
+  });
+ }else{
+  body.append(node('p','hint','Право виконувати дію задається у вкладці «Дозволи». Видимість не надає права.'));
+  visMeta.forEach(([key,label,module,desc])=>{const row=node('div','visrow');const l=node('div');l.append(node('small','',module));const t=node('div','row');t.append(node('strong','',label),info(label,desc));l.append(t);const state=node('div','source');const mark=node('span','badge','Змінено');mark.hidden=eq(draft.vis[key],baseline.vis[key]);l.append(state,mark);const select=node('select');select.setAttribute('aria-label',label);[['default','За замовчуванням'],['show','Показувати'],['hide','Приховати']].forEach(([v,t])=>{const o=node('option','',t);o.value=v;select.append(o)});select.value=draft.vis[key];const upd=()=>{state.textContent=draft.vis[key]==='hide'?'Приховано в інтерфейсі':'Відображається за наявності права';mark.hidden=eq(draft.vis[key],baseline.vis[key])};upd();select.onchange=()=>{draft.vis[key]=select.value;upd();refreshStatus()};row.append(l,select);body.append(row)})
+ }
+}
+function renderAdmin(){
+ document.querySelectorAll('[data-section]').forEach(b=>b.classList.toggle('active',b.dataset.section===section));renderCatalog();renderHeader();renderBody();refreshStatus();
+}
+function renderThemes(){
+ clear($('themes'));[['light','Світла','☀'],['dark','Темна','☾']].forEach(([id,label,ico])=>{const b=button('',()=>{theme=id;document.documentElement.dataset.theme=theme;renderThemes()},'theme-choice'+(theme===id?' selected':''));b.setAttribute('aria-pressed',String(theme===id));
+ const mini=node('div','mini '+id);mini.innerHTML='<div class="mini-sidebar"><i></i><i class="active-mini"></i><i></i><i></i></div><div class="mini-main"><i style="width:58%"></i><div class="mini-panel"></div><div class="mini-panel"></div></div>';
+ const labelRow=node('div','row');labelRow.append(node('span','',ico),node('strong','grow',label));if(theme===id)labelRow.append(node('span','good','✓'));b.append(mini,labelRow);$('themes').append(b)});
+}
+function navigate(next){if(page===next)return;guarded(()=>{page=next;$('admin-page').style.display=next==='admin'?'grid':'none';$('profile-page').style.display=next==='profile'?'grid':'none';$('profile-page').hidden=next!=='profile';$('nav-admin').classList.toggle('active',next==='admin');$('nav-profile').classList.toggle('active',next==='profile');$('crumb').textContent=next==='admin'?'Керування / Адміністрування':'Обліковий запис / Мій профіль';if(next==='profile')renderThemes();else renderAdmin()})}
+$('search').oninput=renderCatalog;document.querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>{if(section!==b.dataset.section)openSection(b.dataset.section)});$('nav-admin').onclick=()=>navigate('admin');$('nav-profile').onclick=()=>navigate('profile');renderAdmin();renderThemes();
+</script>
+</body>
+</html>
