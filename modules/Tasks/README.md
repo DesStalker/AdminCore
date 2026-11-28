@@ -1,6 +1,6 @@
-# Task Manager 1.3.1
+# Task Manager 1.3.2
 
-Пакет `Tasks-1.3.1.acmod` містить власні Backend, Web Component, нативний Avalonia UI та SQL для окремої бази модуля. Збирання виконується з кореня репозиторію.
+Пакет `Tasks-1.3.2.acmod` містить власні Backend, Web Component, нативний Avalonia UI та SQL для окремої бази модуля. Збирання виконується з кореня репозиторію.
 
 ```powershell
 dotnet msbuild modules/Tasks/Tasks.Package.proj -t:Pack
