@@ -1,60 +1,73 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using static AdminCore.Desktop.Atelier;
 
 namespace AdminCore.Desktop;
 
-/// <summary>Keep the catalog in reach beside a long editor. Narrow windows use a single scrollable page.</summary>
+/// <summary>The editor always receives the finite space left by the shell. In compact mode the catalog can be opened above it.</summary>
 internal sealed class DirectoryEditor : Grid
 {
-    private readonly Control catalog, editor;
-    private readonly ScrollViewer catalogScroll = Scroller(), editorScroll = Scroller();
-    private readonly StackPanel stacked = new() { Spacing = 14 };
+    private readonly ScrollViewer catalog;
+    private readonly Control editor;
+    private readonly Button toggle;
     private readonly double breakpoint, fraction;
-    private bool? wide;
+    private bool? beside;
+    private bool expanded;
 
-    public DirectoryEditor(Control catalog, Control editor, double breakpoint, double fraction)
+    public DirectoryEditor(Control directory, Control editor, double breakpoint, double fraction, string prefix)
     {
-        this.catalog = catalog;
         this.editor = editor;
         this.breakpoint = breakpoint;
         this.fraction = fraction;
-        SizeChanged += (_, e) => ArrangeColumns(e.NewSize.Width >= this.breakpoint);
-        ArrangeColumns(false);
+        Margin = new Thickness(0, 8, 0, 0);
+        catalog = new ScrollViewer { Content = directory, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        toggle = Button("Каталог", prefix + "CatalogToggle", "list");
+        toggle.Click += (_, _) => { expanded = !expanded; SetCompactCatalog(); };
+        SizeChanged += (_, e) => ArrangeRegions(e.NewSize);
+        ArrangeRegions(default);
     }
 
-    private static ScrollViewer Scroller() => new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private static Border Pad(Control control) => new() { Padding = new Thickness(0, 12, 5, 6), Child = control };
-
-    private void ArrangeColumns(bool beside)
+    public void CloseCatalog()
     {
-        if (wide == beside) return;
-        wide = beside;
-        // Detach the same controls before moving them. Field values and open forms belong to those controls.
-        if (catalogScroll.Content is Border left) left.Child = null;
-        if (editorScroll.Content is Border right) right.Child = null;
-        catalogScroll.Content = null;
-        editorScroll.Content = null;
-        stacked.Children.Clear();
+        expanded = false;
+        if (beside == false) SetCompactCatalog();
+    }
+
+    private void SetCompactCatalog()
+    {
+        catalog.IsVisible = expanded;
+        toggle.Classes.Set("selected", expanded);
+        Avalonia.Automation.AutomationProperties.SetName(toggle, expanded ? "Згорнути каталог" : "Відкрити каталог");
+    }
+
+    private void ArrangeRegions(Size size)
+    {
+        bool wide = size.Width >= breakpoint;
+        if (!wide) catalog.MaxHeight = Math.Max(70, size.Height * .32);
+        if (beside == wide) return;
+        beside = wide;
         Children.Clear();
         ColumnDefinitions.Clear();
-        if (beside)
+        RowDefinitions.Clear();
+        if (wide)
         {
             ColumnDefinitions.Add(new ColumnDefinition(fraction, GridUnitType.Star));
             ColumnDefinitions.Add(new ColumnDefinition(1 - fraction, GridUnitType.Star));
-            ColumnSpacing = 14;
-            catalogScroll.Content = Pad(catalog);
-            editorScroll.Content = Pad(editor);
-            Atelier.Cell(this, catalogScroll, 0);
-            Atelier.Cell(this, editorScroll, 1);
+            ColumnSpacing = 12;
+            catalog.MaxHeight = double.PositiveInfinity;
+            catalog.IsVisible = true;
+            Cell(this, catalog, 0);
+            Cell(this, editor, 1);
         }
         else
         {
+            RowDefinitions = new RowDefinitions("Auto,Auto,*");
             ColumnSpacing = 0;
-            stacked.Children.Add(catalog);
-            stacked.Children.Add(editor);
-            editorScroll.Content = Pad(stacked);
-            Atelier.Cell(this, editorScroll, 0);
+            Cell(this, toggle, 0);
+            Cell(this, catalog, 0, 1);
+            Cell(this, editor, 0, 2);
+            SetCompactCatalog();
         }
     }
 }

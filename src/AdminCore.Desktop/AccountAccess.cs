@@ -41,7 +41,6 @@ internal sealed partial class AdminPanel
         }
         void Render()
         {
-            selected.IntersectWith(groups.Select(g => g.Id));
             chips.Children.Clear();
             foreach (var g in groups.Where(g => selected.Contains(g.Id)).OrderBy(g => g.Name))
             {
@@ -84,7 +83,8 @@ internal sealed partial class AdminPanel
                 var choose = Id(new ComboBox
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    ItemsSource = new[] { feature.DefaultVisible ? "Типово · показувати" : "Типово · приховувати", "Показувати", "Приховувати" },
+                    MinWidth = 182,
+                    ItemsSource = new[] { "За замовчуванням", "Показувати", "Приховати" },
                     SelectedIndex = overrides.TryGetValue(feature.Id, out var on) ? (on ? 1 : 2) : 0
                 }, "FeatureChoice-" + feature.Id);
                 AutomationProperties.SetName(choose, feature.DisplayName);
@@ -99,7 +99,7 @@ internal sealed partial class AdminPanel
                 var heading = Stack(3, WithHelp(Text(feature.DisplayName, 14, weight: FontWeight.SemiBold),
                     feature.DisplayName, description, "FeatureHelp-" + feature.Id, feature.Id));
                 heading.Children.Add(current);
-                form.Children.Add(new AdaptivePair(heading, choose, 382, 8, .53));
+                form.Children.Add(new AdaptivePair(heading, choose, 450, 8, .51));
             }
         }
         return form;

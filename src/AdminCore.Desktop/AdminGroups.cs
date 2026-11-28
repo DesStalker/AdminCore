@@ -79,19 +79,26 @@ internal sealed partial class AdminPanel
         return new GrantEditor(pane, choices, sources, assigned);
     }
 
-    private readonly StackPanel groupRows = Stack(4), groupEditor = Stack(10);
+    private readonly StackPanel groupRows = Stack(4);
+    private readonly Grid groupEditor = new();
     private readonly TextBox groupSearch = Input("GroupCatalogSearch", max: 80);
     private string? selectedGroup;
     private Control GroupsTab()
     {
-        var add = Command("Створити групу", "AdminGroupNew", "plus", () => { EditGroup(null); return Task.CompletedTask; }, "primary");
+        var add = Button("Створити групу", "AdminGroupNew", "plus", "primary");
+        add.Click += async (_, _) =>
+        {
+            if (!await ConfirmNavigationAsync()) return;
+            EditGroup(null);
+            groupDirectory?.CloseCatalog();
+        };
         groupSearch.Watermark = "Пошук груп";
         AutomationProperties.SetName(groupSearch, "Пошук груп у каталозі");
         groupSearch.TextChanged += (_, _) => RenderGroupRows();
         var directory = Card(Stack(10, Section("Групи доступу"), groupSearch, groupRows, Actions(add)), 14);
         directory.VerticalAlignment = VerticalAlignment.Top;
         EditGroup(groups.FirstOrDefault());
-        return new DirectoryEditor(directory, groupEditor, 700, .32);
+        return groupDirectory = new DirectoryEditor(directory, groupEditor, 675, .28, "AdminGroup");
     }
     private void RenderGroupRows()
     {
@@ -105,14 +112,24 @@ internal sealed partial class AdminPanel
             Cell(row, Stack(1, Text(g.Name, 13, weight: FontWeight.SemiBold), Text($"Учасники · {members}", 11, "muted")), 1);
             link.Content = row;
             link.Classes.Set("selected", selectedGroup == g.Id);
-            link.Click += (_, _) => EditGroup(g);
+            link.Click += async (_, _) =>
+            {
+                if (g.Id != selectedGroup)
+                {
+                    if (!await ConfirmNavigationAsync()) return;
+                    EditGroup(groups.FirstOrDefault(x => x.Id == g.Id));
+                }
+                groupDirectory?.CloseCatalog();
+            };
             groupRows.Children.Add(link);
         }
         if (groupRows.Children.Count == 0) groupRows.Children.Add(Text(groups.Length == 0 ? "Груп ще немає." : "Збігів немає", 13, "muted"));
     }
-    private void EditGroup(AccessGroup? group)
+    private void EditGroup(AccessGroup? group, int page = 0, string? result = null)
     {
         selectedGroup = group?.Id;
+        boundGroup = group;
+        groupForm = null;
         RenderGroupRows();
         groupEditor.Children.Clear();
         var name = Input("AdminGroupName", group?.Name, 80);
@@ -140,47 +157,60 @@ internal sealed partial class AdminPanel
             palette.Children.Add(swatch);
         }
         Preview();
-        groupEditor.Children.Add(Card(Stack(10, Section(group is null ? "Нова група" : "Налаштування групи"), preview, Rule(),
-            Field("Назва групи", name), new AdaptivePair(Field("Відтінок", palette), Field("Власний колір HEX", color), 460, 12, .63)), 15));
+        var general = Stack(9, Card(Stack(10, Section("Оформлення групи"), preview, Rule(),
+            Field("Назва групи", name), new AdaptivePair(Field("Відтінок", palette), Field("Власний колір HEX", color), 460, 12, .63)), 14));
         var grants = BuildGrants(group?.Permissions ?? [], "GroupGrant-", "Дозволи групи");
-        groupEditor.Children.Add(Card(grants.Layout, 15));
-        groupDirty = () => (name.Text ?? "") != (group?.Name ?? "") || !string.Equals(color.Text, group?.Color ?? "#852441", StringComparison.OrdinalIgnoreCase)
-            || !grants.Selected().SetEquals(group?.Permissions ?? []);
-        var save = Command("Зберегти групу", "AdminGroupSave", "check", async () =>
+        int FieldsChanged() => ((name.Text ?? "") == (group?.Name ?? "") ? 0 : 1) +
+            (string.Equals(color.Text, group?.Color ?? "#852441", StringComparison.OrdinalIgnoreCase) ? 0 : 1);
+        AdminEditSurface? surface = null;
+        async Task Reload()
+        {
+            groups = await session.GetAsync<AccessGroup[]>("api/admin/groups");
+            EditGroup(group is null ? null : groups.FirstOrDefault(x => x.Id == group.Id),
+                surface!.PageIndex, "Відновлено збережений стан");
+            updateMembership();
+        }
+        async Task Save()
         {
             string title = name.Text?.Trim() ?? "", hex = color.Text?.Trim().ToUpperInvariant() ?? "";
             if (title.Length == 0) throw new ArgumentException("Введіть назву групи.");
             if (!Regex.IsMatch(hex, "^#[0-9A-F]{6}$", RegexOptions.CultureInvariant)) throw new ArgumentException("Колір має містити # та шість шістнадцяткових цифр.");
             var reply = await session.SendAsync(group is null ? HttpMethod.Post : HttpMethod.Put, "api/admin/groups" + (group is null ? "" : "/" + group.Id),
                 JsonContent.Create(new { name = title, color = hex, permissions = grants.Selected(), revision = group?.Revision }));
-            string id = reply?.GetProperty("id").GetString() ?? throw new InvalidDataException("Сервер не підтвердив групу.");
-            groups = await session.GetAsync<AccessGroup[]>("api/admin/groups");
-            var saved = groups.Single(x => x.Id == id);
-            if (group is null) EditGroup(saved);
-            else { group = saved; name.Text = saved.Name; color.Text = saved.Color; RenderGroupRows(); }
+            var saved = reply?.Deserialize<AccessGroup>(Wire) ?? throw new InvalidDataException("Сервер не підтвердив групу.");
+            groups = groups.Where(g => g.Id != saved.Id).Append(saved).ToArray();
+            EditGroup(saved, surface!.PageIndex, "Зміни збережено");
             updateMembership();
-            Success(feedback, "Групу збережено.");
-        }, "primary");
-        Control actions;
+        }
         if (group is not null)
         {
             var remove = Command("Видалити групу", "AdminGroupDelete", "trash", async () =>
             {
-                if (!await ConfirmGroupDelete(group)) return;
+                if (!await ConfirmNavigationAsync()) return;
+                var target = groups.FirstOrDefault(g => g.Id == group.Id);
+                if (target is null || !await ConfirmGroupDelete(target)) return;
                 await session.SendAsync(HttpMethod.Delete, "api/admin/groups/" + group.Id, headers: new()
                 {
                     ["X-Confirm-Group"] = group.Id,
-                    ["X-Group-Revision"] = group.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ["X-Group-Revision"] = target.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 });
                 groups = await session.GetAsync<AccessGroup[]>("api/admin/groups");
                 EditGroup(groups.FirstOrDefault());
                 updateMembership();
                 Success(feedback, "Групу видалено.");
             }, "danger");
-            actions = PairedActions(save, remove);
+            general.Children.Add(Actions(remove));
         }
-        else actions = Actions(save);
-        groupEditor.Children.Add(actions);
+        var heading = group?.Name ?? "Нова група";
+        surface = new AdminEditSurface("AdminGroup", heading, Stack(1, Section(heading), Text("Група доступу", 12, "muted")),
+            [new("Profile", "Налаштування", general, FieldsChanged),
+             new("Permissions", "Дозволи", Card(grants.Layout, 14), () => GrantsChanged(grants.Selected(), group?.Permissions))],
+            page, Save, Reload, result);
+        name.TextChanged += (_, _) => surface.RefreshCounts();
+        color.TextChanged += (_, _) => surface.RefreshCounts();
+        foreach (var box in grants.Boxes.Values) box.IsCheckedChanged += (_, _) => surface.RefreshCounts();
+        groupForm = surface;
+        groupEditor.Children.Add(surface);
     }
     private async Task<bool> ConfirmGroupDelete(AccessGroup group)
     {
@@ -206,24 +236,26 @@ internal sealed partial class AdminPanel
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        if (!tabs.IsEnabled) return;
+        if (!tabs.IsEnabled || guardOpen || CurrentForm?.Busy == true) return;
         if (tabs.SelectedIndex == 2) { await ReloadModules(); return; }
         if (tabs.SelectedIndex == 3) { await refreshSettings(); return; }
-        var wanted = tabs.SelectedIndex;
+        var lastAccount = accountForm;
+        var lastGroup = groupForm;
         var groupLoad = session.GetAsync<AccessGroup[]>("api/admin/groups");
         var userLoad = session.GetAsync<UserProfile[]>("api/admin/users");
         var registry = session.GetAsync<Module[]>("api/admin/modules");
         await Task.WhenAll(groupLoad, userLoad, registry);
+        if (accountForm != lastAccount || groupForm != lastGroup || CurrentForm?.Busy == true || guardOpen) return;
         bool changed = !Same(groups, await groupLoad) || !Same(modules, await registry);
         groups = await groupLoad;
         modules = await registry;
-        var current = users.FirstOrDefault(u => u.Username == editing);
         users = await userLoad;
         var other = users.FirstOrDefault(u => u.Username == editing);
         Filter();
-        if (wanted == 0 && !accountDirty() && (changed || !Same(current, other))) Edit(other);
+        if (accountForm?.Count == 0 && (changed || !Same(boundAccount, other))) Edit(other, accountForm.PageIndex);
         else if (changed) updateMembership();
-        if (wanted == 1 && changed && !groupDirty()) EditGroup(groups.FirstOrDefault(x => x.Id == selectedGroup));
+        var activeGroup = groups.FirstOrDefault(x => x.Id == selectedGroup);
+        if ((changed || !Same(boundGroup, activeGroup)) && groupForm?.Count == 0) EditGroup(activeGroup, groupForm.PageIndex);
         else if (changed) RenderGroupRows();
         static bool Same<T>(T left, T right) => JsonSerializer.Serialize(left) == JsonSerializer.Serialize(right);
     }
