@@ -14,7 +14,10 @@ def run(server, evidence):
         page=browser.new_page(viewport={"width":1190,"height":790})
         page.goto(server)
         page.get_by_label("Ім’я користувача").fill(os.environ["ADMINCORE_TEST_USERNAME"])
-        page.get_by_label("Пароль",exact=True).fill(os.environ["ADMINCORE_TEST_PASSWORD"])
+        try:
+            page.get_by_label("Пароль",exact=True).fill(os.environ["ADMINCORE_TEST_PASSWORD"])
+        except Exception:
+            raise RuntimeError("Cannot populate the password field") from None
         page.get_by_role("button",name="Увійти").click()
         tasks=page.get_by_role("button",name="Task Manager",exact=True)
         notes=page.get_by_role("button",name="Notes",exact=True)

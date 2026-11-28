@@ -17,7 +17,10 @@ def verify(origin, evidence):
     def open_profile(page):
         account = cfg["demo"]
         page.get_by_label("Ім’я користувача").fill(account["login"])
-        page.get_by_label("Пароль", exact=True).fill(account["password"])
+        try:
+            page.get_by_label("Пароль", exact=True).fill(account["password"])
+        except Exception:
+            raise RuntimeError("Cannot populate the password field") from None
         page.get_by_role("button", name="Увійти").click()
         page.get_by_role("button", name="Профіль і налаштування").click()
         expect(page.get_by_role("radiogroup", name="Тема оформлення")).to_be_visible()
