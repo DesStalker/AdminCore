@@ -32,6 +32,54 @@ function select(values:Record<string,string>, chosen:string) {
   const node=el("select"); for(const [value,name] of Object.entries(values)) node.add(new Option(name,value));
   node.value=chosen; return node;
 }
+function assigneeField(select: HTMLSelectElement) {
+  select.className = "staff-select";
+  select.setAttribute("aria-label", "Відповідальний");
+  if (CSS.supports("appearance", "base-select"))
+    return { field: field("Відповідальний", select), redraw: () => {} };
+
+  // Older native pickers cannot wrap options. Use a disclosure with native radios on those engines.
+  const details = el("details", "", "staff-fallback");
+  const summary = el("summary");
+  const choices = el("fieldset");
+  choices.append(el("legend", "Відповідальний"));
+  details.append(summary, choices);
+  function showSelected() {
+    summary.textContent = select.selectedOptions[0]?.text ?? "Не призначено";
+    summary.setAttribute("aria-label", "Відповідальний · " + summary.textContent);
+  }
+  function redraw() {
+    showSelected();
+    if (choices.dataset.version !== select.dataset.choices) {
+      choices.replaceChildren(el("legend", "Відповідальний"));
+      for (const option of select.options) {
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "task-assignee";
+        radio.value = option.value;
+        radio.onchange = () => {
+          select.value = radio.value;
+          showSelected();
+          select.dispatchEvent(new Event("change"));
+        };
+        radio.onclick = e => { if (e.detail) { details.open = false; summary.focus(); } };
+        const row = el("label");
+        row.append(radio, el("span", option.text));
+        choices.append(row);
+      }
+      choices.dataset.version = select.dataset.choices;
+    }
+    for (const radio of choices.querySelectorAll("input")) radio.checked = radio.value === select.value;
+  }
+  details.onkeydown = e => {
+    if (details.open && (e.key === "Escape" || (e.key === "Enter" && e.target instanceof HTMLInputElement))) {
+      e.preventDefault();
+      details.open = false;
+      summary.focus();
+    }
+  };
+  return {field: group("staff-field", el("span","Відповідальний"), details), redraw};
+}
 function badge(key:string, values:Record<string,string>) {
   const node=el("span","","badge "+key), icon=el("span",symbols[key]??"•","symbol");
   icon.setAttribute("aria-hidden","true"); node.append(icon,document.createTextNode(values[key]??key)); return node;
@@ -80,6 +128,18 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .new{color:light-dark(#315b83,#afd1fc);background:light-dark(#edf3fa,#2c3848)}.in_progress{color:light-dark(#795000,#f4cb79);background:light-dark(#fcf1d8,#463b26)}.completed{color:light-dark(#2c6652,#9ed9bc);background:light-dark(#e8f4ec,#293e35)}.high{color:light-dark(#962e49,#ffadc1)}.normal,.low{color:var(--secondary)}
 .empty,.pages{padding:18px;color:var(--secondary)}.columns{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(190px,.85fr);gap:12px}.prose{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}dl{display:grid;gap:3px}dt{font-size:.76rem}dd{overflow-wrap:anywhere;margin-bottom:7px;font-size:.91rem}dd:last-child{margin-bottom:0}
 .edit-row,.picker{display:flex;align-items:end;flex-wrap:wrap;gap:9px}.edit-row label,.picker label{flex:1 1 130px}.comment-box{border-top:1px solid var(--line);padding-top:11px;gap:7px}.draft{color:var(--wine)}
+.staff-select, .staff-select::picker(select){appearance:base-select}
+.staff-select{white-space:normal;overflow-wrap:anywhere;align-items:center;gap:8px}
+.staff-select::picker(select){width:anchor-size(width);max-width:calc(100vw - 24px);max-height:45vh;overflow:auto;background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:6px}
+.staff-select option{white-space:normal;overflow-wrap:anywhere;padding:7px 9px}
+.staff-select option:is(:focus,:hover){background:var(--ac-soft);color:inherit}
+.staff-field{flex:1 1 130px;min-width:0}.staff-field>span{font-size:.78rem;font-weight:650;color:var(--secondary)}
+.staff-fallback{margin-top:4px;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+.staff-fallback summary,.staff-fallback label span{overflow-wrap:anywhere}
+.staff-fallback summary,.staff-fallback label{cursor:pointer}
+.staff-fallback fieldset{margin:7px 0 0;padding:0;max-height:40vh;overflow:auto;min-width:0;border:0}
+.staff-fallback legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.staff-fallback label{display:flex;align-items:start;gap:7px;padding:6px 0}.staff-fallback input{flex:none;width:auto}
 .timeline{list-style:none;padding-left:2px;display:grid}.event{position:relative;margin-left:4px;padding:0 0 16px 17px;border-left:1px solid var(--line);display:grid;gap:3px}.event::before{content:"";position:absolute;top:6px;left:-4px;width:7px;height:7px;background:var(--secondary);border:1px solid var(--paper);border-radius:50%}.event.comment::before{background:var(--wine)}.event:last-child{padding-bottom:0;border-left-color:transparent}.event strong{font-size:.87rem}.event.comment p{background:var(--wash);border-radius:5px;padding:8px 10px;margin-top:3px}
 .return-head{display:flex;align-items:center;gap:8px}
 .draft-badge{position:relative;padding:3px 7px;border-radius:4px;color:light-dark(#795000,#f4cb79);background:light-dark(#fcf1d8,#463b26);font-size:.77rem;font-weight:650}
@@ -93,7 +153,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .chips{display:flex;flex-wrap:wrap;gap:5px}.chip{display:inline-flex;align-items:center;gap:5px;background:var(--wash);padding:4px 7px;border-radius:5px;font-size:.83rem;border:1px solid var(--line)}.chip button{padding:0 4px;border:0;background:transparent}
 .success{color:var(--ac-good,#286246)}.success:empty,.chips:empty{display:none}
 @container(max-width:750px){.owner{display:none}th.identity{width:52%}.columns{grid-template-columns:minmax(0,1.6fr) minmax(155px,.8fr)}.surface{padding:13px}}
-@container(max-width:550px){.columns{display:flex;flex-direction:column}.filters{grid-template-columns:1fr 1fr;gap:8px}.filters label:first-child{grid-column:1/-1}.tools{padding:7px;gap:4px}.tab,button{padding:6px 8px}table,tbody{display:block}thead{display:none}tbody tr{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:9px 10px}tbody td{padding:0}.identity{grid-column:1/-1}.surface{padding:12px}.head{align-items:start}.edit-row label{flex:1 1 115px}}
+@container(max-width:550px){.columns{display:flex;flex-direction:column}.filters{grid-template-columns:1fr 1fr;gap:8px}.filters label:first-child{grid-column:1/-1}.tools{padding:7px;gap:4px}.tab,button{padding:6px 8px}table,tbody{display:block}thead{display:none}tbody tr{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:9px 10px}tbody td{padding:0}.identity{grid-column:1/-1}.surface{padding:12px}.head{align-items:start}.edit-row{display:grid;grid-template-columns:minmax(0,1fr)}.edit-row>button{justify-self:start}}
 
 .mention-editor{min-height:8.2em;max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;line-height:1.85;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:inherit;cursor:text;caret-color:var(--wine)}
 .mention-editor:focus{border-color:var(--wine);outline:2px solid color-mix(in srgb,var(--wine) 19%,transparent);outline-offset:1px}
@@ -346,6 +406,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const status=choiceGroup("Статус","edit-status",statuses,"new",()=>sync());
     const priority=choiceGroup("Пріоритет","edit-priority",priorities,"normal",()=>sync());
     const who=el("select"),comment=el("textarea");
+    const assignee = assigneeField(who);
     comment.rows=2;comment.maxLength=4000;comment.value=draft.comment;
     const note=el("small","","draft");
     const sync=()=>{
@@ -377,7 +438,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     if(canManage){
       const update=this.action("Зберегти зміни",()=>save("update"),"primary");
       const send=this.action("Додати коментар",()=>save("comment"));
-      main.append(section("Обробка заявки",group("edit-choices",status.box,priority.box),group("edit-row",field("Відповідальний",who),update),
+      main.append(section("Обробка заявки",group("edit-choices",status.box,priority.box),group("edit-row",assignee.field,update),
         group("comment-box",field("Коментар",comment),group("submit",send,note,msg))));
     }
     main.append(events);
@@ -415,7 +476,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         if(t.assignee&&!options[t.assignee])options[t.assignee]=t.assignee;
         const signature=JSON.stringify(options);
         if(who.dataset.choices!==signature){who.replaceChildren(...Object.entries(options).map(([v,n])=>new Option(n,v)));who.dataset.choices=signature;}
-        status.value=draft.status??t.status;priority.value=draft.priority??t.priority;who.value=draft.assignee??t.assignee??"";sync();
+        status.value=draft.status??t.status;priority.value=draft.priority??t.priority;who.value=draft.assignee??t.assignee??"";assignee.redraw();sync();
       }
       if(first)this.body.append(columns);
     };
