@@ -45,7 +45,17 @@ internal sealed partial class TicketPanel
 
     private void CreateForm()
     {
-        int view=Start("Нова заявка",Back());
+        const string help="Введені дані доступні після повернення зі списку заявок. Вихід із модуля або закриття клієнта видалить чернетку.";
+        var badge=new Border { Child=new TextBlock { Text="Чернетка", Foreground=amber, FontSize=12, FontWeight=FontWeight.SemiBold },
+            Background=amberFill, CornerRadius=new CornerRadius(4), Padding=new Thickness(7,3),
+            Focusable=true, VerticalAlignment=VerticalAlignment.Center };
+        Identify(badge,"TasksDraftBadge");
+        AutomationProperties.SetName(badge,"Чернетка");
+        AutomationProperties.SetHelpText(badge,help);
+        ToolTip.SetTip(badge,help);
+        badge.GotFocus+=(_,_)=>ToolTip.SetIsOpen(badge,true);
+        badge.LostFocus+=(_,_)=>ToolTip.SetIsOpen(badge,false);
+        int view=Start("Нова заявка",Back(),badge);
         onAccessChanged=()=>{if(!client.Can("tasks.create"))return List();CreateForm();return Task.CompletedTask;};
         var editor=new MentionEditor(draft,ReferenceChip);
         Identify(editor,"TasksDescription");
@@ -57,11 +67,9 @@ internal sealed partial class TicketPanel
             PlacementAnchor=PopupAnchor.BottomLeft,PlacementGravity=PopupGravity.BottomRight,ShouldUseOverlayLayer=true,
             IsLightDismissEnabled=false,Child=Surface(scroll,4) };
         Identify(scroll,"TasksMentionMenu");
-        var hint=Muted("");
-        AutomationProperties.SetLiveSetting(hint,AutomationLiveSetting.Polite);
         void Sync(){
             draft=editor.Document;
-            hint.Text=draft.Text.Length>0||draftPriority!="normal"?"Чернетка у відкритому модулі":"";
+            badge.IsVisible=HasCreateDraft;
         }
         var options=new List<(Button Row,Action Invoke)>(); int serial=0,cursor=0,categoryStart=-1,reopened=-1;
         (int Start,int End,string Query)? MentionAt(MentionEditor box)=>MentionAtCaret(box,reopened);
@@ -179,7 +187,7 @@ internal sealed partial class TicketPanel
         },true);
         form.Children.Add(Field("Опис заявки",editor));
         form.Children.Add(Muted("Введіть @ в описі, щоб додати посилання на об’єкт."));
-        form.Children.Add(popup);form.Children.Add(Field("Пріоритет",levels.View));form.Children.Add(Row(submit,hint));
+        form.Children.Add(popup);form.Children.Add(Field("Пріоритет",levels.View));form.Children.Add(Row(submit));
         Sync();Dispatcher.UIThread.Post(()=>editor.Focus());
     }
 

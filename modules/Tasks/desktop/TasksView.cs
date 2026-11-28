@@ -18,7 +18,7 @@ public sealed class TasksView : IDesktopModule
     public Control CreateView(IModuleClient client) => new TicketPanel(client);
 }
 
-internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
+internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView, IModuleDraftState
 {
     private sealed record Option(string Value, string Label) { public override string ToString() => Label; }
     private sealed record Created(long Id);
@@ -38,6 +38,9 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
     private MentionDocument draft = MentionDocument.Empty;
     private int draftCaret;
     private string draftPriority = "normal";
+    private bool HasCreateDraft => draft.Text.Length > 0 || draftPriority != "normal";
+    public bool HasUnsavedDraft => HasCreateDraft || edits.Values.Any(edit =>
+        edit.Status != null || edit.Priority != null || edit.Assignee != null || edit.Comment.Length > 0);
     private Func<CancellationToken,Task> refresh = _ => Task.CompletedTask;
     private Func<Task> onAccessChanged = () => Task.CompletedTask;
     private (bool Create,bool Manage,bool ShowCreate,bool ShowAuthored) visibleRights;
@@ -154,7 +157,7 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView
 
     private async Task List()
     {
-        var create=Action(draft.Text.Length>0||draftPriority!="normal"?"Продовжити чернетку":"Нова заявка","TasksNew",
+        var create=Action(HasCreateDraft?"Продовжити чернетку":"Нова заявка","TasksNew",
             ()=>{ CreateForm(); return Task.CompletedTask; },true);
         int view=Start("Список заявок");
         var search=new TextBox { Text=queryText,Watermark="Номер, опис або ім’я",Width=224,MaxLength=160 };

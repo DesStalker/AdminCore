@@ -82,6 +82,8 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}th{
 .edit-row,.picker{display:flex;align-items:end;flex-wrap:wrap;gap:9px}.edit-row label,.picker label{flex:1 1 130px}.comment-box{border-top:1px solid var(--line);padding-top:11px;gap:7px}.draft{color:var(--wine)}
 .timeline{list-style:none;padding-left:2px;display:grid}.event{position:relative;margin-left:4px;padding:0 0 16px 17px;border-left:1px solid var(--line);display:grid;gap:3px}.event::before{content:"";position:absolute;top:6px;left:-4px;width:7px;height:7px;background:var(--secondary);border:1px solid var(--paper);border-radius:50%}.event.comment::before{background:var(--wine)}.event:last-child{padding-bottom:0;border-left-color:transparent}.event strong{font-size:.87rem}.event.comment p{background:var(--wash);border-radius:5px;padding:8px 10px;margin-top:3px}
 .return-head{display:flex;align-items:center;gap:8px}
+.draft-badge{position:relative;padding:3px 7px;border-radius:4px;color:light-dark(#795000,#f4cb79);background:light-dark(#fcf1d8,#463b26);font-size:.77rem;font-weight:650}
+.draft-badge:is(:hover,:focus-visible)::after{content:attr(aria-description);position:absolute;z-index:3;top:calc(100% + 5px);inset-inline-end:0;width:min(220px,60vw);padding:8px 11px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font-size:.78rem;font-weight:400;box-shadow:0 2px 8px #0002}
 .choice-group{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.choice-group legend{font-size:.79rem;font-weight:650;color:var(--secondary);padding:0 0 5px}
 .choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:5px 10px;border:1px solid color-mix(in srgb,currentColor 36%,var(--paper));border-radius:6px;cursor:pointer;font-size:.85rem;background:var(--paper);white-space:nowrap}.choice input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}.choice:has(:checked){background:color-mix(in srgb,currentColor 12%,var(--paper));box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor;font-weight:700}.choice:has(:checked)::after{content:"✓";font-size:.72rem}.choice:has(:focus-visible){outline:2px solid var(--wine);outline-offset:3px}.choice:hover{background:color-mix(in srgb,currentColor 8%,var(--paper))}
 .low{color:light-dark(#2d6c45,#9bdab0)}.normal{color:light-dark(#79500b,#f1c778)}.filters .primary{align-self:end;justify-self:start;min-height:35px}.filters:has(.primary){grid-template-columns:minmax(145px,1.5fr) repeat(2,minmax(80px,1fr)) auto}
@@ -110,6 +112,14 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
   private filters={status:"", priority:"", query:"", scope:"all"};
   private createDraft:MentionDraft & {priority:string}={runs:[],priority:"normal"};
   private edits=new Map<number,EditDraft>();
+  private get hasCreateDraft() {
+    return this.createDraft.priority!=="normal" || this.createDraft.runs.some(run=>typeof run!=="string" || run.length>0);
+  }
+  private updateDraftState() {
+    const dirty=this.hasCreateDraft || [...this.edits.values()].some(draft=>
+      draft.status!==undefined||draft.priority!==undefined||draft.assignee!==undefined||draft.comment.length>0);
+    this.dispatchEvent(new CustomEvent("admincore-draft",{detail:{dirty},bubbles:true,composed:true}));
+  }
 
   private accessState="";
   private refreshView:()=>void=()=>this.list();
@@ -131,7 +141,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     } else this.list();
   }
   disconnectedCallback() { this.removeEventListener("admincore-access",this.accessChanged); ++this.generation; }
-  private start() { this.message.textContent=""; this.body.replaceChildren(); this.reload=async()=>{}; return ++this.generation; }
+  private start() { this.message.textContent=""; this.body.replaceChildren(); this.reload=async()=>{}; this.updateDraftState(); return ++this.generation; }
   private report(e:unknown) { this.message.textContent=e instanceof Error?e.message:String(e); }
   private action(title:string, execute:()=>void|Promise<void>, cls="") {
     const b=el("button",title,cls); b.type="button";
@@ -152,7 +162,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const priority=select({"":"Усі пріоритети",...priorities},options.priority);
     const filters=group("filters",field("Пошук",query),field("Статус",status),field("Пріоритет",priority));
     if(this.client.can("tasks.create")&&this.client.isFeatureVisible("tasks.create-entry"))
-      filters.append(this.action((this.createDraft.runs.length||this.createDraft.priority!=="normal")?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
+      filters.append(this.action(this.hasCreateDraft?"Продовжити чернетку":"Нова заявка",()=>this.form(),"primary plus"));
     const tabs=group("scope");
     const count=el("small","","count"); count.setAttribute("aria-live","polite");
     const tools=group("tools",tabs,count);
@@ -220,7 +230,8 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     const picker=el("div","","suggest"); picker.id="task-matches"; picker.hidden=true;
     picker.setAttribute("role","listbox");picker.setAttribute("aria-label","Доступні об’єкти");
     editor.setAttribute("aria-controls",picker.id);editor.setAttribute("aria-autocomplete","list");
-    const hint=el("small","","draft");hint.setAttribute("aria-live","polite");
+    const hint=el("span","Чернетка","draft-badge");hint.tabIndex=0;
+    hint.setAttribute("aria-description","Введені дані доступні після повернення зі списку заявок. Вихід із модуля, закриття або перезавантаження сторінки видалить чернетку.");
     let choices:(()=>void)[]=[], cursor=0, serial=0, pending:ReturnType<typeof setTimeout>|undefined;
     let active:{start:number;end:number;query:string}|null=null, category:Category|undefined, categoryStart=-1;
     const place=()=>{
@@ -234,7 +245,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       picker.style.top=above?"auto":(y-root.top+line+3)+"px";
       picker.style.bottom=above?(parent.clientHeight-(y-root.top)+2)+"px":"auto";
     };
-    const sync=()=>{hint.textContent=draft.runs.length||draft.priority!=="normal"?"Чернетка у відкритому модулі":"";};
+    const sync=()=>{hint.hidden=!this.hasCreateDraft;this.updateDraftState();};
     const close=()=>{
       clearTimeout(pending); ++serial; active=null; choices=[]; picker.hidden=true;
       editor.removeAttribute("aria-activedescendant"); picker.replaceChildren();
@@ -313,10 +324,11 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       const payload=project(draft.runs);sync();if(!payload.description.trim()){editor.focus();throw new Error("Введіть опис заявки.");}
       const made=await this.client.invoke<{id:number}>("create",{description:payload.description,priority:draft.priority,references:payload.references.map(identity),mentions:payload.mentions});
       this.createDraft={runs:[],priority:"normal"};
+      this.updateDraftState();
       if(page===this.generation)await this.detail(made.id);
     },"primary");
-    const form=group("surface form",group("mention-area",el("div","Опис заявки","mention-caption"),editor,help,picker),levels.box,group("submit",submit,hint));
-    this.body.append(group("return-head",this.back(),el("h2","Нова заявка")),form);rich.focus();
+    const form=group("surface form",group("mention-area",el("div","Опис заявки","mention-caption"),editor,help,picker),levels.box,group("submit",submit));
+    this.body.append(group("return-head",this.back(),el("h2","Нова заявка"),hint),form);rich.focus();
   }
 
   private async detail(id:number) {
@@ -343,6 +355,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
       draft.assignee=who.value===(ticket.assignee??"")?undefined:who.value;
       draft.comment=comment.value;
       note.textContent=draft.status!==undefined||draft.priority!==undefined||draft.assignee!==undefined||draft.comment?"Є незбережені зміни":"";
+      this.updateDraftState();
     };
     who.onchange=comment.oninput=sync;
     const save=async(kind:"update"|"comment")=>{
@@ -357,6 +370,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
           if(priority.value===p)delete draft.priority;
           if(who.value===a)delete draft.assignee;
         }else if(comment.value===body){comment.value="";draft.comment="";}
+        this.updateDraftState();
         if(page===this.generation){msg.textContent=kind==="update"?"Зміни збережено.":"Коментар додано.";await load();}
       }finally{writing=false;}
     };

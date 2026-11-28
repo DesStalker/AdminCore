@@ -75,6 +75,10 @@ internal sealed class MentionPresenter(MentionEditor editor, Func<InlineReferenc
     {
         public TextRun? GetTextRun(int index)
         {
+            // A drawable has only a rectangle. With no following run, Avalonia 11.3
+            // resolves its terminal text position to that rectangle's leading edge.
+            // End the paragraph explicitly so the layout owns a trailing caret stop.
+            if (index == text.Length && chips[^1].Span.End == index) return new TextEndOfParagraph();
             if (index >= text.Length) return null;
             int end = text.Length;
             foreach (var (run, chip) in chips)
