@@ -16,6 +16,6 @@
     <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/Printers.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
     <Copy SourceFiles="obj/web/printers.js" DestinationFolder="$(Stage)/web" />
     <Copy SourceFiles="database/init.sql;database/from-2.0.0.sql;database/from-2.0.1.sql;database/from-2.2.0.sql" DestinationFolder="$(Stage)/database" />
-    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Printers-2.3.0.acmod" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Printers-2.3.1.acmod" Overwrite="true" />
   </Target>
 </Project>
