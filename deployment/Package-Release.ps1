@@ -36,7 +36,7 @@ try {
     $names=@($serverFile,$desktopFile,$toolsFile)+$packages+@($kit)
     $sums=foreach($name in $names){
         $contents=tar -tf "$output/$name"
-        if($contents -match '(?i)(^|/)(credentials\.txt|(?:oci|local)-(admin|user|collector|db)\.xml|backup\.agekey|cluster\.sql|\.env|[^/]+\.(age|pem|dump))$'){
+        if($contents -match '(?i)(^|[\\/])(credentials\.txt|test-admin\.xml|qa-vm\.json|qa-runner-answer\d+\.xml|[^/\\]+\.credential\.xml|(?:oci|local)-(admin|user|collector|db)\.xml|backup\.agekey|cluster\.sql|\.env|[^/\\]+\.(age|pem|dump|pfx|vhdx?|avhdx?|iso|vmrs|vmcx))$'){
             throw "Private file found in $name"
         }
         '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath "$output/$name").Hash.ToLowerInvariant(),$name

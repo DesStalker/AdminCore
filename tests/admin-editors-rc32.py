@@ -2,6 +2,7 @@
 import argparse
 import configparser
 import json
+import os
 from pathlib import Path
 import secrets
 from urllib.parse import urlsplit
@@ -12,9 +13,12 @@ from playwright.sync_api import expect, sync_playwright
 
 def verify(origin, evidence):
     assert urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
-    config = configparser.ConfigParser(interpolation=None)
-    config.read_string("[connection]\n" + Path("credentials.txt").read_text(encoding="utf-8-sig"))
-    operator = config["operator"]
+    if "ADMINCORE_QA_LOGIN" in os.environ:
+        operator = {"login": os.environ["ADMINCORE_QA_LOGIN"], "password": os.environ["ADMINCORE_QA_PASSWORD"]}
+    else:
+        config = configparser.ConfigParser(interpolation=None)
+        config.read_string("[connection]\n" + Path("credentials.txt").read_text(encoding="utf-8-sig"))
+        operator = config["operator"]
     http = requests.Session()
     http.headers["X-AdminCore-Api"] = "2"
 

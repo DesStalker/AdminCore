@@ -1,0 +1,243 @@
+"""Real Chromium / disposable AdminCore PostgreSQL acceptance for RC.3.3.
+
+Supply ADMINCORE_QA_LOGIN and ADMINCORE_QA_PASSWORD for the loopback QA server.
+"""
+import argparse
+import json
+import os
+import secrets
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import requests
+from playwright.sync_api import expect, sync_playwright
+
+
+def verify(origin, evidence):
+    assert urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
+    evidence.mkdir(exist_ok=True, parents=True)
+    login, password = os.environ["ADMINCORE_QA_LOGIN"], os.environ["ADMINCORE_QA_PASSWORD"]
+    http = requests.Session()
+    http.headers["X-AdminCore-Api"] = "2"
+
+    def api(method, path, data=None):
+        r = http.request(method, origin + "/api/" + path, json=data, timeout=12, allow_redirects=False)
+        assert r.ok, (method, path, r.status_code)
+        return r.json() if r.content else None
+
+    http.headers["Authorization"] = "Bearer " + api("POST", "auth/login", {"username": login, "password": password})["token"]
+    suffix = secrets.token_hex(3)
+    username = "polish-" + suffix
+    group = api("POST", "admin/groups", {"name": "Координатори · " + suffix, "color": "#336fa0",
+                                        "permissions": ["tasks.view", "tasks.create"]})
+    api("POST", "admin/users", {"username": username, "password": secrets.token_urlsafe(24),
+        "displayName": "Олена Бондар", "groupIds": [group["id"]], "permissions": ["tasks.view", "tasks.create"]})
+
+    def saved():
+        return next(p for p in api("GET", "admin/users") if p["username"] == username)
+
+    measurements = []
+    try:
+        with sync_playwright() as w:
+            browser = w.chromium.launch(headless=True)
+            page = browser.new_page(viewport={"width": 1366, "height": 820}, color_scheme="light")
+            errors = []
+            page.on("pageerror", lambda e: errors.append(type(e).__name__))
+            page.goto(origin)
+            page.get_by_label("Ім’я користувача").fill(login)
+            try: page.get_by_label("Пароль", exact=True).fill(password)
+            except Exception: raise RuntimeError("Failed to enter disposable QA credential") from None
+            page.get_by_role("button", name="Увійти", exact=True).click()
+            expect(page.locator(".connection")).to_be_visible()
+            form = page.locator(".user-form")
+            guard = page.get_by_role("dialog", name="Незбережені зміни")
+
+            def nav(key):
+                link = page.locator(f'[data-view="{key}"]')
+                if not link.is_visible(): page.get_by_role("button", name="Меню", exact=True).click()
+                link.click()
+
+            def open_user():
+                nav("@users")
+                page.get_by_label("Пошук користувачів").fill(username)
+                page.locator(".user-row").filter(has_text=username).click()
+                expect(form.locator("h2")).to_have_text("Олена Бондар")
+
+            def tab(index): form.locator(".tab").nth(index).click()
+            def count(n): expect(form.locator(".edit-state")).to_have_attribute("data-count", str(n))
+            def take(name): page.screenshot(path=evidence / name, animations="disabled")
+            def row(id): return form.locator(f'.toggle-row:has([data-permission="{id}"])')
+            def save(): form.locator('button[type="submit"]').click()
+            def discard(): form.get_by_role("button", name="Скасувати зміни", exact=True).click()
+
+            nav("@profile")
+            for width, height in [(1366,820), (800,700), (390,625)]:
+                page.set_viewport_size({"width":width, "height":height})
+                expect(page.get_by_role("radiogroup", name="Тема оформлення")).to_be_visible()
+                boxes = [page.locator(s).bounding_box() for s in
+                    (".workspace", ".page-head", ".profile-stack", ".profile", ".appearance-section")]
+                centers = [round(b["x"] + b["width"]/2, 2) for b in boxes]
+                assert max(centers) - min(centers) <= 1 and boxes[2]["width"] <= 780
+                measurements.append({"viewport":[width,height], "centers":centers})
+                if width == 1366: take("web-profile-centered.png")
+            page.set_viewport_size({"width":1366,"height":820})
+            open_user()
+            tab(1)
+            create = row("tasks.create")
+            permit = create.get_by_role("checkbox")
+            count(0); permit.uncheck(); count(1)
+            expect(create.locator(".change-marker")).to_be_visible()
+            expect(create.locator(".grant-origin")).to_contain_text("Індивідуально")
+            expect(create.locator(".grant-projection")).to_contain_text("Доступ є · " + group["name"])
+            expect(create.locator(".change-transition")).to_contain_text("Буде відкликано")
+            assert "tasks.create" in saved()["permissions"]
+            create.scroll_into_view_if_needed()
+            take("web-inherited-permission.png")
+            nav("@groups")
+            expect(guard.locator("details")).not_to_have_attribute("open", "")
+            expect(guard.get_by_role("button", name="Залишитися")).to_be_focused()
+            take("web-guard-collapsed.png")
+            guard.locator("summary").focus(); page.keyboard.press("Enter")
+            expect(guard.locator(".guard-change")).to_have_count(1)
+            expect(guard.locator(".guard-change")).to_contain_text("Після збереження · Доступ є · " + group["name"])
+            page.keyboard.press("Escape"); count(1)
+            permit.check(); count(0)
+            expect(create.locator(".change-marker")).to_be_hidden()
+            expect(create.locator(".grant-projection")).to_be_hidden()
+            tab(0)
+            form.get_by_role("button",name="Вилучити з групи " + group["name"]).click()
+            expect(form.locator("fieldset[data-changed]")).to_contain_text("Без груп")
+            tab(1); permit.uncheck(); count(2)
+            expect(create.locator(".grant-projection")).to_contain_text("Доступу немає")
+            save(); count(0)
+            assert "tasks.create" not in saved()["effectivePermissions"] and not saved()["groupIds"]
+            permit.check(); count(1)
+            expect(create.locator(".change-marker")).to_contain_text("Буде надано")
+            save(); count(0)
+            assert "tasks.create" in saved()["permissions"]
+            nav("@profile")
+            page.get_by_role("radio",name="Темна",exact=True).check()
+            open_user()
+            tab(0)
+            form.get_by_label("Адміністратор платформи",exact=True).check()
+            form.get_by_label("Контакти",exact=True).fill("Внутрішній 314")
+            form.get_by_label("Примітки",exact=True).fill("Погодити графік")
+            secret = secrets.token_urlsafe(28)
+            form.get_by_label("Новий пароль (за потреби)",exact=True).fill(secret)
+            tab(1)
+            row("tasks.view").get_by_role("checkbox").uncheck()
+            expect(permit).to_be_checked()
+            expect(row("tasks.view").locator(".grant-projection")).to_contain_text("Доступ є · Адміністратор")
+            for p in ("tasks.manage", "printers.view", "printers.manage", "printers.ingest", "notes.use"):
+                row(p).get_by_role("checkbox").check()
+            tab(2)
+            feature = form.locator('[data-feature="tasks.create-entry"]')
+            feature.select_option("hide"); feature.select_option("default")
+            expect(form.locator(".feature-row[data-changed]")).to_have_count(0)
+            feature.select_option("hide")
+            count(11)
+            nav("@groups")
+            expect(guard.locator(".guard-details")).not_to_have_attribute("open","")
+            guard.locator("summary").click()
+            expect(guard.locator(".guard-change")).to_have_count(11)
+            expect(guard.locator(".guard-change-list")).to_contain_text("Чинний пароль → Новий пароль задано")
+            assert secret not in guard.inner_html() and password not in guard.inner_html()
+            take("web-guard-expanded-dark.png")
+            page.set_viewport_size({"width":360, "height":490})
+            assert guard.locator(".guard-change-list").evaluate("e=>e.scrollHeight>e.clientHeight")
+            guard.locator(".guard-change-list").evaluate("e=>e.scrollTop=e.scrollHeight")
+            expect(guard.get_by_role("button",name="Зберегти та перейти")).to_be_in_viewport()
+            b = guard.bounding_box()
+            assert b["x"] >= 0 and b["x"]+b["width"] <= 360 and b["y"] >= 0 and b["y"]+b["height"] <= 491
+            take("web-guard-narrow-dark.png")
+            guard.get_by_role("button",name="Залишитися").click()
+            page.set_viewport_size({"width":1366,"height":820})
+            recent = saved()
+            api("PUT", "admin/users/" + username, {"contact":"Оновлено адміністратором","revision":recent["revision"]})
+            nav("@groups"); guard.get_by_role("button",name="Зберегти та перейти").click()
+            expect(form.get_by_role("alert")).to_contain_text("Профіль змінився"); count(11)
+            tab(0)
+            assert form.get_by_label("Новий пароль (за потреби)",exact=True).input_value() == secret
+            discard(); count(0)
+            expect(form.get_by_label("Контакти",exact=True)).to_have_value("Оновлено адміністратором")
+            expect(form.get_by_label("Новий пароль (за потреби)",exact=True)).to_have_value("")
+            form.get_by_label("Контакти",exact=True).fill("Не застосовувати")
+            nav("@groups"); guard.get_by_role("button",name="Не зберігати").click()
+            assert saved()["contact"] == "Оновлено адміністратором"
+            page.get_by_label("Пошук груп").fill(group["name"])
+            page.locator(".access-group-row").filter(has_text=group["name"]).click()
+            form.get_by_label("Назва групи").fill("Координатори зміни · " + suffix)
+            form.get_by_role("button", name="Бордо",exact=True).click()
+            tab(1); row("tasks.create").get_by_role("checkbox").uncheck(); count(3)
+            nav("@profile"); guard.locator("summary").click()
+            expect(guard.locator(".guard-change")).to_have_count(3)
+            expect(guard.locator(".guard-change-list")).to_contain_text("Налаштування групи")
+            expect(guard.locator(".guard-change-list")).to_contain_text("Створення заявок")
+            guard.get_by_role("button",name="Зберегти та перейти").click()
+            expect(page.get_by_role("radiogroup", name="Тема оформлення")).to_be_visible()
+            confirmed_group = next(g for g in api("GET","admin/groups") if g["id"] == group["id"])
+            assert confirmed_group["permissions"] == ["tasks.view"] and confirmed_group["color"] == "#983754"
+
+            # Vary the catalog only in this browser's response. Parallel guest tests keep their live modules.
+            def unavailable(route):
+                real = route.fetch()
+                catalog = real.json()
+                next(m for m in catalog if m["id"] == "notes")["enabled"] = False
+                next(m for m in catalog if m["id"] == "printers")["available"] = False
+                route.fulfill(response=real, json=catalog)
+            page.route("**/api/admin/modules", unavailable)
+            open_user(); tab(1)
+            row("notes.use").get_by_role("checkbox").check()
+            expect(row("notes.use").locator(".grant-projection")).to_contain_text("Доступу немає · Модуль вимкнено")
+            row("printers.view").get_by_role("checkbox").check()
+            expect(row("printers.view").locator(".grant-projection")).to_contain_text("Доступу немає · Модуль недоступний")
+            page.unroute("**/api/admin/modules", unavailable)
+            discard(); count(0)
+
+            # Keep the committed insert, emulate an older server's empty 201 and one failed readback.
+            pending_login = "readback-" + suffix
+            posts, blocked_reads = [], []
+            def partial_readback(route):
+                if route.request.method == "POST":
+                    real = route.fetch()
+                    assert real.ok
+                    posts.append(real.status)
+                    route.fulfill(status=201, headers={"Content-Length":"0"}, body="")
+                elif posts and not blocked_reads:
+                    blocked_reads.append(True)
+                    route.fulfill(status=503, json={"error":"Тимчасово немає відповіді"})
+                else:
+                    route.continue_()
+            page.route("**/api/admin/users", partial_readback)
+            form.page.get_by_role("button",name="Створити користувача",exact=True).click()
+            form.get_by_label("Логін",exact=True).fill(pending_login)
+            form.get_by_label("Пароль",exact=True).fill(secrets.token_urlsafe(24))
+            save()
+            expect(form.get_by_role("alert")).to_contain_text("Обліковий запис створено")
+            count(0)
+            expect(form.get_by_label("Пароль",exact=True)).to_have_value("")
+            assert len([u for u in api("GET","admin/users") if u["username"] == pending_login]) == 1
+            form.get_by_role("button",name="Оновити стан").click()
+            expect(form.locator("h2")).to_have_text(pending_login)
+            count(0)
+            assert len(posts) == len(blocked_reads) == 1
+            page.unroute("**/api/admin/users", partial_readback)
+            assert not errors, errors
+            browser.close()
+    finally:
+        current = next(g for g in api("GET","admin/groups") if g["id"] == group["id"])
+        deleted = http.delete(origin+"/api/admin/groups/"+group["id"], headers={
+            "X-Confirm-Group":group["id"], "X-Group-Revision":str(current["revision"])},timeout=12)
+        assert deleted.status_code == 204
+        api("POST","auth/logout")
+        http.close()
+    print(json.dumps(measurements, ensure_ascii=False))
+    print("PASS authenticated Web, direct/inherited/admin grants, row and detail diffs, revert, conflict, three navigation actions, profile geometry, dark/light and narrow dialogs. Tested committed create with simulated failed readback and retry without duplicate POST. Offline catalog states verified with controlled browser responses.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin")
+    parser.add_argument("--evidence", required=True, type=Path)
+    args = parser.parse_args()
+    verify(args.origin.rstrip("/"), args.evidence)
