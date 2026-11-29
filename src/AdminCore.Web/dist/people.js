@@ -37,10 +37,11 @@ function identity(p) {
 }
 export async function accountsPanel(body, request) {
     body.classList.add("admin-editor-page");
-    const [users, modules, groups] = await Promise.all([
+    const [users, modules, groups, policy] = await Promise.all([
         request("/api/admin/users").then((r) => r.json()),
         request("/api/admin/modules").then((r) => r.json()),
         request("/api/admin/groups").then((r) => r.json()),
+        request("/api/admin/access").then((r) => r.json()),
     ]);
     const layout = element("div", "", "people-layout"), directory = element("section", "", "directory"), form = element("form", "", "user-form surface");
     const toolbar = element("div", "", "section-bar");
@@ -62,6 +63,7 @@ export async function accountsPanel(body, request) {
     body.replaceChildren(toolbar, layout);
     let selected;
     let editor;
+    let updateAccessPreview;
     let sequence = 0;
     async function switchTo(username) {
         if (username === selected || !await editor.confirmLeave())
@@ -222,7 +224,7 @@ export async function accountsPanel(body, request) {
         }
         function allowed(mod, id, draft) {
             return mod.enabled && mod.available && (draft ? active.checked : !!user?.active) && (Boolean(draft ? admin.checked : user?.isAdmin)
-                || Boolean(hasPermission(mod.permission, draft) && hasPermission(id, draft)));
+                || (!policy.restricted && Boolean(hasPermission(mod.permission, draft) && hasPermission(id, draft))));
         }
         function accessLabel(mod, id, draft) {
             const names = accessGroups.filter(g => (draft ? assigned : initialGroups).has(g.id) && g.permissions.includes(id)).map(g => g.name);
@@ -230,6 +232,8 @@ export async function accountsPanel(body, request) {
                 names.unshift("Індивідуально");
             if (draft ? admin.checked : user?.isAdmin)
                 names.unshift("Адміністратор");
+            else if (policy.restricted)
+                names.unshift("Користувацький доступ тимчасово обмежено");
             if (user && !(draft ? active.checked : user.active))
                 names.unshift("Обліковий запис неактивний");
             if (!mod.enabled)
@@ -242,6 +246,7 @@ export async function accountsPanel(body, request) {
             for (const preview of previews)
                 preview();
         }
+        updateAccessPreview = showSources;
         admin.addEventListener("change", showSources);
         active.addEventListener("change", showSources);
         for (const g of modules.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
@@ -259,9 +264,7 @@ export async function accountsPanel(body, request) {
                     row.classList.add("grant-base");
                 grants.set(perm, f);
                 const copy = row.querySelector(".row-copy");
-                const confirmed = accessLabel(g, perm, false);
-                const source = element("small", confirmed, "grant-origin");
-                source.classList.toggle("effective", allowed(g, perm, false));
+                const source = element("small", "", "grant-origin");
                 const projection = element("small", "", "grant-projection");
                 const proposed = () => "Після збереження · " + accessLabel(g, perm, true);
                 copy.append(source);
@@ -269,12 +272,14 @@ export async function accountsPanel(body, request) {
                     const direct = grantDifference(savedDirect.has(perm), f.checked);
                     if (direct)
                         return { before: "Прямий дозвіл: " + direct.before, after: direct.after,
-                            context: "Підтверджено · " + confirmed + ". " + proposed() };
+                            context: "Підтверджено · " + accessLabel(g, perm, false) + ". " + proposed() };
                 }, true);
                 copy.append(projection);
                 previews.push(() => {
+                    const confirmed = accessLabel(g, perm, false);
                     const changed = accessLabel(g, perm, true) !== confirmed || savedDirect.has(perm) !== f.checked;
                     source.textContent = changed ? "Підтверджено · " + confirmed : confirmed;
+                    source.classList.toggle("effective", allowed(g, perm, false));
                     projection.hidden = !changed;
                     if (changed)
                         projection.textContent = proposed();
@@ -316,8 +321,9 @@ export async function accountsPanel(body, request) {
                 };
                 previews.push(() => {
                     const state = (draft) => !mod.enabled ? "Модуль вимкнено" : !mod.available ? "Модуль недоступний" :
-                        !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
-                            ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
+                        policy.restricted && !(draft ? admin.checked : user?.isAdmin) ? "Користувацький доступ тимчасово обмежено" :
+                            !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
+                                ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
                     const confirmed = state(false), proposed = state(true);
                     preview.textContent = confirmed === proposed ? confirmed : "Підтверджено · " + confirmed + ". Після збереження · " + proposed;
                 });
@@ -389,15 +395,19 @@ export async function accountsPanel(body, request) {
     }
     async function readCatalog() {
         const generation = ++sequence;
-        const [fresh, roles, catalog] = await Promise.all([
+        const [fresh, roles, catalog, access] = await Promise.all([
             request("/api/admin/users").then(r => r.json()), request("/api/admin/groups").then(r => r.json()),
-            request("/api/admin/modules").then(r => r.json()),
+            request("/api/admin/modules").then(r => r.json()), request("/api/admin/access").then(r => r.json()),
         ]);
         if (!body.isConnected || generation !== sequence)
             return false;
         users.splice(0, users.length, ...fresh);
         groups.splice(0, groups.length, ...roles);
         modules.splice(0, modules.length, ...catalog);
+        if (policy.restricted !== access.restricted) {
+            policy.restricted = access.restricted;
+            updateAccessPreview();
+        }
         drawList();
         return true;
     }

@@ -35,6 +35,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
     private UserProfile[] users = [];
     private Module[] modules = [];
     private AccessGroup[] groups = [];
+    private bool ordinaryAccessRestricted;
     private Func<Task> refreshSettings = () => Task.CompletedTask;
     private Action updateMembership = () => { };
     private string? editing;
@@ -60,6 +61,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         groups = await groupLoad;
         modules = await moduleLoad;
         users = await usersLoad;
+        ordinaryAccessRestricted = (await accessLoad)?.Restricted == true;
         AddTab("Користувачі", "AdminUsersTab", "users", PeopleTab());
         AddTab("Групи", "AdminGroupsTab", "shield", GroupsTab());
         AddTab("Модулі", "AdminModulesTab", "module", modulesList);
@@ -253,7 +255,9 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                     if (draft ? direct.Contains(key) : user?.Permissions.Contains(key) == true) sources.Insert(0, "індивідуально");
                     if (draft ? isAdmin.IsChecked == true : user?.IsAdmin == true) sources.Add("адміністратор");
                     bool has = draft ? Has(key) : Had(key), hasModule = draft ? Has(mod.Permission) : Had(mod.Permission);
+                    bool admin = draft ? isAdmin.IsChecked == true : user?.IsAdmin == true;
                     string access = !(draft ? enabled.IsChecked == true : user?.Active == true) ? "Недоступно · обліковий запис неактивний" :
+                        ordinaryAccessRestricted && !admin ? "Тимчасово обмежено доступ користувачів" :
                         !mod.Enabled || !mod.Available ? "Модуль недоступний" :
                         has && hasModule ? "Надано" : has ? "Потрібен доступ до модуля" : "Не надано";
                     if (!draft && user is null) return "Не надано";
@@ -274,6 +278,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                     if (!featureRows.TryGetValue(f.Id, out var line)) continue;
                     string Visibility(bool draft) => !mod.Enabled || !mod.Available ? "Модуль недоступний" :
                         !(draft ? enabled.IsChecked == true : user?.Active != false) ? "Обліковий запис неактивний" :
+                        ordinaryAccessRestricted && !(draft ? isAdmin.IsChecked == true : user?.IsAdmin == true) ? "Тимчасово обмежено доступ користувачів" :
                         !(draft ? Has(mod.Permission) && Has(f.Permission) : Had(mod.Permission) && Had(f.Permission)) ? "Недоступно без дозволу" :
                         (draft ? preferences : originalPreferences).GetValueOrDefault(f.Id, f.DefaultVisible) ? "Видно в інтерфейсі" : "Приховано в інтерфейсі";
                     var before = Visibility(false);
@@ -537,6 +542,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                 if (cleanName) field.Text = name;
                 if (mode is null) return;
                 access = mode;
+                SetOrdinaryAccess(mode);
                 if (cleanAccess) toggle.IsChecked = mode.Restricted;
                 state.Text = mode.Restricted ? "Поточний режим · лише адміністратори" : "Поточний режим · звичайний доступ";
             };
@@ -550,6 +556,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                 }));
                 var actual = await session.GetAsync<Access>("api/admin/access");
                 access = actual;
+                SetOrdinaryAccess(actual);
                 toggle.IsChecked = actual.Restricted;
                 state.Text = actual.Restricted ? "Поточний режим · лише адміністратори" : "Поточний режим · звичайний доступ";
                 Success(feedback, "Режим доступу оновлено.");
@@ -557,5 +564,13 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         }
         settings.Children.Add(Card(restriction));
         return settings;
+    }
+
+    private void SetOrdinaryAccess(Access? policy)
+    {
+        bool restricted = policy?.Restricted == true;
+        if (ordinaryAccessRestricted == restricted) return;
+        ordinaryAccessRestricted = restricted;
+        updateMembership();
     }
 }

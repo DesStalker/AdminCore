@@ -257,12 +257,14 @@ internal sealed partial class AdminPanel
         var groupLoad = session.GetAsync<AccessGroup[]>("api/admin/groups");
         var userLoad = session.GetAsync<UserProfile[]>("api/admin/users");
         var registry = session.GetAsync<Module[]>("api/admin/modules");
-        await Task.WhenAll(groupLoad, userLoad, registry);
+        var accessLoad = ReadAccess();
+        await Task.WhenAll(groupLoad, userLoad, registry, accessLoad);
         if (accountForm != lastAccount || groupForm != lastGroup || CurrentForm is { Busy: true } or { AwaitingRead: true } || guardOpen) return;
         bool changed = !Same(groups, await groupLoad) || !Same(modules, await registry);
         groups = await groupLoad;
         modules = await registry;
         users = await userLoad;
+        SetOrdinaryAccess(await accessLoad);
         var other = users.FirstOrDefault(u => u.Username == editing);
         Filter();
         if (accountForm?.Count == 0 && (changed || !Same(boundAccount, other))) Edit(other, accountForm.PageIndex);

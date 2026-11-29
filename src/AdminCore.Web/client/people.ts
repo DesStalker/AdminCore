@@ -83,11 +83,12 @@ function identity(p?: Profile) {
 }
 export async function accountsPanel(body: HTMLElement, request: Requester): Promise<AdminEditor> {
   body.classList.add("admin-editor-page");
-  const [users, modules, groups]: [Profile[], ModuleInfo[], AccessGroup[]] =
+  const [users, modules, groups, policy]: [Profile[], ModuleInfo[], AccessGroup[], {restricted:boolean}] =
     await Promise.all([
       request("/api/admin/users").then((r) => r.json()),
       request("/api/admin/modules").then((r) => r.json()),
       request("/api/admin/groups").then((r) => r.json()),
+      request("/api/admin/access").then((r) => r.json()),
     ]);
   const layout = element("div", "", "people-layout"),
     directory = element("section", "", "directory"),
@@ -116,6 +117,7 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
   body.replaceChildren(toolbar, layout);
   let selected: string | undefined;
   let editor: RecordEditor;
+  let updateAccessPreview: () => void;
   let sequence = 0;
   async function switchTo(username?: string) {
     if (username === selected || !await editor.confirmLeave()) return;
@@ -304,12 +306,13 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
     }
     function allowed(mod: ModuleInfo, id: string, draft: boolean) {
       return mod.enabled && mod.available && (draft ? active.checked : !!user?.active) && (Boolean(draft ? admin.checked : user?.isAdmin)
-        || Boolean(hasPermission(mod.permission, draft) && hasPermission(id, draft)));
+        || (!policy.restricted && Boolean(hasPermission(mod.permission, draft) && hasPermission(id, draft))));
     }
     function accessLabel(mod: ModuleInfo, id: string, draft: boolean) {
       const names = accessGroups.filter(g => (draft ? assigned : initialGroups).has(g.id) && g.permissions.includes(id)).map(g => g.name);
       if (draft ? grants.get(id)?.checked : savedDirect.has(id)) names.unshift("Індивідуально");
       if (draft ? admin.checked : user?.isAdmin) names.unshift("Адміністратор");
+      else if (policy.restricted) names.unshift("Користувацький доступ тимчасово обмежено");
       if (user && !(draft ? active.checked : user.active)) names.unshift("Обліковий запис неактивний");
       if (!mod.enabled) names.unshift("Модуль вимкнено");
       else if (!mod.available) names.unshift("Модуль недоступний");
@@ -318,6 +321,7 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
     function showSources() {
       for (const preview of previews) preview();
     }
+    updateAccessPreview = showSources;
     admin.addEventListener("change", showSources);
     active.addEventListener("change", showSources);
     for (const g of modules.sort((a, b) =>
@@ -342,21 +346,21 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
         if (base) row.classList.add("grant-base");
         grants.set(perm, f);
         const copy = row.querySelector<HTMLElement>(".row-copy")!;
-        const confirmed = accessLabel(g, perm, false);
-        const source = element("small", confirmed, "grant-origin");
-        source.classList.toggle("effective", allowed(g, perm, false));
+        const source = element("small", "", "grant-origin");
         const projection = element("small", "", "grant-projection");
         const proposed = () => "Після збереження · " + accessLabel(g, perm, true);
         copy.append(source);
         changes.watch(1, g.name + " · " + title, row, copy, () => {
           const direct = grantDifference(savedDirect.has(perm), f.checked);
           if (direct) return {before: "Прямий дозвіл: " + direct.before, after: direct.after,
-            context: "Підтверджено · " + confirmed + ". " + proposed()};
+            context: "Підтверджено · " + accessLabel(g, perm, false) + ". " + proposed()};
         }, true);
         copy.append(projection);
         previews.push(() => {
+          const confirmed = accessLabel(g, perm, false);
           const changed = accessLabel(g, perm, true) !== confirmed || savedDirect.has(perm) !== f.checked;
           source.textContent = changed ? "Підтверджено · " + confirmed : confirmed;
+          source.classList.toggle("effective", allowed(g, perm, false));
           projection.hidden = !changed;
           if (changed) projection.textContent = proposed();
         });
@@ -397,6 +401,7 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
         };
         previews.push(() => {
           const state = (draft: boolean) => !mod.enabled ? "Модуль вимкнено" : !mod.available ? "Модуль недоступний" :
+            policy.restricted && !(draft ? admin.checked : user?.isAdmin) ? "Користувацький доступ тимчасово обмежено" :
             !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
             ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
           const confirmed = state(false), proposed = state(true);
@@ -468,14 +473,18 @@ export async function accountsPanel(body: HTMLElement, request: Requester): Prom
 
   async function readCatalog() {
     const generation = ++sequence;
-    const [fresh, roles, catalog]: [Profile[], AccessGroup[], ModuleInfo[]] = await Promise.all([
+    const [fresh, roles, catalog, access]: [Profile[], AccessGroup[], ModuleInfo[], {restricted:boolean}] = await Promise.all([
       request("/api/admin/users").then(r => r.json()), request("/api/admin/groups").then(r => r.json()),
-      request("/api/admin/modules").then(r => r.json()),
+      request("/api/admin/modules").then(r => r.json()), request("/api/admin/access").then(r => r.json()),
     ]);
     if (!body.isConnected || generation !== sequence) return false;
     users.splice(0,users.length,...fresh);
     groups.splice(0,groups.length,...roles);
     modules.splice(0,modules.length,...catalog);
+    if (policy.restricted !== access.restricted) {
+      policy.restricted = access.restricted;
+      updateAccessPreview();
+    }
     drawList();
     return true;
   }
