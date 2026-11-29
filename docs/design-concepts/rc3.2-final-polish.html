@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AdminCore — RC.3.2 final polish concepts</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#1d1a20;color:#f0e9ef;font:14px/1.5 system-ui,"Segoe UI",sans-serif;color-scheme:dark}main{max-width:760px;margin:0 auto;padding:26px 18px;display:grid;gap:18px}h1,h2,h3,p{margin:0}h1{font-size:22px}h2{font-size:18px}h3{font-size:15px}small,.muted{color:#b6aab5;font-size:12px}.concept{font-size:12px;color:#e3b96e}.panel{background:#211e24;border:1px solid #49414b;border-radius:11px;padding:16px;display:grid;gap:12px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1;min-width:0}.between{justify-content:space-between}.warn{color:#e3b96e}.good{color:#83c69e}.danger{color:#ec8998}.line{border:0;border-top:1px solid #504650;margin:0}.permission{background:#28242c;border:1px solid #28242c;border-radius:7px;padding:10px;display:grid;gap:5px}.permission.changed{background:#322b27;border-color:#b78f4f}.source{padding-left:27px;font-size:12px}.permission label{display:flex;align-items:center;gap:9px;flex:1;cursor:pointer}input{accent-color:#873a56;width:17px;height:17px;margin:0}button{font:inherit;color:inherit;cursor:pointer;border:1px solid #59464f;background:#28242c;border-radius:7px;padding:8px 12px;min-height:36px;white-space:normal}button.primary{background:#eca0ba;color:#371822;border-color:#eca0ba;font-weight:650}button.ghost{background:transparent;border-color:transparent}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #eca0ba;outline-offset:2px}.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.dialog{background:#28242c;border:1px solid #504650;border-radius:14px;padding:20px;display:grid;gap:16px}.warning-icon{width:42px;height:42px;border-radius:10px;background:#4a3c30;color:#e3b96e;display:grid;place-items:center;font-size:25px;flex:none}details{background:#302b33;border-radius:8px;padding:12px}summary{cursor:pointer;color:#d0c4ce}details .detail{padding:12px 0 0;border-top:1px solid #504650;margin-top:10px;display:grid;gap:3px}details .detail:first-of-type{margin-top:10px}figure{margin:0}svg{width:100%;height:auto;display:block}figcaption{color:#b6aab5;font-size:12px;text-align:center;margin-top:6px}.comparison{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:480px){main{padding:16px 10px}.panel,.dialog{padding:12px}.comparison{grid-template-columns:1fr}.actions button{flex:1}}
+</style>
+</head>
+<body>
+<main>
+<header><p class="concept">ПОГОДЖЕНІ КОНЦЕПЦІЇ · НЕ РОБОЧИЙ КЛІЄНТ</p><h1>RC.3.2 — завершальні виправлення</h1><p class="muted">Демонстраційні дані. Не копіювати HTML/CSS/JS або пропорції буквально. Виробничі правила доступу та погоджені вимоги мають пріоритет.</p></header>
+<section class="panel">
+<div class="row between"><h3>▣ Printer Monitoring</h3><span id="module-count" class="warn"></span></div>
+<div id="permissions"></div>
+<hr class="line">
+<div class="row"><span id="status" class="grow"></span><button id="cancel">Скасувати</button><button id="save" class="primary">Зберегти</button></div>
+<small>Позначка «Змінено» та попередній/запропонований стан зникають після підтвердження або скасування. Тут моделюються лише прямі дозволи без групового успадкування.</small>
+</section>
+<section class="panel">
+<h3>Діалог при глобальному переході</h3>
+<div class="dialog">
+<div class="row"><div class="warning-icon">⚠</div><div class="grow"><h2>Незбережені зміни</h2><small>Демонстраційний користувач</small></div></div>
+<p>Ви змінили 2 параметри. Зберегти зміни перед переходом?</p>
+<details><summary>Переглянути зміни · <span class="warn">2</span></summary>
+<div class="detail"><b>Дозволи</b><small>Передавання телеметрії</small><span class="warn">Не надано → Буде надано</span></div>
+<div class="detail"><b>Видимість</b><small>Кнопка нової заявки</small><span class="warn">За замовчуванням → Приховати</span></div>
+</details>
+<div class="actions"><button class="ghost" data-action="Залишитися в редакторі">Залишитися</button><button class="danger" data-action="Відкинути правки та перейти">Не зберігати</button><button class="primary" data-action="Зберегти правки та перейти після успіху">Зберегти та перейти</button></div>
+<p id="dialog-result" class="muted" aria-live="polite"></p>
+</div>
+<small>Окремий ілюстративний сценарій з двома змінами. Кнопки тут тільки описують дію. Деталі згорнуті за замовчуванням. Не показувати значення паролів або інших секретів.</small>
+</section>
+<section class="panel">
+<h3>Профіль — центрування відносно робочої області</h3>
+<div class="comparison">
+<figure><svg viewBox="0 0 260 165" aria-label="Поточне зміщення"><rect width="260" height="165" rx="6" fill="#1d1a20"/><rect width="43" height="165" rx="4" fill="#302b33"/><rect x="43" width="217" height="18" fill="#29252d"/><path d="M151.5 20 V157" stroke="#8c818e" stroke-dasharray="4 4"/><rect x="67" y="34" width="101" height="68" rx="4" fill="#302b33" stroke="#665b67"/><rect x="67" y="109" width="101" height="32" rx="4" fill="#302b33" stroke="#665b67"/><rect x="74" y="117" width="38" height="16" rx="3" fill="#e7dfe4"/><rect x="118" y="117" width="38" height="16" rx="3" fill="#513040"/><path d="M118 27 H149 M143 22 L149 27 L143 32" fill="none" stroke="#e98a96" stroke-width="1.5"/></svg><figcaption>Поточне зміщення</figcaption></figure>
+<figure><svg viewBox="0 0 260 165" aria-label="Правильне центрування"><rect width="260" height="165" rx="6" fill="#1d1a20"/><rect width="43" height="165" rx="4" fill="#302b33"/><rect x="43" width="217" height="18" fill="#29252d"/><path d="M151.5 20 V157" stroke="#8c818e" stroke-dasharray="4 4"/><rect x="101" y="34" width="101" height="68" rx="4" fill="#302b33" stroke="#665b67"/><rect x="101" y="109" width="101" height="32" rx="4" fill="#302b33" stroke="#665b67"/><rect x="108" y="117" width="38" height="16" rx="3" fill="#e7dfe4"/><rect x="152" y="117" width="38" height="16" rx="3" fill="#513040"/></svg><figcaption>Правильне центрування</figcaption></figure>
+</div>
+<small>Обмежена ширина, спільна вісь заголовка, картки профілю та оформлення. Центр обчислюється відносно доступного workspace, не всього вікна.</small>
+</section>
+<section class="panel">
+<h3>Вимоги до реальної реалізації</h3>
+<p>Відрізняти підтверджені сервером дані від локальних правок. Показувати зміни у Profile, Permissions, Visibility та Groups; враховувати успадковані права, фактичний доступ та джерела. Не оголошувати доступ відкликаним, якщо він залишиться через групу або адміністративний статус. Не виводити секретні значення. Зберегти нерухому панель та попередження перед глобальною навігацією; у разі помилки зберегти правки і не переходити. Desktop dialog має відповідати стилю Web, але залишатися нативним. Не змінювати бізнес-логіку, не починати RC.4.</p>
+</section>
+</main>
+<script>
+"use strict";
+const names=["Перегляд принтерів","Передавання телеметрії (Collector)","Керування принтерами"];
+let saved=[true,false,false],draft=[true,true,false];
+const $=id=>document.getElementById(id);
+function render(){
+const area=$("permissions");area.replaceChildren();area.style.display="grid";area.style.gap="10px";
+let count=0;
+names.forEach((name,i)=>{
+ const changed=draft[i]!==saved[i];if(changed)count++;
+ const row=document.createElement("div");row.className="permission"+(changed?" changed":"");
+ const top=document.createElement("div");top.className="row";
+ const label=document.createElement("label");const cb=document.createElement("input");cb.type="checkbox";cb.checked=draft[i];cb.onchange=()=>{draft[i]=cb.checked;render();area.querySelectorAll("input")[i].focus()};label.append(cb,document.createTextNode(name));top.append(label);
+ if(changed){const mark=document.createElement("small");mark.className="warn";mark.textContent="Змінено";top.append(mark)}
+ const src=document.createElement("div");src.className="source "+(changed?"warn":saved[i]?"good":"muted");src.textContent=changed?(saved[i]?"Надано → Буде відкликано":"Не надано → Буде надано"):(saved[i]?"Надано · індивідуально":"Не надано");
+ row.append(top,src);area.append(row);
+});
+$("module-count").textContent=count?"Змінено: "+count:"";$("status").className="grow "+(count?"warn":"good");$("status").textContent=count?"Незбережені зміни: "+count:"Усі зміни збережено";$("save").disabled=!count;$("cancel").disabled=!count;
+}
+$("save").onclick=()=>{saved=[...draft];render()};$("cancel").onclick=()=>{draft=[...saved];render()};document.querySelectorAll("[data-action]").forEach(b=>b.onclick=()=>$("dialog-result").textContent="Демонстрація: "+b.dataset.action+".");render();
+</script>
+</body>
+</html>
