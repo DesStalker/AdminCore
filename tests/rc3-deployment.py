@@ -27,7 +27,7 @@ def check(origin, directory, publish):
         token = json.loads(request("/api/auth/login",{"username":cfg[role]["login"],"password":cfg[role]["password"]}))["token"]
         try:
             beat = json.loads(request("/api/heartbeat"))
-            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.4"
+            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.5"
             if role == "demo": continue
             catalog = {m["id"]:m for m in beat["modules"]}
             for folder in ("Notes","Printers","Tasks"):
@@ -58,7 +58,7 @@ def check(origin, directory, publish):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
-    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc3.2/modules"))
-    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc3.2/server-linux-x64/wwwroot"))
+    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc3.3/modules"))
+    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc3.3/server-linux-x64/wwwroot"))
     a=parser.parse_args()
     check(a.origin.rstrip("/"),a.packages,a.wwwroot)

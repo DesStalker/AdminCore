@@ -138,6 +138,8 @@
   <Style Selector="Button.danger local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcDanger}"/></Style>
   <Style Selector="Border.badge.danger"><Setter Property="Background" Value="{DynamicResource AcDangerFill}"/></Style>
   <Style Selector="Border.badge.warning"><Setter Property="Background" Value="{DynamicResource AcWarnFill}"/></Style>
+  <Style Selector="Border.draft-warning"><Setter Property="Background" Value="{DynamicResource AcWarnFill}"/></Style>
+  <Style Selector="Border.draft-warning local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcWarn}"/></Style>
   <Style Selector="ScrollViewer"><Setter Property="AllowAutoHide" Value="False"/></Style>
   <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="10.5"/><Setter Property="LetterSpacing" Value="1.2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>
   <Style Selector="local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcMuted}"/></Style>

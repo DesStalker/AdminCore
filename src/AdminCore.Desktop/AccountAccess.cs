@@ -67,7 +67,8 @@ internal sealed partial class AdminPanel
         return Stack(6, empty, chips, Actions(add), picker);
     }
 
-    private Control? FeatureForm(Dictionary<string, bool> overrides, Dictionary<string, TextBlock> rows, Action changed)
+    private Control? FeatureForm(Dictionary<string, bool> overrides, Dictionary<string, bool> original,
+        DraftSection draft, Dictionary<string, TextBlock> rows, Action changed)
     {
         if (!modules.Any(m => m.Features is { Length: > 0 })) return null;
         var form = Stack(8, WithHelp(Section("Видимість функцій"), "Видимість функцій",
@@ -99,7 +100,12 @@ internal sealed partial class AdminPanel
                 var heading = Stack(3, WithHelp(Text(feature.DisplayName, 14, weight: FontWeight.SemiBold),
                     feature.DisplayName, description, "FeatureHelp-" + feature.Id, feature.Id));
                 heading.Children.Add(current);
-                form.Children.Add(new AdaptivePair(heading, choose, 450, 8, .51));
+                string Setting(Dictionary<string, bool> values) => values.TryGetValue(feature.Id, out var on)
+                    ? on ? "Показувати" : "Приховати"
+                    : feature.DefaultVisible ? "За замовчуванням (показувати)" : "За замовчуванням (приховати)";
+                form.Children.Add(draft.Track(new AdaptivePair(heading, choose, 450, 8, .51), "FeatureChoice-" + feature.Id,
+                    module.Name + " · " + feature.DisplayName, () =>
+                        DraftChange.Between(Setting(original), Setting(overrides)) is { } diff ? diff with { Context = current.Text } : null));
             }
         }
         return form;

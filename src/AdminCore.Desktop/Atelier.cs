@@ -304,6 +304,8 @@ internal sealed class Glyph : TemplatedControl
         ["plus"] = "M12,4 V20 M4,12 H20",
         ["minimize"] = "M5,12 H19",
         ["info"] = "M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 M12,10.5 V16 M12,7.4 V7.6",
+        ["warning"] = "M12,3 L22,20 H2 Z M12,9 V14 M12,16.5 V17",
+        ["down"] = "M6,9 L12,15 L18,9",
         ["close"] = "M5,5 L19,19 M19,5 L5,19",
         ["right"] = "M9,5 L16,12 L9,19",
         ["upload"] = "M12,16 V3 M7,8 L12,3 L17,8 M4,16 V21 H20 V16",

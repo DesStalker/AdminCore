@@ -6,22 +6,67 @@ export interface AdminEditor {
   confirmLeave(): Promise<boolean>;
 }
 
-export function changedKeys<T>(before: ReadonlyMap<string,T>, after: ReadonlyMap<string,T>) {
-  let differences = 0;
-  for (const key of new Set([...before.keys(), ...after.keys()]))
-    if (before.get(key) !== after.get(key)) differences++;
-  return differences;
+interface Difference {
+  before: string;
+  after: string;
+  context?: string;
 }
 
-export function changedMembers(before: readonly string[], after: Iterable<string>) {
-  const previous = new Set(before);
-  const current = new Set(after);
-  return [...previous].filter(x => !current.has(x)).length + [...current].filter(x => !previous.has(x)).length;
+export function difference(before: string, after: string): Difference | undefined {
+  if (before !== after) return { before: before || "Не вказано", after: after || "Не вказано" };
+}
+
+export function grantDifference(before: boolean, after: boolean): Difference | undefined {
+  if (before !== after) return { before: before ? "Надано" : "Не надано", after: after ? "Буде надано" : "Буде відкликано" };
+}
+
+// The row, tab counter and navigation dialog all read the same comparison.
+export class ChangeSet {
+  private fields: Array<{
+    tab: number; title: string; read: () => Difference | undefined;
+    row: HTMLElement; marker: HTMLElement; transition?: HTMLElement;
+  }> = [];
+
+  watch(tab: number, title: string, row: HTMLElement, host: HTMLElement,
+    read: () => Difference | undefined, inline = false) {
+    const marker = element("span", "", "change-marker");
+    marker.hidden = true;
+    marker.append(element("span", "Змінено", "change-label"));
+    const transition = inline ? element("span", "", "change-transition") : undefined;
+    if (transition) marker.append(transition);
+    host.append(marker);
+    this.fields.push({tab, title, row, read, marker, transition});
+  }
+
+  read(paint = false, confirmed = false) {
+    const changes: Array<Difference & {tab: number; title: string}> = [];
+    for (const field of this.fields) {
+      const value = confirmed ? undefined : field.read();
+      if (paint) {
+        field.row.toggleAttribute("data-changed", !!value);
+        field.marker.hidden = !value;
+        if (value && field.transition) field.transition.textContent = value.before + " → " + value.after;
+      }
+      if (value) changes.push({...value, tab: field.tab, title: field.title});
+    }
+    return changes;
+  }
+}
+
+// Keep status text outside the label so the accessible name of its input stays stable.
+export function fieldContainer(control: HTMLInputElement) {
+  const label = control.closest("label")!;
+  const wrapper = element("div", "", "editable-field");
+  label.replaceWith(wrapper);
+  wrapper.append(label);
+  return wrapper;
 }
 
 interface EditOperations {
   title: string;
-  counts(): number[];
+  changes: ChangeSet;
+  sectionNames: string[];
+  awaitingRead?(): boolean;
   persist(): Promise<void>;
   restore(): Promise<void>;
 }
@@ -40,8 +85,10 @@ export class RecordEditor {
   private pages: HTMLElement[] = [];
   private waiting = false;
   private asking = false;
+  private saveLabel: string;
 
   constructor(private form: HTMLFormElement, private ops: EditOperations, saveLabel: string) {
+    this.saveLabel = saveLabel;
     this.notice.setAttribute("role", "status");
     this.error.setAttribute("role", "alert");
     this.error.hidden = true;
@@ -79,13 +126,14 @@ export class RecordEditor {
   }
 
   get busy() { return this.waiting; }
-  hasChanges = () => this.waiting || this.ops.counts().some(n => n > 0);
+  hasChanges = () => this.waiting || !!this.ops.awaitingRead?.() || this.ops.changes.read().length > 0;
 
   update(saved = false) {
-    const counts = this.ops.counts();
-    let total = 0;
+    const awaiting = !!this.ops.awaitingRead?.();
+    const changes = this.ops.changes.read(true, awaiting);
+    const counts = this.ops.sectionNames.map((_,i) => changes.filter(x => x.tab === i).length);
+    const total = changes.length;
     counts.forEach((n, i) => {
-      total += n;
       if (!this.badges[i]) return;
       this.badges[i].textContent = String(n);
       this.badges[i].hidden = !n;
@@ -95,14 +143,16 @@ export class RecordEditor {
     });
     this.notice.dataset.state = this.waiting ? "busy" : total ? "dirty" : "clean";
     this.notice.dataset.count = String(total);
-    this.notice.textContent = this.waiting ? "Триває запит…" : total ? "Незбережені зміни · " + total :
+    this.notice.textContent = this.waiting ? "Триває запит…" : awaiting ? "Створено · очікуємо дані сервера" : total ? "Незбережені зміни · " + total :
       saved ? "Зміни збережено" : "Усі зміни збережено";
-    this.submit.disabled = this.cancel.disabled = this.waiting || !total;
+    this.submit.lastChild!.textContent = awaiting ? "Оновити стан" : this.saveLabel;
+    this.submit.disabled = this.waiting || (!total && !awaiting);
+    this.cancel.disabled = this.waiting || !total;
   }
 
   private async run(kind: "persist" | "restore") {
     if (this.waiting) return false;
-    if (kind === "persist" && !this.form.reportValidity()) return false;
+    if (kind === "persist" && !this.ops.awaitingRead?.() && !this.form.reportValidity()) return false;
     this.waiting = true;
     this.error.hidden = true;
     this.center.inert = this.tabs.inert = true;
@@ -126,25 +176,45 @@ export class RecordEditor {
 
   async confirmLeave(): Promise<boolean> {
     if (this.waiting || this.asking) return false;
+    if (this.ops.awaitingRead?.()) return this.run("persist");
     if (!this.hasChanges()) return true;
     this.asking = true;
     try {
       const modal = dialog("Незбережені зміни");
       modal.classList.add("editor-guard");
-      const counts = this.ops.counts();
-      modal.append(element("p", "Запис «" + this.ops.title + "». Змінено параметрів · " + counts.reduce((a,b) => a+b, 0)));
-      const items = element("ul", "", "guard-counts");
-      this.tabs.querySelectorAll("button").forEach((tab, i) => {
-        if (!counts[i]) return;
-        const item = element("li", tab.firstChild?.textContent ?? "");
-        item.append(element("span", String(counts[i]), "edit-counter"));
-        items.append(item);
+      const changes = this.ops.changes.read();
+      const header = modal.querySelector("header")!;
+      const warning = element("span", "", "guard-icon");
+      warning.innerHTML = icon("warning", 20);
+      const subject = element("p", this.ops.title, "guard-subject");
+      const heading = element("div", "", "guard-heading");
+      heading.append(header.querySelector("h2")!, subject);
+      header.prepend(warning, heading);
+      const details = element("details", "", "guard-details");
+      const summary = element("summary", "Переглянути зміни");
+      const count = element("span", String(changes.length), "edit-counter");
+      count.setAttribute("aria-label", "Змінено параметрів · " + changes.length);
+      summary.append(count);
+      details.append(summary);
+      const list = element("div", "", "guard-change-list");
+      this.ops.sectionNames.forEach((name,i) => {
+        const section = changes.filter(x => x.tab === i);
+        if (!section.length) return;
+        list.append(element("h3", name));
+        for (const change of section) {
+          const item = element("div", "", "guard-change");
+          item.append(element("strong", change.title),
+            element("span", change.before + " → " + change.after, "change-transition"));
+          if (change.context) item.append(element("small", change.context));
+          list.append(item);
+        }
       });
+      details.append(list);
       const buttons = element("div", "", "guard-buttons");
       const stay = action("Залишитися", "button", () => modal.close("stay"));
       buttons.append(stay, action("Не зберігати", "button danger", () => modal.close("discard")),
         action("Зберегти та перейти", "button primary", () => modal.close("save")));
-      modal.append(items, buttons);
+      modal.append(details, buttons);
       const choice = new Promise<string>(resolve => modal.addEventListener("close", () => resolve(modal.returnValue), {once:true}));
       modal.showModal();
       stay.focus();

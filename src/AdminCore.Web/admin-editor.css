@@ -84,11 +84,46 @@
 .group-form .swatches { margin-block: 16px; }
 .admin-editor-page .feature-row { grid-template-columns: minmax(0,1fr) minmax(177px, 206px); }
 .admin-editor-page .feature-row select { padding-inline: 10px 24px; }
-.editor-guard { width: min(465px, calc(100vw - 24px)); max-width: none; }
-.guard-counts { list-style: none; padding: 0; margin: 12px 0 18px; }
-.guard-counts li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--ac-border); padding-block: 6px; }
+.editable-field { min-width: 0; }
+.group-fields { align-items: start; }
+.group-fields .editable-field:first-child { flex: 1 1 160px; }
+.change-marker { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; margin-block: 3px; }
+.change-label {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; font-weight: 630;
+  font-size: 11px; line-height: 1.45; color: var(--ac-warn);
+  background: color-mix(in srgb, #eab746 21%, var(--ac-panel));
+}
+.change-transition, .row-copy .grant-projection { font-size: 12px; color: var(--ac-text); overflow-wrap: anywhere; }
+.editable-field[data-changed] input { border-color: color-mix(in srgb, var(--ac-warn) 65%, var(--ac-border)); }
+.grant-group[data-changed] > .change-marker { margin-top: 8px; }
+.editor-guard {
+  width: min(470px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px);
+  overflow: auto; padding: clamp(14px, 3vw, 22px);
+}
+.editor-guard > header { align-items: flex-start; justify-content: start; gap: 12px; }
+.guard-icon {
+  flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center;
+  color: var(--ac-warn); background: color-mix(in srgb, #eab746 18%, var(--ac-panel));
+}
+.guard-heading { flex: 1; min-width: 0; }
+.guard-heading h2 { font-size: 17px; }
+.guard-subject { font-size: 13px; color: var(--ac-muted); overflow-wrap: anywhere; margin-top: 2px; }
+.guard-details { margin: 0 0 16px; border-block: 1px solid var(--ac-border); }
+.guard-details summary { cursor: pointer; font-size: 13px; font-weight: 600; padding-block: 10px; }
+.guard-details summary:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: 2px; }
+.guard-details summary .edit-counter { margin-inline-start: 7px; }
+.guard-change-list { overflow-y: auto; overscroll-behavior: contain; max-height: min(35dvh, 315px); padding-inline-end: 4px; }
+.guard-change-list h3 { margin: 6px 0 3px; font-size: 12px; color: var(--ac-muted); }
+.guard-change { display: grid; gap: 3px; margin-bottom: 9px; overflow-wrap: anywhere; }
+.guard-change strong { font-size: 13px; font-weight: 580; }
+.guard-change .change-transition { white-space: pre-wrap; }
+.guard-change small { font-size: 11px; }
 .guard-buttons { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
 .guard-buttons .button { font-size: 12px; }
+@media(max-width:400px) {
+  .guard-buttons { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .guard-buttons .primary { grid-column: 1 / -1; }
+}
 @media(max-width:920px) {
   .admin-editor-page .feature-row { grid-template-columns: minmax(0,1fr); gap: 6px; }
   .admin-editor-page .feature-row select { width: min(100%, 210px); }

@@ -214,60 +214,87 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             ShowState(user);
             Cell(heading, accountState, 1);
         }
-        var identity = Stack(12, new AdaptivePair(Field("Логін", login), Field("Ім’я", display), 470, 11),
-            new AdaptivePair(Field("Робоче місце", workplace), Field("Контакти", contacts), 470, 11),
-            Field("Примітки", notes), Field(user is null ? "Пароль" : "Змінити пароль", password), Actions(enabled, isAdmin));
+        var profileFields = new DraftSection();
+        Control TextField(string label, TextBox box, string? saved) =>
+            profileFields.Track(Field(label, box), AutomationProperties.GetAutomationId(box)!, label,
+                () => DraftChange.Between(saved, box.Text?.Trim()));
+        var identity = Stack(12, new AdaptivePair(TextField("Логін", login, user?.Username), TextField("Ім’я", display, user?.DisplayName), 470, 11),
+            new AdaptivePair(TextField("Робоче місце", workplace, user?.Workplace), TextField("Контакти", contacts, user?.Contact), 470, 11),
+            TextField("Примітки", notes, user?.Notes),
+            profileFields.Track(Field(user is null ? "Пароль" : "Змінити пароль", password), "AdminUserPassword", "Пароль",
+                () => string.IsNullOrEmpty(password.Text) ? null : new(user is null ? "Буде встановлено пароль" : "Буде встановлено новий пароль")),
+            new AdaptivePair(profileFields.Track(enabled, "AdminUserActive", "Стан облікового запису",
+                    () => DraftChange.Between(user?.Active == false ? "Неактивний" : "Активний", enabled.IsChecked == true ? "Активний" : "Неактивний")),
+                profileFields.Track(isAdmin, "AdminUserIsAdmin", "Роль",
+                    () => DraftChange.Between(user?.IsAdmin == true ? "Адміністратор" : "Працівник", isAdmin.IsChecked == true ? "Адміністратор" : "Працівник")), 450, 8));
 
-
+        var originalGroups = groups.Where(g => user?.GroupIds?.Contains(g.Id) == true).ToArray();
         var selectedGroups = (user?.GroupIds ?? []).ToHashSet(StringComparer.Ordinal);
-        var preferences = new Dictionary<string, bool>(user?.FeatureVisibility ?? []);
+        var originalPreferences = user?.FeatureVisibility ?? [];
+        var preferences = new Dictionary<string, bool>(originalPreferences);
+        var visibilityFields = new DraftSection();
         AdminEditSurface? surface = null;
         var grantEditor = BuildGrants(user?.Permissions ?? [], "AdminGrant-", "Права доступу",
-            grant => groups.Any(g => selectedGroups.Contains(g.Id) && g.Permissions.Contains(grant)));
+            grant => isAdmin.IsChecked == true || groups.Any(g => selectedGroups.Contains(g.Id) && g.Permissions.Contains(grant)));
         var featureRows = new Dictionary<string, TextBlock>();
-        var featureForm = FeatureForm(preferences, featureRows, Explain);
+        var featureForm = FeatureForm(preferences, originalPreferences, visibilityFields, featureRows, Explain);
         void Explain()
         {
             var direct = grantEditor.Selected();
             var memberOf = groups.Where(g => selectedGroups.Contains(g.Id)).ToArray();
             bool Has(string key) => isAdmin.IsChecked == true || direct.Contains(key) || memberOf.Any(g => g.Permissions.Contains(key));
-            surface?.RefreshCounts();
+            bool Had(string key) => user is not null && (user.IsAdmin || (user.EffectivePermissions?.Contains(key) ??
+                (user.Permissions.Contains(key) || originalGroups.Any(g => g.Permissions.Contains(key)))));
             foreach (var mod in modules)
             {
+                string AccessText(string key, bool draft)
+                {
+                    var sources = (draft ? memberOf : originalGroups).Where(g => g.Permissions.Contains(key)).Select(g => g.Name).ToList();
+                    if (draft ? direct.Contains(key) : user?.Permissions.Contains(key) == true) sources.Insert(0, "індивідуально");
+                    if (draft ? isAdmin.IsChecked == true : user?.IsAdmin == true) sources.Add("адміністратор");
+                    bool has = draft ? Has(key) : Had(key), hasModule = draft ? Has(mod.Permission) : Had(mod.Permission);
+                    string access = !(draft ? enabled.IsChecked == true : user?.Active == true) ? "Недоступно · обліковий запис неактивний" :
+                        !mod.Enabled || !mod.Available ? "Модуль недоступний" :
+                        has && hasModule ? "Надано" : has ? "Потрібен доступ до модуля" : "Не надано";
+                    if (!draft && user is null) return "Не надано";
+                    return sources.Count == 0 ? access : access + " · " + string.Join(", ", sources);
+                }
                 foreach (var key in mod.ActionPermissions.Values.Concat(mod.CapabilityPermissions.Values).Append(mod.Permission).Distinct())
                 {
                     if (!grantEditor.Sources.TryGetValue(key, out var line)) continue;
-                    var sources = memberOf.Where(g => g.Permissions.Contains(key)).Select(g => g.Name).ToList();
-                    if (direct.Contains(key)) sources.Insert(0, "індивідуально");
-                    if (isAdmin.IsChecked == true) sources.Add("адміністратор");
-                    bool allowed = Has(key) && Has(mod.Permission);
-                    line.Text = allowed ? "Надано · " + string.Join(", ", sources) :
-                        sources.Count == 0 ? "Не надано" : string.Join(", ", sources) + " · потрібен доступ до модуля";
+                    string before = AccessText(key, false), after = AccessText(key, true);
+                    bool preview = before != after || direct.Contains(key) != (user?.Permissions.Contains(key) == true);
+                    line.Text = preview ? $"Підтверджено: {before}\nПісля збереження: {after}" : before;
+                    bool allowed = !preview && before.StartsWith("Надано", StringComparison.Ordinal);
                     line.Classes.Set("good", allowed);
                     line.Classes.Set("muted", !allowed);
                 }
                 foreach (var f in mod.Features ?? [])
                 {
                     if (!featureRows.TryGetValue(f.Id, out var line)) continue;
-                    line.Text = !mod.Enabled || !mod.Available ? "Модуль недоступний" :
-                        !Has(mod.Permission) || !Has(f.Permission) ? "Недоступно без дозволу" :
-                        preferences.GetValueOrDefault(f.Id, f.DefaultVisible) ? "Видно в інтерфейсі" : "Приховано в інтерфейсі";
+                    string Visibility(bool draft) => !mod.Enabled || !mod.Available ? "Модуль недоступний" :
+                        !(draft ? enabled.IsChecked == true : user?.Active != false) ? "Обліковий запис неактивний" :
+                        !(draft ? Has(mod.Permission) && Has(f.Permission) : Had(mod.Permission) && Had(f.Permission)) ? "Недоступно без дозволу" :
+                        (draft ? preferences : originalPreferences).GetValueOrDefault(f.Id, f.DefaultVisible) ? "Видно в інтерфейсі" : "Приховано в інтерфейсі";
+                    var before = Visibility(false);
+                    var after = Visibility(true);
+                    line.Text = before == after ? before : $"Підтверджено: {before}\nПісля збереження: {after}";
                 }
             }
+            surface?.RefreshCounts();
         }
-        var membership = MembershipForm(selectedGroups, Explain, out updateMembership);
+        string GroupNames(IEnumerable<string> ids)
+        {
+            var names = ids.Select(id => groups.FirstOrDefault(g => g.Id == id)?.Name ??
+                user?.Groups?.FirstOrDefault(g => g.Id == id)?.Name ?? "Видалена група").Order(StringComparer.CurrentCulture);
+            var joined = string.Join(", ", names);
+            return joined.Length == 0 ? "Без груп" : joined;
+        }
+        var membership = profileFields.Track(MembershipForm(selectedGroups, Explain, out updateMembership), "Membership", "Членство у групах", () =>
+            selectedGroups.SetEquals(user?.GroupIds ?? []) ? null : new(GroupNames(user?.GroupIds ?? []) + " → " + GroupNames(selectedGroups)));
         updateMembership();
         isAdmin.IsCheckedChanged += (_, _) => Explain();
         foreach (var choice in grantEditor.Boxes.Values) choice.IsCheckedChanged += (_, _) => Explain();
-        int ProfileChanges() => new[] {
-            (login.Text ?? "") != (user?.Username ?? ""), (display.Text ?? "") != (user?.DisplayName ?? ""),
-            (workplace.Text ?? "") != (user?.Workplace ?? ""), (contacts.Text ?? "") != (user?.Contact ?? ""),
-            (notes.Text ?? "") != (user?.Notes ?? ""), !string.IsNullOrEmpty(password.Text),
-            enabled.IsChecked != (user?.Active ?? true), isAdmin.IsChecked != (user?.IsAdmin ?? false),
-            !selectedGroups.SetEquals(user?.GroupIds ?? []) }.Count(changed => changed);
-        var originalPreferences = user?.FeatureVisibility ?? [];
-        int VisibilityChanges() => originalPreferences.Keys.Union(preferences.Keys).Count(key =>
-            !originalPreferences.TryGetValue(key, out var original) || !preferences.TryGetValue(key, out var draft) || original != draft);
         string? created = null;
         async Task Reload()
         {
@@ -279,7 +306,6 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         }
         async Task Save()
         {
-            if (created is not null) { await Reload(); return; }
             var username = login.Text?.Trim() ?? "";
             if (username.Length == 0)
                 throw new ArgumentException("Введіть логін користувача.");
@@ -306,11 +332,10 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             var confirmed = reply?.Deserialize<UserProfile>(Wire);
             if (confirmed is null)
             {
-                // Servers before 2.1.4 return an empty 201. Read back the committed creation once; retries only refresh.
-                heading.IsEnabled = identity.IsEnabled = membership.IsEnabled = grantEditor.Layout.IsEnabled = false;
-                if (featureForm is not null) featureForm.IsEnabled = false;
-                try { await Reload(); }
-                catch (Exception ex) { throw new InvalidOperationException("Запис створено. Повторіть читання збережених даних. " + ShellWindow.Friendly(ex), ex); }
+                // A legacy successful write with no representation commits the mutation. All retries now only read.
+                surface!.AwaitSavedRecord(username);
+                password.Text = "";
+                await Reload();
                 return;
             }
             users = users.Where(x => x.Username != confirmed.Username).Append(confirmed).ToArray();
@@ -320,13 +345,13 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         }
         var profile = Stack(9, Card(identity, 14), Card(Stack(8, Section("Членство у групах"), membership), 14));
         surface = new AdminEditSurface("AdminUser", title, heading,
-            [new("Profile", "Профіль", profile, ProfileChanges),
-             new("Permissions", "Дозволи", Card(grantEditor.Layout, 14), () => GrantsChanged(grantEditor.Selected(), user?.Permissions)),
-             new("Visibility", "Видимість", Card(featureForm ?? Text("Немає керованих функцій."), 14), VisibilityChanges)],
+            [new("Profile", "Профіль", profile, profileFields),
+             new("Permissions", "Дозволи", Card(grantEditor.Layout, 14), grantEditor.Draft),
+             new("Visibility", "Видимість", Card(featureForm ?? Text("Немає керованих функцій."), 14), visibilityFields)],
             page, Save, Reload, result);
         foreach (var field in new[] { login, display, workplace, contacts, notes, password })
             field.TextChanged += (_, _) => surface.RefreshCounts();
-        enabled.IsCheckedChanged += (_, _) => surface.RefreshCounts();
+        enabled.IsCheckedChanged += (_, _) => Explain();
         accountForm = surface;
         editor.Children.Add(surface);
     }
@@ -415,7 +440,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         RenderModules();
         if (changed)
         {
-            if (accountForm?.Count == 0) Edit(users.FirstOrDefault(u => u.Username == editing), accountForm.PageIndex);
+            if (accountForm is { Count: 0, AwaitingRead: false }) Edit(users.FirstOrDefault(u => u.Username == editing), accountForm.PageIndex);
             if (groupForm?.Count == 0) EditGroup(groups.FirstOrDefault(g => g.Id == selectedGroup), groupForm.PageIndex);
         }
     }

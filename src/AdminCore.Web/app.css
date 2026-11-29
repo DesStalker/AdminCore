@@ -1226,6 +1226,10 @@ input:disabled {
 }
 
 .profile-stack { display: grid; gap: 16px; max-width: 780px; }
+.content:has(.profile-stack) > :is(.page-head, .feedback, .body) {
+  width: min(100%, 780px);
+  margin-inline: auto;
+}
 .appearance-section { padding: 18px 20px; }
 .theme-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 400px; margin-top: 13px; }
 label.theme-option {

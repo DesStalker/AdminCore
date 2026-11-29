@@ -1,5 +1,5 @@
 import { action, dialog, element, icon, initials, json, message, settingTitle, } from "./ui.js";
-import { RecordEditor, changedKeys, changedMembers } from "./admin-editor.js";
+import { ChangeSet, RecordEditor, difference, fieldContainer, grantDifference } from "./admin-editor.js";
 import { groupTag, permissionRows } from "./groups.js";
 function input(parent, title, value = "", type = "text") {
     const label = element("label", title);
@@ -99,6 +99,8 @@ export async function accountsPanel(body, request) {
             activeTab = "Профіль";
         const fieldsPane = element("section", "", "form-pane"), rightsPane = element("section", "", "form-pane"), visibilityPane = element("section", "", "form-pane");
         const tabNames = ["Профіль", "Дозволи", "Видимість"];
+        const changes = new ChangeSet();
+        const accessGroups = groups.slice();
         const show = (name) => {
             activeTab = name;
             editor.show(tabNames.indexOf(name));
@@ -123,6 +125,14 @@ export async function accountsPanel(body, request) {
         pwd.minLength = 12;
         pwd.maxLength = 256;
         pwd.required = !user;
+        for (const field of [login, name, place, contact, notes, pwd]) {
+            const title = field.closest("label").textContent;
+            const before = field.value.trim();
+            const row = fieldContainer(field);
+            changes.watch(0, title, row, row, () => field === pwd
+                ? (pwd.value ? { before: user ? "Чинний пароль" : "Не задано", after: "Новий пароль задано" } : undefined)
+                : difference(before, field.value.trim()));
+        }
         for (const field of fields.querySelectorAll("input"))
             field.addEventListener("invalid", () => show("Профіль"));
         const accountStatus = element("div", "", "settings-block");
@@ -130,10 +140,19 @@ export async function accountsPanel(body, request) {
         const active = toggle(accountStatus, "Активний обліковий запис", user?.active ?? true);
         active.disabled = !user;
         const admin = toggle(accountStatus, "Адміністратор платформи", user?.isAdmin ?? false, "Повний доступ до налаштувань, користувачів і модулів.");
+        for (const [field, title, off, on] of [
+            [active, "Стан облікового запису", "Неактивний", "Активний"],
+            [admin, "Роль облікового запису", "Користувач", "Адміністратор"],
+        ]) {
+            const before = field.checked;
+            const row = field.closest(".toggle-row");
+            changes.watch(0, title, row, row.querySelector(".row-copy"), () => difference(before ? on : off, field.checked ? on : off), true);
+        }
         const assignments = element("fieldset", "", "grant-group");
         assignments.append(element("legend", "Групи доступу"));
         const tags = element("div", "", "group-tags");
         const assigned = new Set(user?.groupIds ?? []);
+        const initialGroups = new Set(assigned);
         const picker = element("div", "", "membership-picker");
         const add = action("Додати групу", "button", () => {
             const modal = dialog("Призначити групу");
@@ -144,7 +163,7 @@ export async function accountsPanel(body, request) {
             const options = element("div", "", "group-options");
             const draw = () => {
                 options.replaceChildren();
-                for (const g of groups.filter((x) => !assigned.has(x.id) && x.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))) {
+                for (const g of accessGroups.filter((x) => !assigned.has(x.id) && x.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))) {
                     const option = action("", "group-option", () => {
                         assigned.add(g.id);
                         drawMembership();
@@ -166,10 +185,16 @@ export async function accountsPanel(body, request) {
         }, "add");
         picker.append(tags, add);
         assignments.append(picker);
+        const groupNames = (ids) => accessGroups.filter(g => ids.has(g.id)).map(g => g.name).join(", ") || "Без груп";
+        changes.watch(0, "Членство у групах", assignments, assignments, () => {
+            if (initialGroups.size === assigned.size && [...initialGroups].every(id => assigned.has(id)))
+                return;
+            return { before: groupNames(initialGroups), after: groupNames(assigned) };
+        }, true);
         fieldsPane.append(assignments);
         function drawMembership() {
             tags.replaceChildren();
-            for (const g of groups.filter((g) => assigned.has(g.id))) {
+            for (const g of accessGroups.filter((g) => assigned.has(g.id))) {
                 const tag = groupTag(g);
                 const drop = action("×", "remove-tag", () => {
                     assigned.delete(g.id);
@@ -182,41 +207,43 @@ export async function accountsPanel(body, request) {
             }
             if (!tags.childElementCount)
                 tags.append(element("small", "Без груп", "muted"));
-            add.hidden = !groups.some((g) => !assigned.has(g.id));
+            add.hidden = !accessGroups.some((g) => !assigned.has(g.id));
             showSources();
         }
         const grants = new Map();
-        const sources = new Map();
         rightsPane.append(element("p", "Перемикачі змінюють індивідуальні дозволи.", "muted"));
         const visibility = { ...user?.featureVisibility };
         const previews = [];
+        const savedDirect = new Set(user?.permissions);
+        const savedEffective = new Set(user?.effectivePermissions);
+        function hasPermission(id, draft) {
+            return draft ? grants.get(id)?.checked || accessGroups.some(g => assigned.has(g.id) && g.permissions.includes(id))
+                : savedEffective.has(id);
+        }
+        function allowed(mod, id, draft) {
+            return mod.enabled && mod.available && (draft ? active.checked : !!user?.active) && (Boolean(draft ? admin.checked : user?.isAdmin)
+                || Boolean(hasPermission(mod.permission, draft) && hasPermission(id, draft)));
+        }
+        function accessLabel(mod, id, draft) {
+            const names = accessGroups.filter(g => (draft ? assigned : initialGroups).has(g.id) && g.permissions.includes(id)).map(g => g.name);
+            if (draft ? grants.get(id)?.checked : savedDirect.has(id))
+                names.unshift("Індивідуально");
+            if (draft ? admin.checked : user?.isAdmin)
+                names.unshift("Адміністратор");
+            if (user && !(draft ? active.checked : user.active))
+                names.unshift("Обліковий запис неактивний");
+            if (!mod.enabled)
+                names.unshift("Модуль вимкнено");
+            else if (!mod.available)
+                names.unshift("Модуль недоступний");
+            return (allowed(mod, id, draft) ? "Доступ є" : "Доступу немає") + (names.length ? " · " + names.join(", ") : "");
+        }
         function showSources() {
             for (const preview of previews)
                 preview();
-            const inherited = groups.filter((g) => assigned.has(g.id));
-            const includes = (p) => grants.get(p)?.checked ||
-                inherited.some((g) => g.permissions.includes(p));
-            for (const mod of modules)
-                for (const { id } of permissionRows(mod)) {
-                    const target = sources.get(id);
-                    if (!target)
-                        continue;
-                    const on = admin.checked || (includes(mod.permission) && includes(id));
-                    const via = inherited
-                        .filter((g) => g.permissions.includes(id))
-                        .map((g) => g.name);
-                    const labels = [
-                        ...(admin.checked ? ["Адміністратор"] : []),
-                        ...(grants.get(id)?.checked ? ["Індивідуально"] : []),
-                        ...via,
-                    ];
-                    target.textContent =
-                        (on ? "Доступ є" : "Доступу немає") +
-                            (labels.length ? " · " + labels.join(", ") : "");
-                    target.className = on ? "grant-origin effective" : "grant-origin";
-                }
         }
         admin.addEventListener("change", showSources);
+        active.addEventListener("change", showSources);
         for (const g of modules.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
             const group = element("fieldset", "", "grant-group"), legend = element("legend", g.name);
             legend.insertAdjacentHTML("afterbegin", icon(g.icon ?? "module", 17));
@@ -227,14 +254,33 @@ export async function accountsPanel(body, request) {
                 const base = perm === g.permission;
                 const f = toggle(group, title, user?.permissions.includes(perm) ?? false, description, perm);
                 f.dataset.permission = perm;
+                const row = f.closest(".toggle-row");
                 if (base)
-                    f.closest(".toggle-row").classList.add("grant-base");
+                    row.classList.add("grant-base");
                 grants.set(perm, f);
-                const source = element("small");
-                f.closest(".toggle-row").querySelector(".row-copy").append(source);
-                sources.set(perm, source);
+                const copy = row.querySelector(".row-copy");
+                const confirmed = accessLabel(g, perm, false);
+                const source = element("small", confirmed, "grant-origin");
+                source.classList.toggle("effective", allowed(g, perm, false));
+                const projection = element("small", "", "grant-projection");
+                const proposed = () => "Після збереження · " + accessLabel(g, perm, true);
+                copy.append(source);
+                changes.watch(1, g.name + " · " + title, row, copy, () => {
+                    const direct = grantDifference(savedDirect.has(perm), f.checked);
+                    if (direct)
+                        return { before: "Прямий дозвіл: " + direct.before, after: direct.after,
+                            context: "Підтверджено · " + confirmed + ". " + proposed() };
+                }, true);
+                copy.append(projection);
+                previews.push(() => {
+                    const changed = accessLabel(g, perm, true) !== confirmed || savedDirect.has(perm) !== f.checked;
+                    source.textContent = changed ? "Підтверджено · " + confirmed : confirmed;
+                    projection.hidden = !changed;
+                    if (changed)
+                        projection.textContent = proposed();
+                });
                 f.onchange = () => {
-                    const inheritedBase = groups.some((x) => assigned.has(x.id) && x.permissions.includes(g.permission));
+                    const inheritedBase = admin.checked || accessGroups.some((x) => assigned.has(x.id) && x.permissions.includes(g.permission));
                     if (f.checked && !inheritedBase)
                         grants.get(g.permission).checked = true;
                     else if (!f.checked && base && !inheritedBase)
@@ -259,6 +305,8 @@ export async function accountsPanel(body, request) {
                 mode.add(new Option("Показувати", "show"));
                 mode.add(new Option("Приховати", "hide"));
                 mode.value = visibility[f.id] == null ? "default" : visibility[f.id] ? "show" : "hide";
+                const initialMode = mode.selectedOptions[0].text;
+                changes.watch(2, mod.name + " · " + f.displayName, row, copy, () => difference(initialMode, mode.selectedOptions[0].text), true);
                 mode.onchange = () => {
                     if (mode.value === "default")
                         delete visibility[f.id];
@@ -267,10 +315,11 @@ export async function accountsPanel(body, request) {
                     showSources();
                 };
                 previews.push(() => {
-                    const permitted = (p) => grants.get(p)?.checked || groups.some((g) => assigned.has(g.id) && g.permissions.includes(p));
-                    const allowed = admin.checked || (permitted(mod.permission) && permitted(f.permission));
-                    preview.textContent = !allowed ? "Потрібен функціональний дозвіл" :
-                        (visibility[f.id] ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
+                    const state = (draft) => !mod.enabled ? "Модуль вимкнено" : !mod.available ? "Модуль недоступний" :
+                        !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
+                            ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
+                    const confirmed = state(false), proposed = state(true);
+                    preview.textContent = confirmed === proposed ? confirmed : "Підтверджено · " + confirmed + ". Після збереження · " + proposed;
                 });
                 row.append(copy, mode);
                 section.append(row);
@@ -282,21 +331,11 @@ export async function accountsPanel(body, request) {
         drawMembership();
         if (!modules.length)
             rightsPane.append(element("p", "Встановіть модуль, щоб призначити дозволи.", "empty"));
-        const originalVisibility = new Map(Object.entries(user?.featureVisibility ?? {}));
         const permissionValues = () => [
             ...(user?.permissions ?? []).filter(id => !grants.has(id)),
             ...Array.from(grants).filter(([, control]) => control.checked).map(([id]) => id),
         ];
-        const profileFields = [login, name, place, contact, notes, pwd];
-        const baseline = profileFields.map(field => field.value.trim());
         let createdLogin;
-        const counts = () => [
-            profileFields.filter((field, index) => (field.type === "password" ? field.value : field.value.trim()) !== baseline[index]).length +
-                Number(active.checked !== (user?.active ?? true)) + Number(admin.checked !== (user?.isAdmin ?? false)) +
-                Number(changedMembers(user?.groupIds ?? [], assigned) > 0),
-            changedMembers(user?.permissions ?? [], permissionValues()),
-            changedKeys(originalVisibility, new Map(Object.entries(visibility))),
-        ];
         const persist = async () => {
             ++sequence;
             let record;
@@ -321,6 +360,7 @@ export async function accountsPanel(body, request) {
                 // Legacy servers return an empty 201. A read retry must never issue a second POST.
                 createdLogin = data.username.toLowerCase();
                 pwd.value = "";
+                pwd.required = false;
                 for (const pane of [fieldsPane, rightsPane, visibilityPane])
                     pane.inert = true;
             }
@@ -336,7 +376,8 @@ export async function accountsPanel(body, request) {
             }
         };
         editor = new RecordEditor(form, {
-            title: user?.displayName || user?.username || "Новий обліковий запис", counts, persist,
+            title: user?.displayName || user?.username || "Новий обліковий запис", changes, sectionNames: tabNames, persist,
+            awaitingRead: () => createdLogin !== undefined,
             restore: async () => {
                 await readCatalog();
                 select(users.find(u => u.username === (createdLogin ?? selected)));

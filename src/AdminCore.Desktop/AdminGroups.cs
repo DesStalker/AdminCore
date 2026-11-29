@@ -17,7 +17,7 @@ internal sealed partial class AdminPanel
         public GroupTag Tag => new(Id, Name, Color);
     }
     private sealed record GrantEditor(StackPanel Layout, Dictionary<string, CheckBox> Boxes,
-        Dictionary<string, TextBlock> Sources, string[] Original)
+        Dictionary<string, TextBlock> Sources, string[] Original, DraftSection Draft)
     {
         public HashSet<string> Selected() => Original.Where(p => !Boxes.ContainsKey(p))
             .Concat(Boxes.Where(p => p.Value.IsChecked == true).Select(p => p.Key)).ToHashSet(StringComparer.Ordinal);
@@ -31,6 +31,7 @@ internal sealed partial class AdminPanel
         var pane = Stack(9, WithHelp(Section(title), title, explanation, prefix + "help"));
         var choices = new Dictionary<string, CheckBox>();
         var sources = new Dictionary<string, TextBlock>();
+        var draft = new DraftSection();
         foreach (var module in modules.OrderBy(m => m.Name))
         {
             pane.Children.Add(Rule());
@@ -54,7 +55,15 @@ internal sealed partial class AdminPanel
                     sources.Add(key, source);
                     row.Children.Add(source);
                 }
-                pane.Children.Add(row);
+                bool before = assigned.Contains(key);
+                string fieldId = prefix + key;
+                pane.Children.Add(draft.Track(row, fieldId, module.Name + " · " + label, () =>
+                {
+                    if (before == (box.IsChecked == true)) return null;
+                    string transition = before ? "Надано → буде відкликано" : "Не надано → буде надано";
+                    return new((inherited is null ? "Право групи: " : "Прямий дозвіл: ") + transition,
+                        sources.GetValueOrDefault(key)?.Text);
+                }));
                 return box;
             }
             var basic = Choice(module.Permission, true);
@@ -76,7 +85,7 @@ internal sealed partial class AdminPanel
             };
         }
         if (modules.Length == 0) pane.Children.Add(Text("Немає встановлених модулів.", 13, "muted"));
-        return new GrantEditor(pane, choices, sources, assigned);
+        return new GrantEditor(pane, choices, sources, assigned, draft);
     }
 
     private readonly StackPanel groupRows = Stack(4);
@@ -157,11 +166,15 @@ internal sealed partial class AdminPanel
             palette.Children.Add(swatch);
         }
         Preview();
+        var fields = new DraftSection();
         var general = Stack(9, Card(Stack(10, Section("Оформлення групи"), preview, Rule(),
-            Field("Назва групи", name), new AdaptivePair(Field("Відтінок", palette), Field("Власний колір HEX", color), 460, 12, .63)), 14));
+            fields.Track(Field("Назва групи", name), "AdminGroupName", "Назва групи",
+                () => DraftChange.Between(group?.Name, name.Text?.Trim())),
+            new AdaptivePair(Field("Відтінок", palette),
+                fields.Track(Field("Власний колір HEX", color), "AdminGroupColor", "Колір групи",
+                    () => DraftChange.Between(group?.Color ?? "#852441", color.Text?.Trim(), StringComparison.OrdinalIgnoreCase)),
+                460, 12, .63)), 14));
         var grants = BuildGrants(group?.Permissions ?? [], "GroupGrant-", "Дозволи групи");
-        int FieldsChanged() => ((name.Text ?? "") == (group?.Name ?? "") ? 0 : 1) +
-            (string.Equals(color.Text, group?.Color ?? "#852441", StringComparison.OrdinalIgnoreCase) ? 0 : 1);
         AdminEditSurface? surface = null;
         async Task Reload()
         {
@@ -203,8 +216,8 @@ internal sealed partial class AdminPanel
         }
         var heading = group?.Name ?? "Нова група";
         surface = new AdminEditSurface("AdminGroup", heading, Stack(1, Section(heading), Text("Група доступу", 12, "muted")),
-            [new("Profile", "Налаштування", general, FieldsChanged),
-             new("Permissions", "Дозволи", Card(grants.Layout, 14), () => GrantsChanged(grants.Selected(), group?.Permissions))],
+            [new("Profile", "Налаштування", general, fields, "Налаштування групи"),
+             new("Permissions", "Дозволи", Card(grants.Layout, 14), grants.Draft)],
             page, Save, Reload, result);
         name.TextChanged += (_, _) => surface.RefreshCounts();
         color.TextChanged += (_, _) => surface.RefreshCounts();
@@ -236,7 +249,7 @@ internal sealed partial class AdminPanel
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        if (!tabs.IsEnabled || guardOpen || CurrentForm?.Busy == true) return;
+        if (!tabs.IsEnabled || guardOpen || CurrentForm is { Busy: true } or { AwaitingRead: true }) return;
         if (tabs.SelectedIndex == 2) { await ReloadModules(); return; }
         if (tabs.SelectedIndex == 3) { await refreshSettings(); return; }
         var lastAccount = accountForm;
@@ -245,7 +258,7 @@ internal sealed partial class AdminPanel
         var userLoad = session.GetAsync<UserProfile[]>("api/admin/users");
         var registry = session.GetAsync<Module[]>("api/admin/modules");
         await Task.WhenAll(groupLoad, userLoad, registry);
-        if (accountForm != lastAccount || groupForm != lastGroup || CurrentForm?.Busy == true || guardOpen) return;
+        if (accountForm != lastAccount || groupForm != lastGroup || CurrentForm is { Busy: true } or { AwaitingRead: true } || guardOpen) return;
         bool changed = !Same(groups, await groupLoad) || !Same(modules, await registry);
         groups = await groupLoad;
         modules = await registry;

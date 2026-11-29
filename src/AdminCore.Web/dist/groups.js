@@ -1,4 +1,4 @@
-import { RecordEditor, changedMembers } from "./admin-editor.js";
+import { ChangeSet, RecordEditor, difference, fieldContainer, grantDifference } from "./admin-editor.js";
 import { action, dialog, element, icon, json, message, settingTitle, } from "./ui.js";
 export function groupTag(g) {
     const tag = element("span", g.name, "group-tag");
@@ -97,6 +97,7 @@ export async function groupsPanel(body, request) {
         }
         form.replaceChildren(identity);
         const settings = element("section", "", "form-pane"), rights = element("section", "", "form-pane");
+        const changes = new ChangeSet();
         const name = element("input");
         name.required = true;
         name.maxLength = 80;
@@ -112,6 +113,9 @@ export async function groupsPanel(body, request) {
         colorLabel.append(color);
         const fields = element("div", "", "group-fields");
         fields.append(nameLabel, colorLabel);
+        const nameRow = fieldContainer(name), colorRow = fieldContainer(color);
+        changes.watch(0, "Назва групи", nameRow, nameRow, () => difference(g?.name ?? "", name.value.trim()));
+        changes.watch(0, "Колір тегу", colorRow, colorRow, () => difference(initialColor, color.value), true);
         const palette = element("div", "", "swatches");
         const preview = groupTag({ id: g?.id ?? "", name: "", color: color.value });
         function recolor() {
@@ -150,7 +154,10 @@ export async function groupsPanel(body, request) {
                     chosen.add(id);
                 else
                     chosen.delete(id); };
-                row.append(settingTitle(check, title, description, id), check);
+                const copy = element("div", "", "row-copy");
+                copy.append(settingTitle(check, title, description, id));
+                changes.watch(1, mod.name + " · " + title, row, copy, () => grantDifference(g?.permissions.includes(id) ?? false, check.checked), true);
+                row.append(copy, check);
                 set.append(row);
             }
             rights.append(set);
@@ -159,8 +166,7 @@ export async function groupsPanel(body, request) {
             rights.append(element("p", "Встановлених модулів немає.", "empty"));
         editor = new RecordEditor(form, {
             title: g?.name || "Нова група",
-            counts: () => [Number(name.value.trim() !== (g?.name ?? "")) + Number(color.value !== initialColor),
-                changedMembers(g?.permissions ?? [], chosen)],
+            changes, sectionNames: ["Налаштування групи", "Дозволи"],
             persist: async () => {
                 ++sequence;
                 const record = await (await request(g ? route + "/" + g.id : route, json(g ? "PUT" : "POST", {

@@ -128,7 +128,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         railBorder.Classes.Add("rail");
         Children.Add(railBorder);
 
-        var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var right = Id(new Grid { RowDefinitions = new RowDefinitions("Auto,*") }, "ProfileWorkArea");
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(20, 8) };
         breadcrumb.TextTrimming = TextTrimming.CharacterEllipsis;
         breadcrumb.TextWrapping = TextWrapping.NoWrap;
@@ -152,6 +152,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         bar.Classes.Add("strip");
         right.Children.Add(bar);
         Cell(heading, title, 0);
+        Id(heading, "ProfileHeading");
         Cell(heading, detailTag, 1);
         work.Children.Add(heading);
         feedback.Margin = new Thickness(0, 0, 0, 9);
@@ -296,7 +297,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
             new AdaptivePair(Detail("Роль", profile.IsAdmin ? "Адміністратор платформи" : "Користувач"), Detail("Робоче місце", profile.Workplace)),
             new AdaptivePair(Detail("Контакти", profile.Contact), Detail("Примітки", profile.Notes)));
         about.Children.Add(Stack(6, Text("Групи доступу", 12, "muted"), GroupBadges(profile.Groups ?? [])));
-        body.Content = new ScrollViewer { Content = Stack(14, Card(about), AppearancePicker.Build()) };
+        body.Content = new ScrollViewer { Content = Stack(14, Id(Card(about), "ProfileAccountCard"), Id(AppearancePicker.Build(), "ProfileAppearanceCard")) };
     }
 
     private async Task OpenModule(string id, JsonElement? context)
