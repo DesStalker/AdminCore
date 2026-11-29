@@ -1,4 +1,4 @@
-"""Real Chromium / disposable AdminCore PostgreSQL acceptance for RC.3.3.
+"""Real Chromium / disposable AdminCore PostgreSQL acceptance for the RC.3 editor.
 
 Supply ADMINCORE_QA_LOGIN and ADMINCORE_QA_PASSWORD for the loopback QA server.
 """
@@ -71,6 +71,67 @@ def verify(origin, evidence, exercise_global_policy):
             def save(): form.locator('button[type="submit"]').click()
             def discard(): form.get_by_role("button", name="Скасувати зміни", exact=True).click()
 
+            def check_folder(theme, width, height):
+                page.set_viewport_size({"width":width, "height":height})
+                tab(1)
+                revoke, grant = row("tasks.create"), row("tasks.manage")
+                revoke_box, grant_box = revoke.get_by_role("checkbox"), grant.get_by_role("checkbox")
+                center = form.locator(".editor-center")
+                fixed = form.locator(".identity,.tabs,.tab,.form-footer")
+                def layout():
+                    return fixed.evaluate_all("""nodes => nodes.map(n => {
+                        const {x,y,width,height}=n.getBoundingClientRect(); return [x,y,width,height]; })""")
+                stationary = layout()
+                dimensions = [r.bounding_box()["height"] for r in (revoke,grant)]
+                confirmed = [r.locator(".grant-origin").inner_text() for r in (revoke,grant)]
+                active = form.locator('.tab[aria-pressed="true"]')
+                seam = active.evaluate("""n => {
+                    const center=n.closest('form').querySelector('.editor-center');
+                    const first=n.parentNode.querySelector('[aria-pressed="false"]');
+                    return {gap:center.getBoundingClientRect().top - n.getBoundingClientRect().bottom,
+                      border:getComputedStyle(n).borderBottomColor, fill:getComputedStyle(n).backgroundColor,
+                      body:getComputedStyle(center).backgroundColor,
+                      elevation:first.getBoundingClientRect().top - n.getBoundingClientRect().top}; }""")
+                assert abs(seam["gap"]) < .1 and seam["fill"] == seam["border"] == seam["body"] and seam["elevation"] > 0, seam
+                if theme == "light" and width == 1366:
+                    first = row("notes.use").get_by_role("checkbox")
+                    first.check(); count(1)
+                    center.evaluate("n=>n.scrollTo(0,0)")
+                    page.mouse.move(0,0)
+                    take("web-folder-overview.png")
+                    first.uncheck(); count(0)
+                revoke_box.uncheck(); grant_box.check(); count(2)
+                expect(revoke.locator(".change-marker")).to_be_visible()
+                expect(grant.locator(".change-marker")).to_be_visible()
+                for r in (revoke,grant):
+                    expect(r.locator(".change-transition")).to_be_hidden()
+                    expect(r.locator(".grant-projection")).to_be_hidden()
+                assert confirmed == [r.locator(".grant-origin").inner_text() for r in (revoke,grant)]
+                fill = grant_box.evaluate("n=>getComputedStyle(n).backgroundColor")
+                ring = revoke_box.evaluate("n=>getComputedStyle(n).borderColor")
+                assert fill == ("rgb(231, 187, 82)" if theme=="light" else "rgb(223, 182, 108)")
+                assert ring == ("rgb(150, 113, 21)" if theme=="light" else "rgb(223, 182, 108)")
+                assert revoke_box.evaluate("n=>getComputedStyle(n).backgroundColor") != fill
+                assert dimensions == [r.bounding_box()["height"] for r in (revoke,grant)]
+                center.evaluate("n=>n.scrollTo(0,n.scrollHeight)")
+                assert center.evaluate("n=>n.scrollTop") > 0 and layout() == stationary, (theme, width)
+                page.mouse.move(0,0)
+                take(f"web-folder-{theme}-{width}.png")
+                revoke_box.focus(); page.keyboard.press("Shift+Tab")
+                tip = revoke.get_by_role("tooltip")
+                expect(revoke.get_by_role("button", name="Незбережена зміна · Task Manager · Створення заявок")).to_be_focused()
+                expect(tip).to_be_visible()
+                expect(tip).to_contain_text("Буде відкликано")
+                expect(tip).to_contain_text("Після збереження · Доступ є · " + group["name"])
+                assert tip.get_attribute("id") in revoke_box.get_attribute("aria-describedby").split()
+                if theme=="dark" and width==1366: take("web-folder-keyboard-hint.png")
+                page.keyboard.press("Escape"); expect(tip).to_be_hidden()
+                revoke_box.check(); grant_box.uncheck(); count(0)
+                expect(revoke.locator(".change-marker")).to_be_hidden()
+                assert layout() == stationary
+                measurements.append({"theme":theme,"width":width,"grantRowHeights":dimensions,
+                                     "rowHeightDrift":0,"headerTabFooterDrift":0,"seamGap":seam["gap"]})
+
             nav("@profile")
             for width, height in [(1366,820), (800,700), (390,625)]:
                 page.set_viewport_size({"width":width, "height":height})
@@ -82,6 +143,15 @@ def verify(origin, evidence, exercise_global_policy):
                 measurements.append({"viewport":[width,height], "centers":centers})
                 if width == 1366: take("web-profile-centered.png")
             page.set_viewport_size({"width":1366,"height":820})
+            open_user()
+            for theme in ("light","dark"):
+                nav("@profile")
+                page.get_by_role("radio",name="Світла" if theme=="light" else "Темна",exact=True).check()
+                open_user()
+                for width,height in ((1366,820),(390,625)):
+                    check_folder(theme,width,height)
+            page.set_viewport_size({"width":1366,"height":820})
+            nav("@profile"); page.get_by_role("radio",name="Світла",exact=True).check()
             open_user()
             tab(1)
             create = row("tasks.create")
@@ -106,7 +176,9 @@ def verify(origin, evidence, exercise_global_policy):
                     tab(0); form.get_by_label("Адміністратор платформи",exact=True).check(); count(2)
                     tab(1); expect(create.locator(".grant-projection")).to_contain_text("Доступ є · Адміністратор")
                     expect(create.locator(".grant-origin")).to_contain_text(reason)
-                    tab(2); expect(feature_row).to_contain_text("Після збереження · Дозволено · показувати")
+                    tab(2)
+                    expect(feature_row).to_contain_text(reason)
+                    expect(form.locator('.feature-row:has([data-feature="tasks.create-entry"]) .grant-projection')).to_contain_text("Після збереження · Дозволено · показувати")
                     tab(0); form.get_by_label("Адміністратор платформи",exact=True).uncheck()
                     tab(1); count(1)
                 finally:
@@ -143,7 +215,7 @@ def verify(origin, evidence, exercise_global_policy):
             save(); count(0)
             assert "tasks.create" not in saved()["effectivePermissions"] and not saved()["groupIds"]
             permit.check(); count(1)
-            expect(create.locator(".change-marker")).to_contain_text("Буде надано")
+            expect(create.locator(".change-transition")).to_contain_text("Буде надано")
             save(); count(0)
             assert "tasks.create" in saved()["permissions"]
             nav("@profile")
@@ -154,7 +226,17 @@ def verify(origin, evidence, exercise_global_policy):
             form.get_by_label("Контакти",exact=True).fill("Внутрішній 314")
             form.get_by_label("Примітки",exact=True).fill("Погодити графік")
             secret = secrets.token_urlsafe(28)
-            form.get_by_label("Новий пароль (за потреби)",exact=True).fill(secret)
+            password_field = form.get_by_label("Новий пароль (за потреби)",exact=True)
+            password_row = password_field.locator("../..")
+            before_height = password_row.bounding_box()["height"]
+            password_field.fill(secret)
+            expect(password_row.locator(".change-marker")).to_be_visible()
+            assert password_row.bounding_box()["height"] == before_height
+            password_row.locator(".setting-info").focus()
+            secret_hint = password_row.get_by_role("tooltip")
+            expect(secret_hint).to_contain_text("Чинний пароль → Новий пароль задано")
+            assert secret not in secret_hint.inner_text()
+            page.keyboard.press("Escape")
             tab(1)
             row("tasks.view").get_by_role("checkbox").uncheck()
             expect(permit).to_be_checked()
@@ -163,9 +245,12 @@ def verify(origin, evidence, exercise_global_policy):
                 row(p).get_by_role("checkbox").check()
             tab(2)
             feature = form.locator('[data-feature="tasks.create-entry"]')
+            feature_height = feature.locator("..").bounding_box()["height"]
             feature.select_option("hide"); feature.select_option("default")
             expect(form.locator(".feature-row[data-changed]")).to_have_count(0)
             feature.select_option("hide")
+            assert feature.locator("..").bounding_box()["height"] == feature_height
+            expect(feature.locator("..").locator(".change-marker")).to_be_visible()
             count(11)
             nav("@groups")
             expect(guard.locator(".guard-details")).not_to_have_attribute("open","")
@@ -197,7 +282,7 @@ def verify(origin, evidence, exercise_global_policy):
             assert saved()["contact"] == "Оновлено адміністратором"
             page.get_by_label("Пошук груп").fill(group["name"])
             page.locator(".access-group-row").filter(has_text=group["name"]).click()
-            form.get_by_label("Назва групи").fill("Координатори зміни · " + suffix)
+            form.get_by_label("Назва групи", exact=True).fill("Координатори зміни · " + suffix)
             form.get_by_role("button", name="Бордо",exact=True).click()
             tab(1); row("tasks.create").get_by_role("checkbox").uncheck(); count(3)
             nav("@profile"); guard.locator("summary").click()
