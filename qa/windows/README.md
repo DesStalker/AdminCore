@@ -102,6 +102,24 @@ Stop-VM -VM (Get-VM -Id $id)
 
 Після помилки контролер намагається отримати доступні журнали й штатно вимкнути VM. Якщо вимкнення не підтверджено, перегляньте `host-summary.json` і фактичний стан саме цієї машини через `Get-VM -Id $id`.
 
+## Перевірка адміністративних редакторів
+
+Для перевірки RC.3.3 підготуйте окремий AdminCore Server з власними тестовими базами PostgreSQL, ролями та каталогом модулів. У перевіреній конфігурації встановлено пакети Notes, Task Manager і Printer Monitoring. Створіть у цій інсталяції окремого адміністратора з логіном `qa-…`. Збережіть його `PSCredential` через `Export-Clixml` у приватному каталозі стенда під тим обліковим записом Windows, який запускатиме тест. Гостьовий обліковий запис `qa-runner` має власний окремий пароль.
+
+Запустіть тестовий сервер із двома адресами Kestrel на порту 51833. Loopback хоста обслуговує Playwright та API-перевірки, адреса хостового інтерфейсу Default Switch обслуговує VM. Її потрібно визначати заново після зміни мережі. У процесі запуску тестового сервера задайте `ASPNETCORE_URLS` як `"http://127.0.0.1:51833;http://${qaGateway}:51833"` після обчислення `$qaGateway` нижче. Для вхідного TCP-з’єднання дозвольте лише інтерфейс `$qaInterface`, локальну адресу `$qaGateway`, локальний порт 51833 та поточну підмережу Default Switch. Видаліть це тимчасове правило після закінчення серії тестів.
+
+З кореня репозиторію у Windows PowerShell 5.1 із правами адміністратора:
+
+```powershell
+$qaAdmin = Import-Clixml -LiteralPath "$env:ProgramData\AdminCore-QA\rc33-api.credential.xml"
+$qaSwitch = Get-VMSwitch -Id c08cb7b8-9b3c-408e-8e30-5e16a3aeb444
+$qaInterface = "vEthernet ($($qaSwitch.Name))"
+$qaGateway = (Get-NetIPAddress -InterfaceAlias $qaInterface -AddressFamily IPv4 -AddressState Preferred | Select-Object -First 1).IPAddress
+.\qa\windows\Invoke-DesktopQA.ps1 -RestoreReady -DesktopDist '.\artifacts\rc3.3\desktop-win-x64' -TestServer "http://${qaGateway}:51833" -TestAdmin $qaAdmin -TestRestriction -TestTimeoutSeconds 600 -OutputDirectory '.\artifacts\rc3.3\native'
+```
+
+Параметри `-TestServer` і `-TestAdmin` вмикають сценарій `adminEditors`. Додатковий параметр `-TestRestriction` короткочасно вмикає обмеження звичайного доступу у тестовій інсталяції й відновлює початковий стан після перевірки. Резервуйте цей проміжок для одного тесту. Секрет передається у VM через PowerShell Direct та зберігається через гостьовий DPAPI на час прогону. Desktop входить до тестового API через гостьовий loopback із пересиланням на хост і відкриває профіль автентифікованого адміністратора. Сценарій працює з окремими тестовими записами користувача та групи. У каталозі прогону зберігаються скриншоти `editor-*.png`, `smoke.log`, `result.json` та `host-summary.json`. Без параметрів автентифікованого тесту запускається базовий сценарій форми входу `adminCoreLogin`.
+
 ## Вибір рівня перевірки
 
 | Що перевіряємо | Де запускати |

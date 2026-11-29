@@ -1,0 +1,12 @@
+﻿2026-11-29T19:17:40.1475508Z [passed] guest/guest-session - Guest identity, Windows 11 and unlocked interactive Default desktop verified.
+2026-11-29T19:17:48.7587933Z [passed] adminEditors/isolated-api - Authenticated to the isolated installation and created a unique synthetic group and user for this run.
+2026-11-29T19:19:43.6316370Z [passed] adminEditors/profile-frame - Captured 990x690 profile; native theme tile widths 126 / 126.
+2026-11-29T19:19:45.4421008Z [passed] adminEditors/profile-frame - Captured 750x610 profile; native theme tile widths 126 / 126.
+2026-11-29T19:19:45.4441088Z [passed] adminEditors/authenticated-login - Native sign-in reached the profile of a disposable administrator on the isolated real API.
+2026-11-29T19:20:18.6841185Z [passed] adminEditors/scrolling-dialog - Scrolled the differences to the last row with fixed modal actions.
+2026-11-29T19:20:20.6178892Z [passed] adminEditors/direct-and-effective - Revocation of a direct grant retained actual access from the group. New direct grant, contact and visibility were read back from PostgreSQL via API.
+2026-11-29T19:20:20.6219030Z [passed] adminEditors/dialog-and-footer - Four pending parameters survived tab navigation and Stay. Reverting one toggle cleared only its marker. Stable footer coordinates; collapsed and expanded dialog, then Save and continue.
+2026-11-29T19:20:32.0718181Z [passed] adminEditors/profile-frame - Captured 1000x716 profile; native theme tile widths 126 / 126.
+2026-11-29T19:20:36.5318344Z [passed] adminEditors/group-editing - Group name and permission markers, discard, save, expanded narrow dark dialog and visible actions verified.
+2026-11-29T19:20:43.8619008Z [passed] adminEditors/secrets-and-concurrency - Membership and admin sources changed locally. Password difference remained value-free. An actual conflicting API revision blocked navigation, kept the draft, and discard loaded the confirmed revision.
+2026-11-29T19:20:46.8053347Z [passed] adminEditors/global-access-policy - Restricted ordinary access and visibility, prospective administrative exception, and restoration of the original isolated server policy were verified.

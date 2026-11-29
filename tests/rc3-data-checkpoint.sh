@@ -17,6 +17,10 @@ else
 fi
 checkpoint admincore core_group_members 'to_jsonb(r)'
 checkpoint admincore core_access_groups 'to_jsonb(r)'
+if [[ ${2:-} == --release-state ]]; then
+    checkpoint admincore core_settings 'to_jsonb(r)'
+    checkpoint admincore ac_installations 'to_jsonb(r)'
+fi
 while IFS='|' read -r module db; do
     [[ "$db" =~ ^acdb_[0-9a-f]{32}$ ]]
     case "$module" in

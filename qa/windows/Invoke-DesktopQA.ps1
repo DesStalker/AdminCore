@@ -12,6 +12,14 @@ Protected, local host registration from VM setup containing its vmId.
 .PARAMETER RestoreReady
 Restore the named QA Ready checkpoint of the powered-off AdminCore QA VM before running.
 This discards changes since that checkpoint in this disposable VM.
+.PARAMETER TestServer
+Optional disposable HTTP AdminCore installation bound to the host-side Default Switch address.
+Runs authenticated editor acceptance against this installation using TestAdmin.
+.PARAMETER TestAdmin
+Dedicated application administrator for the isolated API; username must start with qa-.
+.PARAMETER TestRestriction
+Also exercise the installation-wide ordinary-access policy on the disposable server.
+Use this when no other tests need active ordinary-user sessions.
 .PARAMETER OutputDirectory
 Host directory for run-specific folders containing the guest evidence and host-summary.json.
 #>
@@ -22,6 +30,9 @@ param(
     [string]$StatePath = (Join-Path $env:ProgramData 'AdminCore-QA\qa-vm.json'),
     [string]$OutputDirectory,
     [switch]$RestoreReady,
+    [uri]$TestServer,
+    [pscredential]$TestAdmin,
+    [switch]$TestRestriction,
     [ValidateRange(15,1800)][int]$BootTimeoutSeconds = 240,
     [ValidateRange(15,3600)][int]$TestTimeoutSeconds = 180,
     [ValidateRange(15,900)][int]$TransferTimeoutSeconds = 240,
@@ -60,7 +71,7 @@ function Read-RegisteredVmId([string]$Path) {
     $id
 }
 
-function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath) {
+function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath, [bool]$IncludeEditors) {
     $dir = Get-Item -LiteralPath $Dist
     if (!$dir.PSIsContainer -or $dir.PSProvider.Name -ne 'FileSystem') { throw 'DesktopDist must be a published directory.' }
     $deps = Get-Content -LiteralPath (Join-Path $dir.FullName 'AdminCore.Desktop.deps.json') -Raw | ConvertFrom-Json
@@ -101,6 +112,12 @@ function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath) 
         $test = Get-Item -LiteralPath $GuestScript
         if ($test.PSIsContainer -or ($test.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid guest test script.' }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$test.FullName,'Test-Desktop.ps1')
+        if ($IncludeEditors) {
+            foreach ($helper in 'Test-AdminEditors.ps1','QAApiRelay.cs') {
+                $file = Get-Item -LiteralPath (Join-Path $test.DirectoryName $helper)
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$helper)
+            }
+        }
     } finally { $zip.Dispose() }
     $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
     try {
@@ -134,7 +151,7 @@ function Assert-Network($Adapters) {
 # A separate host worker gives PS Direct an outer deadline as New-PSSession -VMId has no OpenTimeout parameter.
 # Collection opens a fresh Direct session, even if the runner lost its connection or timed out.
 $directWorker = {
-    param($Mode,$VmId,$Credential,$RunId,$ZipPath,$Digest,$HostOut,$BootSeconds,$TestSeconds)
+    param($Mode,$VmId,$Credential,$RunId,$ZipPath,$Digest,$HostOut,$BootSeconds,$TestSeconds,$Server,$ApiCredential,$ProbeRestriction)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $deadline = [DateTime]::UtcNow.AddSeconds($BootSeconds)
@@ -197,7 +214,7 @@ $directWorker = {
                 $ErrorActionPreference = 'Stop'
                 if (Test-Path -LiteralPath $OutDir -PathType Container) {
                     Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
-                        $_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -and
+                        ($_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -or $_.Name -cmatch '^editor-[a-z0-9-]+\.png$') -and
                         !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
                     } | Select-Object -ExpandProperty Name
                 }
@@ -254,6 +271,16 @@ $directWorker = {
                 Add-Type -AssemblyName System.IO.Compression.FileSystem
                 [IO.Compression.ZipFile]::ExtractToDirectory($Zip,$Run)
             }
+            if ($Server) {
+                Invoke-Command -Session $remote -ArgumentList $run,$Server,$ApiCredential,$ProbeRestriction -ScriptBlock {
+                    param($Run,$Server,[pscredential]$ApiCredential,$ProbeRestriction)
+                    $ErrorActionPreference = 'Stop'
+                    # DPAPI encryption uses the same guest user who runs the interactive test.
+                    $ApiCredential | Export-Clixml -LiteralPath (Join-Path $Run 'test-admin.xml')
+                    [IO.File]::WriteAllText((Join-Path $Run 'test-server.txt'),$Server)
+                    if ($ProbeRestriction) { [IO.File]::WriteAllText((Join-Path $Run 'test-restriction.flag'),'') }
+                }
+            }
             return
         }
         Invoke-Command -Session $remote -ArgumentList $run,$taskName,$RunId,$TestSeconds -ScriptBlock {
@@ -286,7 +313,7 @@ $directWorker = {
 }
 
 function Invoke-DirectStep([string]$Mode,[int]$Timeout) {
-    $arguments = @($Mode,$vm.Id,$GuestCredential,$runId,$zip,$digest,$out,$BootTimeoutSeconds,$TestTimeoutSeconds)
+    $arguments = @($Mode,$vm.Id,$GuestCredential,$runId,$zip,$digest,$out,$BootTimeoutSeconds,$TestTimeoutSeconds,$TestServer,$TestAdmin,$TestRestriction.IsPresent)
     $job = Start-Job -ScriptBlock $directWorker -ArgumentList $arguments
     Wait-Operation $job $Timeout "Guest $Mode"
 }
@@ -323,6 +350,16 @@ try {
         throw "Expected the registered generation-2 '$vmName' VM in state Off."
     }
     Assert-Network @(Get-VMNetworkAdapter -VM $vm)
+    if ($TestServer -or $TestAdmin -or $TestRestriction) {
+        if (!$TestServer -or !$TestAdmin -or $TestAdmin.UserName -notmatch '^qa-[a-z0-9._-]+$') { throw 'Supply both a disposable TestServer and a dedicated qa- test administrator.' }
+        $ifName = 'vEthernet (' + (Get-VMSwitch -Id 'c08cb7b8-9b3c-408e-8e30-5e16a3aeb444').Name + ')'
+        $gateway = @(Get-NetIPAddress -InterfaceAlias $ifName -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
+        if (!$TestServer.IsAbsoluteUri -or $TestServer.Scheme -ne 'http' -or $TestServer.Host -notin $gateway -or
+            $TestServer.Port -lt 1024 -or $TestServer.UserInfo -or $TestServer.PathAndQuery -ne '/' -or $TestServer.Fragment) {
+            throw 'The disposable HTTP installation must be on the registered internal Default Switch host address and an unprivileged port.'
+        }
+        if (!$PSBoundParameters.ContainsKey('TestTimeoutSeconds')) { $TestTimeoutSeconds = 540 }
+    }
     $checkpoint = $null
     if ($RestoreReady) {
         $found = @(Get-VMSnapshot -VM $vm -Name 'QA Ready')
@@ -337,7 +374,7 @@ try {
         $summary.checkpointId = $checkpoint.Id.ToString('D')
         Assert-Network @(Get-VMNetworkAdapter -VMSnapshot $checkpoint)
     }
-    $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip
+    $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip ([bool]$TestServer)
     $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     $summary.payloadSha256 = $digest
     $vm = Get-VM -Id $expectedId
@@ -374,8 +411,15 @@ try {
             if ($summary.taskExitCode -isnot [long] -or $summary.taskExitCode -ne 0 -or $report.status -cne 'passed') {
                 throw "Guest test failed: reported status=$($report.status), scheduler exit=$($summary.taskExitCode)."
             }
-            foreach ($imageName in 'login-light.png','login-dark.png') {
+            $images = if ($TestServer) { 'editor-grants.png','editor-collapsed.png','editor-expanded.png','editor-group-dark.png','editor-profile-dark.png' }
+                else { 'login-light.png','login-dark.png' }
+            foreach ($imageName in $images) {
                 if ((Get-Item -LiteralPath (Join-Path $out $imageName)).Length -eq 0) { throw "Empty guest screenshot: $imageName" }
+            }
+            if ($TestServer) {
+                $summary.profileFrames = @(foreach ($name in 'editor-profile-990x690.png','editor-profile-750x610.png','editor-profile-dark.png') {
+                    & (Join-Path $PSScriptRoot 'Test-QAProfileFrame.ps1') -Path (Join-Path $out $name)
+                })
             }
         } catch { $summary.errors += $_.Exception.Message }
     }

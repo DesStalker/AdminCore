@@ -1,0 +1,3 @@
+[{"viewport": [1366, 820], "centers": [792.0, 792.0, 792.0, 792.0, 792.0]}, {"viewport": [800, 700], "centers": [498.0, 498.0, 498.0, 498.0, 498.0]}, {"viewport": [390, 625], "centers": [195.0, 195.0, 195.0, 195.0, 195.0]}]
+PASS global restriction and restore: blocked ordinary session HTTP 503/200, supported administrator bypass, truthful permission and visibility previews; retained unsaved grant and membership sources.
+PASS authenticated Web, direct/inherited/admin grants, row and detail diffs, revert, conflict, three navigation actions, profile geometry, dark/light and narrow dialogs. Tested committed create with simulated failed readback and retry without duplicate POST. Offline catalog states verified with controlled browser responses.

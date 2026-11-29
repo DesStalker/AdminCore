@@ -13,7 +13,7 @@ import requests
 from playwright.sync_api import expect, sync_playwright
 
 
-def verify(origin, evidence):
+def verify(origin, evidence, exercise_global_policy):
     assert urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
     evidence.mkdir(exist_ok=True, parents=True)
     login, password = os.environ["ADMINCORE_QA_LOGIN"], os.environ["ADMINCORE_QA_PASSWORD"]
@@ -30,7 +30,8 @@ def verify(origin, evidence):
     username = "polish-" + suffix
     group = api("POST", "admin/groups", {"name": "Координатори · " + suffix, "color": "#336fa0",
                                         "permissions": ["tasks.view", "tasks.create"]})
-    api("POST", "admin/users", {"username": username, "password": secrets.token_urlsafe(24),
+    user_password = secrets.token_urlsafe(24)
+    api("POST", "admin/users", {"username": username, "password": user_password,
         "displayName": "Олена Бондар", "groupIds": [group["id"]], "permissions": ["tasks.view", "tasks.create"]})
 
     def saved():
@@ -85,6 +86,36 @@ def verify(origin, evidence):
             tab(1)
             create = row("tasks.create")
             permit = create.get_by_role("checkbox")
+            if exercise_global_policy:
+                assert login.startswith("qa-") and api("GET", "admin/access")["restricted"] is False
+                member_session = api("POST", "auth/login", {"username":username, "password":user_password})
+                member_headers = {"Authorization":"Bearer " + member_session["token"], "X-AdminCore-Api":"2"}
+                permit.uncheck(); count(1)
+                refresh = page.get_by_role("button", name="Оновити поточний екран")
+                reason = "Користувацький доступ тимчасово обмежено"
+                try:
+                    api("PUT","admin/access",{"restricted":True}); refresh.click()
+                    expect(create.locator(".grant-origin")).to_contain_text("Доступу немає · " + reason)
+                    expect(create.locator(".grant-origin")).to_contain_text(group["name"])
+                    expect(create.locator(".grant-projection")).to_contain_text("Доступу немає · " + reason)
+                    count(1)
+                    assert requests.get(origin + "/api/profile",headers=member_headers,timeout=12).status_code == 503
+                    tab(2)
+                    feature_row = form.locator('.feature-row:has([data-feature="tasks.create-entry"]) .row-copy small')
+                    expect(feature_row).to_contain_text(reason)
+                    tab(0); form.get_by_label("Адміністратор платформи",exact=True).check(); count(2)
+                    tab(1); expect(create.locator(".grant-projection")).to_contain_text("Доступ є · Адміністратор")
+                    expect(create.locator(".grant-origin")).to_contain_text(reason)
+                    tab(2); expect(feature_row).to_contain_text("Після збереження · Дозволено · показувати")
+                    tab(0); form.get_by_label("Адміністратор платформи",exact=True).uncheck()
+                    tab(1); count(1)
+                finally:
+                    api("PUT","admin/access",{"restricted":False})
+                refresh.click()
+                expect(create.locator(".grant-projection")).to_contain_text("Доступ є · " + group["name"])
+                assert requests.get(origin + "/api/profile",headers=member_headers,timeout=12).status_code == 200
+                requests.post(origin+"/api/auth/logout",headers=member_headers,timeout=12).raise_for_status()
+                permit.check(); count(0)
             count(0); permit.uncheck(); count(1)
             expect(create.locator(".change-marker")).to_be_visible()
             expect(create.locator(".grant-origin")).to_contain_text("Індивідуально")
@@ -232,6 +263,8 @@ def verify(origin, evidence):
         api("POST","auth/logout")
         http.close()
     print(json.dumps(measurements, ensure_ascii=False))
+    if exercise_global_policy:
+        print("PASS global restriction and restore: blocked ordinary session HTTP 503/200, supported administrator bypass, truthful permission and visibility previews; retained unsaved grant and membership sources.")
     print("PASS authenticated Web, direct/inherited/admin grants, row and detail diffs, revert, conflict, three navigation actions, profile geometry, dark/light and narrow dialogs. Tested committed create with simulated failed readback and retry without duplicate POST. Offline catalog states verified with controlled browser responses.")
 
 
@@ -239,5 +272,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
     parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--exercise-global-policy", action="store_true",
+                        help="Briefly enable and restore global restriction on the dedicated, otherwise idle QA server")
     args = parser.parse_args()
-    verify(args.origin.rstrip("/"), args.evidence)
+    verify(args.origin.rstrip("/"), args.evidence, args.exercise_global_policy)

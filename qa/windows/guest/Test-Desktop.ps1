@@ -6,7 +6,8 @@
     Launch with 64-bit Windows PowerShell -STA in the logged-on user's interactive session.
     Provision the guest identity separately. The host launcher supplies a fresh local output
     directory for this run. The test uses only its own app window and a private app profile.
-    It never authenticates. The password stays empty and both test addresses are loopback.
+    The login smoke uses an empty password and loopback addresses. When a dedicated API fixture
+    is present the native scenario authenticates and exercises the administration editors.
     The protected marker is provisioned through PowerShell Direct addressed to the host's
     exact VM GUID. Every published KVP must match. Missing KVPs require a non-placeholder
     SMBIOS UUID matching firmwareUuid in that marker.
@@ -143,12 +144,25 @@ public static class GuestDesktopProbe {
     [DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint options);
+    public static void Place(IntPtr window,int pid,int width,int height) {
+        RequireWindow(window,pid);
+        ShowWindow(window,9); // SW_RESTORE
+        if (!SetWindowPos(window,IntPtr.Zero,8,8,width,height,0x14)) throw new InvalidOperationException("Couldn't place the guest test window.");
+    }
     [StructLayout(LayoutKind.Sequential)] struct RectangleNative { public int Left,Top,Right,Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window,out RectangleNative rect);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
+    public static IntPtr DialogAt(int x,int y,int pid,IntPtr owner) {
+        var dialog=GetAncestor(WindowFromPoint(new Point(x,y)),2); // GA_ROOT, not the root owner
+        RequireWindow(dialog,pid);
+        if(dialog==owner) throw new InvalidOperationException("The modal action is covered or belongs to the owner.");
+        return dialog;
+    }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window,uint msg,IntPtr w,IntPtr l);
     static bool IsDefaultDesktop(IntPtr handle) {
         var name = new StringBuilder(256); int required;
@@ -340,113 +354,118 @@ public static class GuestDesktopProbe {
 
     Assert-Session
     Record-Check 'guest-session' 'passed' 'Guest identity, Windows 11 and unlocked interactive Default desktop verified.'
-    $scope='adminCoreLogin'
-    $private=Get-GuestPath (Join-Path ([IO.Path]::GetTempPath()) "AdminCore-QA-$run")
-    if (Test-Path -LiteralPath $private) { throw 'The run-specific app profile already exists.' }
-    $start=New-Object Diagnostics.ProcessStartInfo
-    $start.FileName=$exe
-    $start.WorkingDirectory=[IO.Path]::GetDirectoryName($exe)
-    $start.UseShellExecute=$false
-    $initial='http://127.0.0.1:51321'
-    $start.Arguments="--server $initial"
-    $start.EnvironmentVariables['ADMINCORE_DESKTOP_DATA']=$private
-    Assert-Session
-    $app=[Diagnostics.Process]::Start($start)
-    $windowHandle=Wait-Until 'opening the login window' {
-        $app.Refresh()
-        if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $app.MainWindowHandle }
-    } 90
-    Assert-Window
-    $window=[Windows.Automation.AutomationElement]::FromHandle($windowHandle)
-    $address=(Find-Control 'Server').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-    if ($address.Current.Value -cne $initial) { throw 'The login screen did not use the supplied loopback address.' }
-    [void](Find-Control 'Password')
-    Set-Field 'Server' 'http://127.0.0.1:51322'
-    Set-Field 'Username' 'qa-smoke'
-    Record-Check 'form-input' 'passed' 'The native Server and Username fields accepted and returned the synthetic inputs through UI Automation.'
-    Invoke-Control 'Login'
-    $status=Find-Control 'LoginStatus'
-    [void](Wait-Until 'empty-password feedback' { $status.Current.Name -ceq 'Введіть логін і пароль.' })
-    Record-Check 'local-validation' 'passed' 'The real submit button reported the required credentials with an empty password.'
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'test-server.txt')) {
+        $scope = 'adminEditors'
+        & (Join-Path $PSScriptRoot 'Test-AdminEditors.ps1') -RunId $RunId -Executable $exe -OutputDirectory $output
+    } else {
+        $scope='adminCoreLogin'
+        $private=Get-GuestPath (Join-Path ([IO.Path]::GetTempPath()) "AdminCore-QA-$run")
+        if (Test-Path -LiteralPath $private) { throw 'The run-specific app profile already exists.' }
+        $start=New-Object Diagnostics.ProcessStartInfo
+        $start.FileName=$exe
+        $start.WorkingDirectory=[IO.Path]::GetDirectoryName($exe)
+        $start.UseShellExecute=$false
+        $initial='http://127.0.0.1:51321'
+        $start.Arguments="--server $initial"
+        $start.EnvironmentVariables['ADMINCORE_DESKTOP_DATA']=$private
+        Assert-Session
+        $app=[Diagnostics.Process]::Start($start)
+        $windowHandle=Wait-Until 'opening the login window' {
+            $app.Refresh()
+            if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $app.MainWindowHandle }
+        } 90
+        Assert-Window
+        $window=[Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+        $address=(Find-Control 'Server').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if ($address.Current.Value -cne $initial) { throw 'The login screen did not use the supplied loopback address.' }
+        [void](Find-Control 'Password')
+        Set-Field 'Server' 'http://127.0.0.1:51322'
+        Set-Field 'Username' 'qa-smoke'
+        Record-Check 'form-input' 'passed' 'The native Server and Username fields accepted and returned the synthetic inputs through UI Automation.'
+        Invoke-Control 'Login'
+        $status=Find-Control 'LoginStatus'
+        [void](Wait-Until 'empty-password feedback' { $status.Current.Name -ceq 'Введіть логін і пароль.' })
+        Record-Check 'local-validation' 'passed' 'The real submit button reported the required credentials with an empty password.'
 
-    $transform=$null
-    if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$transform) -and $transform.Current.CanResize) {
-        $original=$window.Current.BoundingRectangle
-        Assert-Window
-        $transform.Resize($original.Width-50,$original.Height-30)
-        [void](Wait-Until 'resizing the window' { $window.Current.BoundingRectangle.Width -lt $original.Width-10 })
-        Assert-Window
-        $transform.Resize($original.Width,$original.Height)
-        [void](Wait-Until 'restoring window size' { [Math]::Abs($window.Current.BoundingRectangle.Width-$original.Width) -le 3 })
-        Record-Check 'resize' 'passed' 'The window changed width and returned to its original size.'
-    } else { Record-Check 'resize' 'skipped' 'The login window has fixed dimensions.' }
+        $transform=$null
+        if ($window.TryGetCurrentPattern([Windows.Automation.TransformPattern]::Pattern,[ref]$transform) -and $transform.Current.CanResize) {
+            $original=$window.Current.BoundingRectangle
+            Assert-Window
+            $transform.Resize($original.Width-50,$original.Height-30)
+            [void](Wait-Until 'resizing the window' { $window.Current.BoundingRectangle.Width -lt $original.Width-10 })
+            Assert-Window
+            $transform.Resize($original.Width,$original.Height)
+            [void](Wait-Until 'restoring window size' { [Math]::Abs($window.Current.BoundingRectangle.Width-$original.Width) -le 3 })
+            Record-Check 'resize' 'passed' 'The window changed width and returned to its original size.'
+        } else { Record-Check 'resize' 'skipped' 'The login window has fixed dimensions.' }
 
-    Assert-Window
-    $scrollFilter=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty,$true)
-    $scroll=$null
-    foreach ($candidate in $window.FindAll([Windows.Automation.TreeScope]::Descendants,$scrollFilter)) {
-        $p=$candidate.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
-        if ($p.Current.VerticallyScrollable) { $scroll=$p; break }
-    }
-    if ($scroll) {
-        $original=$scroll.Current.VerticalScrollPercent
-        $destination=if($original -lt 50){100.0}else{0.0}
         Assert-Window
-        $scroll.SetScrollPercent(-1,$destination)
-        [void](Wait-Until 'scrolling login content' { [Math]::Abs($scroll.Current.VerticalScrollPercent-$original) -gt 1 })
-        Assert-Window
-        $scroll.SetScrollPercent(-1,$original)
-        [void](Wait-Until 'restoring the scroll position' { [Math]::Abs($scroll.Current.VerticalScrollPercent-$original) -le 1 })
-        Record-Check 'scroll' 'passed' 'The scrollable login content moved and returned to the original position.'
-    } else { Record-Check 'scroll' 'skipped' 'The current guest display has no vertically scrollable login content.' }
-
-    $light=Take-Frame 'login-light.png'
-    Invoke-Control 'Theme'
-    $preference=Join-Path $private 'appearance.txt'
-    [void](Wait-Until 'applying dark theme' { [IO.File]::Exists($preference) -and [IO.File]::ReadAllText($preference).Trim() -ceq 'dark' })
-    # PrintWindow captures the compositor. Allow it to present the changed native surfaces.
-    Start-Sleep -Milliseconds 300
-    $dark=Take-Frame 'login-dark.png'
-    if ($light-$dark -lt 30) { throw "Dark theme did not visibly change the login panel (light=$light, dark=$dark)." }
-    Invoke-Control 'Theme'
-    [void](Wait-Until 'restoring light theme' { [IO.File]::ReadAllText($preference).Trim() -ceq 'light' })
-    Record-Check 'theme' 'passed' ("Login panel luminance changed from {0:F1} to {1:F1}. Light preference restored." -f $light,$dark)
-    Assert-Window
-    Invoke-Control 'LoginClose'
-    if (!$app.WaitForExit(5000)) { throw 'LoginClose did not terminate the QA process.' }
-    Assert-Session
-    $scope='windowsCapabilities'
-    $capabilities=[GuestDesktopProbe]::ExerciseWindow($sessionId)
-    $record.windowsCapabilities=[ordered]@{
-        probe='Dedicated WinForms window'; sizeBefore=$capabilities.SizeBefore; sizeAfter=$capabilities.SizeAfter
-        firstItemBefore=$capabilities.FirstItemBefore; firstItemAfter=$capabilities.FirstItemAfter
-        cursorBefore=$capabilities.CursorBefore; cursorTarget=$capabilities.CursorTarget; cursorRestored=$capabilities.CursorAfterRestore
-    }
-    Record-Check 'window-resize' 'passed' ("Window pixel size changed from {0} to {1}." -f $capabilities.SizeBefore,$capabilities.SizeAfter)
-    Record-Check 'list-scroll' 'passed' ("First visible native list item changed from {0} to {1}." -f $capabilities.FirstItemBefore,$capabilities.FirstItemAfter)
-    Record-Check 'guest-cursor' 'passed' 'The guest cursor reached the QA control and returned to its original screen position.'
-    $apiAvailable=$false
-    try { $apiAvailable=$null -ne [Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] }
-    catch [System.Management.Automation.RuntimeException] { $apiAvailable=$false }
-    $services=@(Get-Service -Name 'WpnService','WpnUserService*' -ErrorAction SilentlyContinue)
-    $record.windowsCapabilities.notifications=[ordered]@{
-        toastManagerTypeAvailable=$apiAvailable
-        systemService=@($services | Where-Object Name -eq 'WpnService' | ForEach-Object { $_.Status.ToString() })
-        runningUserServices=@($services | Where-Object { $_.Name -like 'WpnUserService_*' -and $_.Status -eq 'Running' }).Count
-        deliveryTested=$false # WinRT toast delivery
-        shellBalloonStatus='not-observed'
-    }
-    Record-Check 'notification-platform' 'observed' 'Queried the WinRT type and Windows notification services.'
-    Assert-Session
-    $balloonDetail='Windows did not report BalloonTipShown within six seconds.'
-    try {
-        if ([GuestDesktopProbe]::ObserveShellBalloon($sessionId,$run,6000)) {
-            $record.windowsCapabilities.notifications.shellBalloonStatus='observed'
-            $balloonDetail='Windows reported BalloonTipShown for the temporary QA notification icon.'
+        $scrollFilter=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty,$true)
+        $scroll=$null
+        foreach ($candidate in $window.FindAll([Windows.Automation.TreeScope]::Descendants,$scrollFilter)) {
+            $p=$candidate.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+            if ($p.Current.VerticallyScrollable) { $scroll=$p; break }
         }
-    } catch { $balloonDetail="Guest shell notification could not be observed: $($_.Exception.Message)" }
-    Record-Check 'shell-balloon' $record.windowsCapabilities.notifications.shellBalloonStatus $balloonDetail
-    Assert-Session
+        if ($scroll) {
+            $original=$scroll.Current.VerticalScrollPercent
+            $destination=if($original -lt 50){100.0}else{0.0}
+            Assert-Window
+            $scroll.SetScrollPercent(-1,$destination)
+            [void](Wait-Until 'scrolling login content' { [Math]::Abs($scroll.Current.VerticalScrollPercent-$original) -gt 1 })
+            Assert-Window
+            $scroll.SetScrollPercent(-1,$original)
+            [void](Wait-Until 'restoring the scroll position' { [Math]::Abs($scroll.Current.VerticalScrollPercent-$original) -le 1 })
+            Record-Check 'scroll' 'passed' 'The scrollable login content moved and returned to the original position.'
+        } else { Record-Check 'scroll' 'skipped' 'The current guest display has no vertically scrollable login content.' }
+
+        $light=Take-Frame 'login-light.png'
+        Invoke-Control 'Theme'
+        $preference=Join-Path $private 'appearance.txt'
+        [void](Wait-Until 'applying dark theme' { [IO.File]::Exists($preference) -and [IO.File]::ReadAllText($preference).Trim() -ceq 'dark' })
+        # PrintWindow captures the compositor. Allow it to present the changed native surfaces.
+        Start-Sleep -Milliseconds 300
+        $dark=Take-Frame 'login-dark.png'
+        if ($light-$dark -lt 30) { throw "Dark theme did not visibly change the login panel (light=$light, dark=$dark)." }
+        Invoke-Control 'Theme'
+        [void](Wait-Until 'restoring light theme' { [IO.File]::ReadAllText($preference).Trim() -ceq 'light' })
+        Record-Check 'theme' 'passed' ("Login panel luminance changed from {0:F1} to {1:F1}. Light preference restored." -f $light,$dark)
+        Assert-Window
+        Invoke-Control 'LoginClose'
+        if (!$app.WaitForExit(5000)) { throw 'LoginClose did not terminate the QA process.' }
+        Assert-Session
+        $scope='windowsCapabilities'
+        $capabilities=[GuestDesktopProbe]::ExerciseWindow($sessionId)
+        $record.windowsCapabilities=[ordered]@{
+            probe='Dedicated WinForms window'; sizeBefore=$capabilities.SizeBefore; sizeAfter=$capabilities.SizeAfter
+            firstItemBefore=$capabilities.FirstItemBefore; firstItemAfter=$capabilities.FirstItemAfter
+            cursorBefore=$capabilities.CursorBefore; cursorTarget=$capabilities.CursorTarget; cursorRestored=$capabilities.CursorAfterRestore
+        }
+        Record-Check 'window-resize' 'passed' ("Window pixel size changed from {0} to {1}." -f $capabilities.SizeBefore,$capabilities.SizeAfter)
+        Record-Check 'list-scroll' 'passed' ("First visible native list item changed from {0} to {1}." -f $capabilities.FirstItemBefore,$capabilities.FirstItemAfter)
+        Record-Check 'guest-cursor' 'passed' 'The guest cursor reached the QA control and returned to its original screen position.'
+        $apiAvailable=$false
+        try { $apiAvailable=$null -ne [Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] }
+        catch [System.Management.Automation.RuntimeException] { $apiAvailable=$false }
+        $services=@(Get-Service -Name 'WpnService','WpnUserService*' -ErrorAction SilentlyContinue)
+        $record.windowsCapabilities.notifications=[ordered]@{
+            toastManagerTypeAvailable=$apiAvailable
+            systemService=@($services | Where-Object Name -eq 'WpnService' | ForEach-Object { $_.Status.ToString() })
+            runningUserServices=@($services | Where-Object { $_.Name -like 'WpnUserService_*' -and $_.Status -eq 'Running' }).Count
+            deliveryTested=$false # WinRT toast delivery
+            shellBalloonStatus='not-observed'
+        }
+        Record-Check 'notification-platform' 'observed' 'Queried the WinRT type and Windows notification services.'
+        Assert-Session
+        $balloonDetail='Windows did not report BalloonTipShown within six seconds.'
+        try {
+            if ([GuestDesktopProbe]::ObserveShellBalloon($sessionId,$run,6000)) {
+                $record.windowsCapabilities.notifications.shellBalloonStatus='observed'
+                $balloonDetail='Windows reported BalloonTipShown for the temporary QA notification icon.'
+            }
+        } catch { $balloonDetail="Guest shell notification could not be observed: $($_.Exception.Message)" }
+        Record-Check 'shell-balloon' $record.windowsCapabilities.notifications.shellBalloonStatus $balloonDetail
+        Assert-Session
+    }
     $record.status='passed'
 } catch {
     $record.error=$_.Exception.Message
