@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static AdminCore.Desktop.Atelier;
@@ -31,16 +32,35 @@ internal sealed class AdminEditSurface : Grid
     public string Title { get; }
 
     public AdminEditSurface(string prefix, string title, Control heading, Page[] pages, int selectedPage,
-        Func<Task> commit, Func<Task> reload, string? result)
+        Func<Task> commit, Func<Task> reload, string? result, bool folderTabs = false)
     {
         this.pages = pages;
         this.commit = commit;
         this.reload = reload;
         Title = title;
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto");
+        if (folderTabs)
+        {
+            var backing = new Border { CornerRadius = new CornerRadius(9, 9, 0, 0) };
+            backing.Classes.Add("folder-header");
+            Grid.SetRowSpan(backing, 2);
+            Cell(this, backing, 0);
+            heading.Margin = new Thickness(14, 11, 14, 8);
+            var rail = new Grid();
+            var seam = Rule();
+            seam.VerticalAlignment = VerticalAlignment.Bottom;
+            Cell(rail, seam, 0);
+            Cell(rail, strip, 0);
+            Cell(this, rail, 0, 1);
+            var sheet = new Border { CornerRadius = new CornerRadius(0, 0, 9, 9) };
+            sheet.Classes.Add("folder-sheet");
+            Grid.SetRowSpan(sheet, 3);
+            Cell(this, sheet, 0, 2);
+        }
+        else Cell(this, strip, 0, 1);
         Cell(this, heading, 0);
-        Cell(this, strip, 0, 1);
         error = Id(Text("", 13, "danger"), prefix + "Error");
+        if (folderTabs) error.Margin = new Thickness(14, 8, 14, 0);
         error.IsVisible = false;
         Cell(this, error, 0, 2);
         Cell(this, body, 0, 3);
@@ -58,13 +78,34 @@ internal sealed class AdminEditSurface : Grid
             marker.Classes.Add("badge");
             marker.Classes.Add("warning");
             markers[i] = marker;
-            var link = Button(p.Title, prefix + p.Id + "Tab", style: "nav");
-            link.Content = Row(5, Text(p.Title, 13, weight: FontWeight.SemiBold), marker);
-            link.Margin = new Thickness(0, 3, 3, 4);
+            var link = Button(p.Title, prefix + p.Id + "Tab", style: folderTabs ? "folder-tab" : "nav");
+            var label = Text(p.Title, 13, weight: FontWeight.SemiBold);
+            if (folderTabs)
+            {
+                link.Content = Row(5, label, new Border { Child = marker, MinWidth = 17 });
+                link.KeyDown += (_, e) =>
+                {
+                    var next = e.Key switch
+                    {
+                        Key.Left => (index + pages.Length - 1) % pages.Length, Key.Right => (index + 1) % pages.Length,
+                        Key.Home => 0, Key.End => pages.Length - 1, _ => -1
+                    };
+                    if (next < 0) return;
+                    ShowPage(next);
+                    links[next].Focus();
+                    e.Handled = true;
+                };
+            }
+            else
+            {
+                link.Content = Row(5, label, marker);
+                link.Margin = new Thickness(0, 3, 3, 4);
+            }
             link.Click += (_, _) => ShowPage(index);
             strip.Children.Add(link);
             links[i] = link;
-            scroll[i] = Id(new ScrollViewer { Content = new Border { Child = p.Content, Padding = new Thickness(0, 2, 5, 7) },
+            scroll[i] = Id(new ScrollViewer { Content = new Border { Child = p.Content,
+                Padding = folderTabs ? new Thickness(14, 12, 10, 14) : new Thickness(0, 2, 5, 7) },
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, prefix + p.Id + "Scroll");
         }
         save = Button("Зберегти", prefix + "Save", "check", "primary");
@@ -78,6 +119,7 @@ internal sealed class AdminEditSurface : Grid
         status = Id(Text("", 13, "muted"), prefix + "Pending");
         status.VerticalAlignment = VerticalAlignment.Center;
         var bar = new AdaptivePair(status, buttons, 525, 8, .47);
+        if (folderTabs) bar.Margin = new Thickness(12, 2, 12, 9);
         Cell(this, Stack(5, Rule(), bar), 0, 4);
         ShowPage(Math.Clamp(selectedPage, 0, pages.Length - 1));
         RefreshCounts(result);
@@ -86,7 +128,11 @@ internal sealed class AdminEditSurface : Grid
     private void ShowPage(int next)
     {
         PageIndex = next;
-        for (int i = 0; i < links.Length; i++) links[i].Classes.Set("selected", i == next);
+        for (int i = 0; i < links.Length; i++)
+        {
+            links[i].Classes.Set("selected", i == next);
+            AutomationProperties.SetItemStatus(links[i], i == next ? "Активна вкладка" : "");
+        }
         body.Content = scroll[next];
     }
 

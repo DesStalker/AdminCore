@@ -17,7 +17,7 @@ internal sealed partial class AdminPanel
         public GroupTag Tag => new(Id, Name, Color);
     }
     private sealed record GrantEditor(StackPanel Layout, Dictionary<string, CheckBox> Boxes,
-        Dictionary<string, TextBlock> Sources, string[] Original, DraftSection Draft)
+        Dictionary<string, ConfirmedAccess> Sources, string[] Original, DraftSection Draft)
     {
         public HashSet<string> Selected() => Original.Where(p => !Boxes.ContainsKey(p))
             .Concat(Boxes.Where(p => p.Value.IsChecked == true).Select(p => p.Key)).ToHashSet(StringComparer.Ordinal);
@@ -30,7 +30,7 @@ internal sealed partial class AdminPanel
             : "Позначка призначає право індивідуально. Групи також надають доступ. Під кожним правом показано його фактичні джерела.";
         var pane = Stack(9, WithHelp(Section(title), title, explanation, prefix + "help"));
         var choices = new Dictionary<string, CheckBox>();
-        var sources = new Dictionary<string, TextBlock>();
+        var sources = new Dictionary<string, ConfirmedAccess>();
         var draft = new DraftSection();
         foreach (var module in modules.OrderBy(m => m.Name))
         {
@@ -50,10 +50,10 @@ internal sealed partial class AdminPanel
                 var row = Stack(1, WithHelp(box, label, description, prefix + "help-" + key, key));
                 if (inherited is not null)
                 {
-                    var source = Id(Text("", 12, "muted"), "Effective-" + key);
-                    source.Margin = new Thickness(30, 0, 0, 3);
+                    var source = new ConfirmedAccess("Effective-" + key);
+                    source.Label.Margin = new Thickness(30, 0, 0, 3);
                     sources.Add(key, source);
-                    row.Children.Add(source);
+                    row.Children.Add(source.Label);
                 }
                 bool before = assigned.Contains(key);
                 string fieldId = prefix + key;
@@ -62,8 +62,8 @@ internal sealed partial class AdminPanel
                     if (before == (box.IsChecked == true)) return null;
                     string transition = before ? "Надано → буде відкликано" : "Не надано → буде надано";
                     return new((inherited is null ? "Право групи: " : "Прямий дозвіл: ") + transition,
-                        sources.GetValueOrDefault(key)?.Text);
-                }));
+                        sources.GetValueOrDefault(key)?.Details);
+                }, box, () => sources.GetValueOrDefault(key)?.Projection));
                 return box;
             }
             var basic = Choice(module.Permission, true);
@@ -169,10 +169,10 @@ internal sealed partial class AdminPanel
         var fields = new DraftSection();
         var general = Stack(9, Card(Stack(10, Section("Оформлення групи"), preview, Rule(),
             fields.Track(Field("Назва групи", name), "AdminGroupName", "Назва групи",
-                () => DraftChange.Between(group?.Name, name.Text?.Trim())),
+                () => DraftChange.Between(group?.Name, name.Text?.Trim()), name),
             new AdaptivePair(Field("Відтінок", palette),
                 fields.Track(Field("Власний колір HEX", color), "AdminGroupColor", "Колір групи",
-                    () => DraftChange.Between(group?.Color ?? "#852441", color.Text?.Trim(), StringComparison.OrdinalIgnoreCase)),
+                    () => DraftChange.Between(group?.Color ?? "#852441", color.Text?.Trim(), StringComparison.OrdinalIgnoreCase), color),
                 460, 12, .63)), 14));
         var grants = BuildGrants(group?.Permissions ?? [], "GroupGrant-", "Дозволи групи");
         AdminEditSurface? surface = null;

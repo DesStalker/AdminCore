@@ -17,6 +17,9 @@
           <SolidColorBrush x:Key="AcDangerFill">#FBE8E8</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarn">#895513</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarnFill">#FBF0D8</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDraftGold">#E8B548</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDraftRim">#9C6B13</SolidColorBrush>
+          <SolidColorBrush x:Key="AcFolderBack">#EEEAE9</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#E8F3EB</SolidColorBrush>
           <SolidColorBrush x:Key="AcInfo">#295E85</SolidColorBrush>
           <SolidColorBrush x:Key="AcInfoFill">#E7F0F8</SolidColorBrush>
@@ -41,6 +44,9 @@
           <SolidColorBrush x:Key="AcDangerFill">#492C35</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarn">#F6CB85</SolidColorBrush>
           <SolidColorBrush x:Key="AcWarnFill">#443927</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDraftGold">#E8B548</SolidColorBrush>
+          <SolidColorBrush x:Key="AcDraftRim">#E8B548</SolidColorBrush>
+          <SolidColorBrush x:Key="AcFolderBack">#242127</SolidColorBrush>
           <SolidColorBrush x:Key="AcGoodFill">#294035</SolidColorBrush>
           <SolidColorBrush x:Key="AcInfo">#9ACBED</SolidColorBrush>
           <SolidColorBrush x:Key="AcInfoFill">#253744</SolidColorBrush>

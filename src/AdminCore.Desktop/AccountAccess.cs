@@ -9,10 +9,11 @@ namespace AdminCore.Desktop;
 
 internal sealed partial class AdminPanel
 {
-    private Control MembershipForm(HashSet<string> selected, Action changed, out Action refresh)
+    private Control MembershipForm(HashSet<string> selected, Action changed, out Action refresh, out Button addButton)
     {
         var chips = new WrapPanel();
         var add = Button("Додати групу", "MembershipAdd", "plus");
+        addButton = add;
         var searchBox = Input("MembershipSearch", max: 80);
         searchBox.Watermark = "Пошук за назвою групи";
         AutomationProperties.SetName(searchBox, "Пошук груп для призначення");
@@ -68,7 +69,7 @@ internal sealed partial class AdminPanel
     }
 
     private Control? FeatureForm(Dictionary<string, bool> overrides, Dictionary<string, bool> original,
-        DraftSection draft, Dictionary<string, TextBlock> rows, Action changed)
+        DraftSection draft, Dictionary<string, ConfirmedAccess> rows, Action changed)
     {
         if (!modules.Any(m => m.Features is { Length: > 0 })) return null;
         var form = Stack(8, WithHelp(Section("Видимість функцій"), "Видимість функцій",
@@ -79,7 +80,7 @@ internal sealed partial class AdminPanel
             form.Children.Add(Row(8, IconBox(module.Icon ?? "module", 26), Text(module.Name, 15, weight: FontWeight.SemiBold)));
             foreach (var feature in module.Features!.OrderBy(f => f.DisplayName))
             {
-                var current = Id(Text("", 12, "muted"), "VisibleState-" + feature.Id);
+                var current = new ConfirmedAccess("VisibleState-" + feature.Id);
                 rows.Add(feature.Id, current);
                 var choose = Id(new ComboBox
                 {
@@ -99,13 +100,14 @@ internal sealed partial class AdminPanel
                     ? "Виберіть, чи показувати цю функцію в інтерфейсі користувача." : feature.Description;
                 var heading = Stack(3, WithHelp(Text(feature.DisplayName, 14, weight: FontWeight.SemiBold),
                     feature.DisplayName, description, "FeatureHelp-" + feature.Id, feature.Id));
-                heading.Children.Add(current);
+                heading.Children.Add(current.Label);
                 string Setting(Dictionary<string, bool> values) => values.TryGetValue(feature.Id, out var on)
                     ? on ? "Показувати" : "Приховати"
                     : feature.DefaultVisible ? "За замовчуванням (показувати)" : "За замовчуванням (приховати)";
                 form.Children.Add(draft.Track(new AdaptivePair(heading, choose, 450, 8, .51), "FeatureChoice-" + feature.Id,
                     module.Name + " · " + feature.DisplayName, () =>
-                        DraftChange.Between(Setting(original), Setting(overrides)) is { } diff ? diff with { Context = current.Text } : null));
+                        DraftChange.Between(Setting(original), Setting(overrides)) is { } diff ? diff with { Context = current.Details } : null,
+                        choose, () => current.Projection));
             }
         }
         return form;

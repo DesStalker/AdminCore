@@ -208,7 +208,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         enabled.IsEnabled = user is not null;
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         var title = user is null ? "Новий обліковий запис" : string.IsNullOrWhiteSpace(user.DisplayName) ? user.Username : user.DisplayName;
-        Cell(heading, Stack(1, Section(title), Text(user is null ? "Створення користувача" : user.Username + " · " + (user.IsAdmin ? "Адміністратор" : "Працівник"), 12, "muted")), 0);
+        Cell(heading, Stack(1, Id(Section(title), "AdminUserHeading"), Text(user is null ? "Створення користувача" : user.Username + " · " + (user.IsAdmin ? "Адміністратор" : "Працівник"), 12, "muted")), 0);
         var accountState = new ContentControl();
         void ShowState(UserProfile saved) => accountState.Content = StatusBadge(saved.Active ? "Активний" : "Неактивний", saved.Active ? "good" : "danger");
         if (user is not null)
@@ -219,12 +219,12 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         var profileFields = new DraftSection();
         Control TextField(string label, TextBox box, string? saved) =>
             profileFields.Track(Field(label, box), AutomationProperties.GetAutomationId(box)!, label,
-                () => DraftChange.Between(saved, box.Text?.Trim()));
+                () => DraftChange.Between(saved, box.Text?.Trim()), box);
         var identity = Stack(12, new AdaptivePair(TextField("Логін", login, user?.Username), TextField("Ім’я", display, user?.DisplayName), 470, 11),
             new AdaptivePair(TextField("Робоче місце", workplace, user?.Workplace), TextField("Контакти", contacts, user?.Contact), 470, 11),
             TextField("Примітки", notes, user?.Notes),
             profileFields.Track(Field(user is null ? "Пароль" : "Змінити пароль", password), "AdminUserPassword", "Пароль",
-                () => string.IsNullOrEmpty(password.Text) ? null : new(user is null ? "Буде встановлено пароль" : "Буде встановлено новий пароль")),
+                () => string.IsNullOrEmpty(password.Text) ? null : new(user is null ? "Буде встановлено пароль" : "Буде встановлено новий пароль"), password),
             new AdaptivePair(profileFields.Track(enabled, "AdminUserActive", "Стан облікового запису",
                     () => DraftChange.Between(user?.Active == false ? "Неактивний" : "Активний", enabled.IsChecked == true ? "Активний" : "Неактивний")),
                 profileFields.Track(isAdmin, "AdminUserIsAdmin", "Роль",
@@ -238,7 +238,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
         AdminEditSurface? surface = null;
         var grantEditor = BuildGrants(user?.Permissions ?? [], "AdminGrant-", "Права доступу",
             grant => isAdmin.IsChecked == true || groups.Any(g => selectedGroups.Contains(g.Id) && g.Permissions.Contains(grant)));
-        var featureRows = new Dictionary<string, TextBlock>();
+        var featureRows = new Dictionary<string, ConfirmedAccess>();
         var featureForm = FeatureForm(preferences, originalPreferences, visibilityFields, featureRows, Explain);
         void Explain()
         {
@@ -267,11 +267,10 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                 {
                     if (!grantEditor.Sources.TryGetValue(key, out var line)) continue;
                     string before = AccessText(key, false), after = AccessText(key, true);
-                    bool preview = before != after || direct.Contains(key) != (user?.Permissions.Contains(key) == true);
-                    line.Text = preview ? $"Підтверджено: {before}\nПісля збереження: {after}" : before;
-                    bool allowed = !preview && before.StartsWith("Надано", StringComparison.Ordinal);
-                    line.Classes.Set("good", allowed);
-                    line.Classes.Set("muted", !allowed);
+                    line.Set(before, after);
+                    bool allowed = before.StartsWith("Надано", StringComparison.Ordinal);
+                    line.Label.Classes.Set("good", allowed);
+                    line.Label.Classes.Set("muted", !allowed);
                 }
                 foreach (var f in mod.Features ?? [])
                 {
@@ -283,7 +282,7 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
                         (draft ? preferences : originalPreferences).GetValueOrDefault(f.Id, f.DefaultVisible) ? "Видно в інтерфейсі" : "Приховано в інтерфейсі";
                     var before = Visibility(false);
                     var after = Visibility(true);
-                    line.Text = before == after ? before : $"Підтверджено: {before}\nПісля збереження: {after}";
+                    line.Set(before, after);
                 }
             }
             surface?.RefreshCounts();
@@ -295,8 +294,9 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             var joined = string.Join(", ", names);
             return joined.Length == 0 ? "Без груп" : joined;
         }
-        var membership = profileFields.Track(MembershipForm(selectedGroups, Explain, out updateMembership), "Membership", "Членство у групах", () =>
-            selectedGroups.SetEquals(user?.GroupIds ?? []) ? null : new(GroupNames(user?.GroupIds ?? []) + " → " + GroupNames(selectedGroups)));
+        var memberList = MembershipForm(selectedGroups, Explain, out updateMembership, out var addGroup);
+        var membership = profileFields.Track(memberList, "Membership", "Членство у групах", () =>
+            selectedGroups.SetEquals(user?.GroupIds ?? []) ? null : new(GroupNames(user?.GroupIds ?? []) + " → " + GroupNames(selectedGroups)), addGroup);
         updateMembership();
         isAdmin.IsCheckedChanged += (_, _) => Explain();
         foreach (var choice in grantEditor.Boxes.Values) choice.IsCheckedChanged += (_, _) => Explain();
@@ -348,12 +348,12 @@ internal sealed partial class AdminPanel : Grid, IRefreshableModuleView
             Filter();
             RenderGroupRows();
         }
-        var profile = Stack(9, Card(identity, 14), Card(Stack(8, Section("Членство у групах"), membership), 14));
+        var profile = Stack(12, identity, Rule(), Section("Членство у групах"), membership);
         surface = new AdminEditSurface("AdminUser", title, heading,
             [new("Profile", "Профіль", profile, profileFields),
-             new("Permissions", "Дозволи", Card(grantEditor.Layout, 14), grantEditor.Draft),
-             new("Visibility", "Видимість", Card(featureForm ?? Text("Немає керованих функцій."), 14), visibilityFields)],
-            page, Save, Reload, result);
+             new("Permissions", "Дозволи", grantEditor.Layout, grantEditor.Draft),
+             new("Visibility", "Видимість", featureForm ?? Text("Немає керованих функцій."), visibilityFields)],
+            page, Save, Reload, result, folderTabs: true);
         foreach (var field in new[] { login, display, workplace, contacts, notes, password })
             field.TextChanged += (_, _) => surface.RefreshCounts();
         enabled.IsCheckedChanged += (_, _) => Explain();

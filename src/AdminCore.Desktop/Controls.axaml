@@ -277,4 +277,63 @@
   <Style Selector="ScrollBar /template/ Thumb:pressed /template/ Border">
     <Setter Property="Background" Value="{DynamicResource AcAccent}"/>
   </Style>
+  <!-- The header carries the back tabs; the selected tab paints over its bottom rule. -->
+  <Style Selector="Border.folder-header">
+    <Setter Property="Background" Value="{DynamicResource AcFolderBack}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="BorderThickness" Value="1,1,1,0"/>
+  </Style>
+  <Style Selector="Border.folder-sheet">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="BorderThickness" Value="1,0,1,1"/>
+  </Style>
+  <Style Selector="Button.folder-tab">
+    <Setter Property="Height" Value="32"/><Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Margin" Value="0,0,2,0"/><Setter Property="Padding" Value="11,2"/>
+    <Setter Property="CornerRadius" Value="7,7,0,0"/>
+    <Setter Property="VerticalAlignment" Value="Bottom"/>
+    <Setter Property="Background" Value="{DynamicResource AcWash}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcMuted}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+  </Style>
+  <Style Selector="Button.folder-tab.selected">
+    <Setter Property="Height" Value="38"/>
+    <Setter Property="BorderThickness" Value="1,1,1,0"/>
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcAccent}"/>
+  </Style>
+  <Style Selector="Button.folder-tab.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.folder-tab.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcAccent}"/>
+    <Setter Property="BorderThickness" Value="1,1,1,0"/>
+  </Style>
+
+  <Style Selector="CheckBox.draft-edited:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcDraftGold}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDraftRim}"/>
+  </Style>
+  <Style Selector="CheckBox.draft-edited:unchecked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDraftRim}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+  </Style>
+  <Style Selector="CheckBox.draft-edited:checked /template/ Path#CheckGlyph">
+    <Setter Property="Fill" Value="#362707"/>
+  </Style>
+  <Style Selector="TextBox.draft-edited /template/ Border#PART_BorderElement, ComboBox.draft-edited /template/ Border#Background, ComboBox.draft-edited:focus /template/ Border#HighlightBackground">
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDraftRim}"/>
+  </Style>
+  <Style Selector="Button.draft-edited /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource AcDraftRim}"/>
+  </Style>
+  <Style Selector="Button.draft-hint">
+    <Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/>
+    <Setter Property="MinWidth" Value="22"/><Setter Property="MinHeight" Value="22"/>
+    <Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Background" Value="{DynamicResource AcWarnFill}"/>
+  </Style>
+  <Style Selector="Button.draft-hint local|Glyph"><Setter Property="Foreground" Value="{DynamicResource AcWarn}"/></Style>
 </Styles>
