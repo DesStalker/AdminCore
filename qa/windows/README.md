@@ -18,7 +18,13 @@ SHA-256 релізного ZIP — `a873c8824713c6ee12197037590030ff3c7b01631ac0
 
 До перезапуску перевірено синтаксис усіх шести сценаріїв у Windows PowerShell 5.1 і PowerShell 7.6.9, пакування 220 файлів застосунку та одного тестового сценарію, а також SHA-256 упакованого EXE. Окремо виконана перевірка ідентичності гостя відхилила фізичний ПК до будь-яких дій із GUI.
 
-## Перше налаштування після перезапуску
+## Стан після перезапуску, 29 листопада 2026
+
+Служби `vmms`, `vmcompute` і `hns` запустилися. До створення стенда Hyper-V повернув порожній список VM. Окремо доступні Default Switch та внутрішній комутатор WSL, Ubuntu зареєстрована як WSL 2. Підготовлено **AdminCore QA**, GUID `3cbc2573-e37e-402c-85d8-8ed7cf5f27ea`. Інвентаризація збережена у `artifacts/windows-qa/host-post-reboot.json`.
+
+Виконано перший запуск із порожнім VHDX. Через Hyper-V отримано кадр UEFI 1024×768 з повідомленням про відсутність завантажувача ОС. VMConnect не відкривався. Після перевірки прошивку вимкнено, Hyper-V підтвердив `Off` і 0 байтів виділеної RAM. Локальні докази — `artifacts/windows-qa/firmware-post-reboot.png` та `artifacts/windows-qa/firmware-run.json`. Стан підготовки — `awaiting-media`. Перевірка AdminCore Desktop, PowerShell Direct і створення контрольної точки очікують встановлення гостьової Windows.
+
+## Налаштування на новому хості та продовження на цьому ПК
 
 Команди хоста нижче виконуються з кореня репозиторію у 64-бітному **Windows PowerShell 5.1** із правами адміністратора.
 
@@ -29,17 +35,17 @@ Get-VM | Select-Object Name, Id, State
 Get-VMSwitch | Select-Object Name, Id, SwitchType
 ```
 
-1. Виберіть офіційний Windows 11 x64 ISO, для якого є право встановлення у VM. Microsoft також пропонує 90-денну Windows 11 Enterprise Evaluation. Реєстрацію проходить оператор. Після реєстрації перша команда нижче завантажує офіційний en-US x64 Evaluation ISO і перевіряє розмір та SHA-256. Для власного ліцензованого ISO пропустіть завантаження та передайте `-IsoPath` і відомий `-ExpectedSha256` під час створення VM. [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise) · [Контрольні суми Microsoft](https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/09/verify-the-authenticity-of-a-windows-11-enterprise-evaluation-iso-file).
+1. На новому хості створіть обладнання командою `.\qa\windows\New-QAVM.ps1`. На ПК оператора VM вже є. Для встановлення потрібен офіційний Windows 11 x64 ISO із правом використання у VM. Для 90-денної Enterprise Evaluation Microsoft передбачає реєстрацію. Після неї перша команда нижче завантажує en-US x64 ISO й перевіряє розмір та SHA-256. Для власного ліцензованого образу задайте `$iso` як локальний шлях і передайте опублікований для нього `-ExpectedSha256` сценарію підключення носія. [Реєстрація Microsoft](https://info.microsoft.com/ww-landing-windows-11-enterprise.html) · [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise) · [Контрольні суми Microsoft](https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/09/verify-the-authenticity-of-a-windows-11-enterprise-evaluation-iso-file).
 
 ```powershell
 $iso = .\qa\windows\Get-QAEvaluationMedia.ps1
-.\qa\windows\New-QAVM.ps1 -IsoPath $iso
+.\qa\windows\Set-QAInstallationMedia.ps1 -IsoPath $iso
 $private = Join-Path $env:ProgramData 'AdminCore-QA'
 $id = [guid](Get-Content -LiteralPath "$private\qa-vm.json" -Raw | ConvertFrom-Json).vmId
 Start-VM -VM (Get-VM -Id $id)
 ```
 
-2. Запланована конфігурація — **AdminCore QA**, Generation 2, 2 vCPU, динамічна RAM 4–6 ГіБ, динамічний VHDX 80 ГіБ, Secure Boot і vTPM. Windows Default Switch забезпечує вихід через NAT. Команди й файли передаються через PowerShell Direct за GUID VM. Усі файли машини зберігаються у приватному каталозі `%ProgramData%\AdminCore-QA`. Якщо створення перерветься, спершу перевірте каталог і зареєстровану VM. Повторний запуск відмовиться перезаписати наявну машину.
+2. Підтверджена конфігурація — Generation 2, 2 vCPU, динамічна RAM 4–6 ГіБ, динамічний VHDX 80 ГіБ, Secure Boot з шаблоном MicrosoftWindows і vTPM. Мережевий адаптер підключений до Windows Default Switch. Гостьові команди й передача файлів використовують PowerShell Direct за GUID VM після встановлення Windows. Обладнання, стан та приватна копія інсталяційного носія зберігаються у `%ProgramData%\AdminCore-QA`. Під час встановлення `.\qa\windows\Get-QAConsoleImage.ps1` читає кадр з екрана зареєстрованої VM та повертає шлях до PNG. VMConnect для цього не потрібний.
 
 3. Одноразово завершіть Windows Setup у гостьовій консолі, включно з ліцензійними умовами й активацією. Для Evaluation запишіть дату завершення, показану `slmgr /xpr`, також на хості. Контрольні точки призначені для відновлення тестових даних у межах дійсної ліцензії. Задайте гостю ім’я `AC-QA-W11`. Створіть у ньому окремого локального адміністратора `qa-runner` із власним паролем. Ці права потрібні для керування через PowerShell Direct, а графічний тест використовує обмежений токен. Увійдіть цим користувачем у базовій консолі Hyper-V, дочекайтеся робочого столу Explorer і залиште його розблокованим на час створення контрольної точки. Це початкове налаштування можливе в узгоджений з оператором час. Штатні тестові прогони працюють із закритим VMConnect. [PowerShell Direct](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/powershell-direct).
 
