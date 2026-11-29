@@ -1,5 +1,6 @@
 const paths = {
     info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 11v5 M12 8v.1",
+    edit: "m15 5 4 4 M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4.8 15.5z",
     module: "m12 3 8.5 4.5v9L12 21l-8.5-4.5v-9z M3.5 7.5 12 12l8.5-4.5 M12 12v9",
     notebook: "M6 3h12a1 1 0 0 1 1 1v16H7a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2Zm-2 14c0-1.2 1.2-2 3-2h12 M8 3v12",
     tickets: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7.5v2m0 3v1.5m0 2v1",
@@ -62,18 +63,22 @@ export function settingTitle(control, title, description, identifier) {
     line.append(label);
     if (!description && !identifier)
         return line;
+    const { help, tip } = settingHint(title, description || title, identifier);
+    line.append(help, tip);
+    return line;
+}
+export function settingHint(title, description = "", identifier) {
     const help = element("button", "", "setting-info");
     help.type = "button";
     help.innerHTML = icon("info", 15);
     help.setAttribute("aria-label", "Пояснення · " + title);
-    const tip = element("span", description || title, "setting-tooltip");
-    tip.id = control.id + "-help";
+    const tip = element("span", description, "setting-tooltip");
+    tip.id = "setting-help-" + (++nextSetting);
     tip.setAttribute("role", "tooltip");
     tip.popover = "auto";
     if (identifier)
         tip.append(element("code", identifier));
     help.setAttribute("aria-describedby", tip.id);
-    line.append(help, tip);
     let closeTimer = 0;
     function hide() {
         clearTimeout(closeTimer);
@@ -108,7 +113,7 @@ export function settingTitle(control, title, description, identifier) {
             event.stopPropagation();
         }
     };
-    return line;
+    return { help, tip };
 }
 export function initials(value) {
     return value

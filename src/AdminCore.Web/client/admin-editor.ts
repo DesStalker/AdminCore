@@ -1,4 +1,4 @@
-import { action, dialog, element, icon, message } from "./ui.js";
+import { action, dialog, element, icon, message, settingHint } from "./ui.js";
 
 export interface AdminEditor {
   refresh(): Promise<void>;
@@ -24,29 +24,51 @@ export function grantDifference(before: boolean, after: boolean): Difference | u
 export class ChangeSet {
   private fields: Array<{
     tab: number; title: string; read: () => Difference | undefined;
-    row: HTMLElement; marker: HTMLElement; transition?: HTMLElement;
+    paint: (value?: Difference, confirmed?: boolean) => void;
   }> = [];
 
-  watch(tab: number, title: string, row: HTMLElement, host: HTMLElement,
-    read: () => Difference | undefined, inline = false) {
-    const marker = element("span", "", "change-marker");
-    marker.hidden = true;
-    marker.append(element("span", "Змінено", "change-label"));
-    const transition = inline ? element("span", "", "change-transition") : undefined;
-    if (transition) marker.append(transition);
-    host.append(marker);
-    this.fields.push({tab, title, row, read, marker, transition});
+  watch(tab: number, title: string, row: HTMLElement, control: HTMLElement,
+    read: () => Difference | undefined, projection?: () => string | undefined) {
+    const host = row.querySelector(".setting-title, legend") ?? row;
+    const existing = host.querySelector<HTMLButtonElement>(".setting-info");
+    const {help, tip} = existing
+      ? {help: existing, tip: host.querySelector<HTMLElement>(".setting-tooltip")!}
+      : settingHint(title);
+    if (!existing) host.append(help, tip);
+    const normalLabel = help.getAttribute("aria-label")!;
+    const description = control.getAttribute("aria-describedby") || "";
+    const pencil = element("span", "", "change-marker");
+    pencil.innerHTML = icon("edit", 14);
+    help.append(pencil);
+    const detail = element("span", "", "draft-detail");
+    const transition = element("strong", "", "change-transition");
+    const context = element("span", "", "grant-projection");
+    detail.append(transition, context);
+    tip.prepend(detail);
+    this.fields.push({tab, title, read, paint: (value, confirmed) => {
+      const summary = value?.context ?? (confirmed ? undefined : projection?.());
+      const explain = !!value || !!summary;
+      row.toggleAttribute("data-changed", !!value);
+      help.toggleAttribute("data-changed", !!value);
+      help.classList.toggle("hint-reserved", !existing && !explain);
+      help.setAttribute("aria-label", value ? "Незбережена зміна · " + title : normalLabel);
+      detail.hidden = !explain;
+      transition.hidden = !value;
+      transition.textContent = value ? value.before + " → " + value.after : "";
+      context.textContent = summary || "";
+      context.hidden = !summary;
+      const ids = [description, explain ? tip.id : ""].filter(Boolean).join(" ");
+      if (ids) control.setAttribute("aria-describedby", ids);
+      else control.removeAttribute("aria-describedby");
+      if (!existing && !explain && tip.matches(":popover-open")) tip.hidePopover();
+    }});
   }
 
   read(paint = false, confirmed = false) {
     const changes: Array<Difference & {tab: number; title: string}> = [];
     for (const field of this.fields) {
       const value = confirmed ? undefined : field.read();
-      if (paint) {
-        field.row.toggleAttribute("data-changed", !!value);
-        field.marker.hidden = !value;
-        if (value && field.transition) field.transition.textContent = value.before + " → " + value.after;
-      }
+      if (paint) field.paint(value, confirmed);
       if (value) changes.push({...value, tab: field.tab, title: field.title});
     }
     return changes;
@@ -56,6 +78,8 @@ export class ChangeSet {
 // Keep status text outside the label so the accessible name of its input stays stable.
 export function fieldContainer(control: HTMLInputElement) {
   const label = control.closest("label")!;
+  const caption = element("span", label.firstChild!.textContent!, "field-caption");
+  label.firstChild!.replaceWith(caption);
   const wrapper = element("div", "", "editable-field");
   label.replaceWith(wrapper);
   wrapper.append(label);

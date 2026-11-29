@@ -29,7 +29,7 @@ function identity(p) {
     const copy = element("div", "", "row-copy");
     copy.append(element("h2", p ? p.displayName || p.username : "Новий обліковий запис"));
     if (p)
-        copy.append(element("small", "@" + p.username));
+        copy.append(element("small", "@" + p.username + " · " + (p.isAdmin ? "Адміністратор" : "Користувач")));
     head.append(copy);
     if (p)
         head.append(element("span", p.active ? "Активний" : "Неактивний", "badge " + (p.active ? "good" : "bad")));
@@ -131,7 +131,7 @@ export async function accountsPanel(body, request) {
             const title = field.closest("label").textContent;
             const before = field.value.trim();
             const row = fieldContainer(field);
-            changes.watch(0, title, row, row, () => field === pwd
+            changes.watch(0, title, row, field, () => field === pwd
                 ? (pwd.value ? { before: user ? "Чинний пароль" : "Не задано", after: "Новий пароль задано" } : undefined)
                 : difference(before, field.value.trim()));
         }
@@ -148,7 +148,7 @@ export async function accountsPanel(body, request) {
         ]) {
             const before = field.checked;
             const row = field.closest(".toggle-row");
-            changes.watch(0, title, row, row.querySelector(".row-copy"), () => difference(before ? on : off, field.checked ? on : off), true);
+            changes.watch(0, title, row, field, () => difference(before ? on : off, field.checked ? on : off));
         }
         const assignments = element("fieldset", "", "grant-group");
         assignments.append(element("legend", "Групи доступу"));
@@ -192,7 +192,7 @@ export async function accountsPanel(body, request) {
             if (initialGroups.size === assigned.size && [...initialGroups].every(id => assigned.has(id)))
                 return;
             return { before: groupNames(initialGroups), after: groupNames(assigned) };
-        }, true);
+        });
         fieldsPane.append(assignments);
         function drawMembership() {
             tags.replaceChildren();
@@ -213,7 +213,7 @@ export async function accountsPanel(body, request) {
             showSources();
         }
         const grants = new Map();
-        rightsPane.append(element("p", "Перемикачі змінюють індивідуальні дозволи.", "muted"));
+        rightsPane.append(element("h3", "Індивідуальні дозволи", "pane-heading"));
         const visibility = { ...user?.featureVisibility };
         const previews = [];
         const savedDirect = new Set(user?.permissions);
@@ -246,7 +246,7 @@ export async function accountsPanel(body, request) {
             for (const preview of previews)
                 preview();
         }
-        updateAccessPreview = showSources;
+        updateAccessPreview = () => { showSources(); editor.update(); };
         admin.addEventListener("change", showSources);
         active.addEventListener("change", showSources);
         for (const g of modules.sort((a, b) => a.name.localeCompare(b.name, "uk"))) {
@@ -265,24 +265,23 @@ export async function accountsPanel(body, request) {
                 grants.set(perm, f);
                 const copy = row.querySelector(".row-copy");
                 const source = element("small", "", "grant-origin");
-                const projection = element("small", "", "grant-projection");
-                const proposed = () => "Після збереження · " + accessLabel(g, perm, true);
+                const accessChange = (force = false) => {
+                    const confirmed = accessLabel(g, perm, false), proposed = accessLabel(g, perm, true);
+                    if (force || confirmed !== proposed)
+                        return "Підтверджено · " + confirmed + ". Після збереження · " + proposed;
+                };
                 copy.append(source);
-                changes.watch(1, g.name + " · " + title, row, copy, () => {
+                source.id = f.id + "-confirmed";
+                f.setAttribute("aria-describedby", source.id);
+                changes.watch(1, g.name + " · " + title, row, f, () => {
                     const direct = grantDifference(savedDirect.has(perm), f.checked);
                     if (direct)
                         return { before: "Прямий дозвіл: " + direct.before, after: direct.after,
-                            context: "Підтверджено · " + accessLabel(g, perm, false) + ". " + proposed() };
-                }, true);
-                copy.append(projection);
+                            context: accessChange(true) };
+                }, accessChange);
                 previews.push(() => {
-                    const confirmed = accessLabel(g, perm, false);
-                    const changed = accessLabel(g, perm, true) !== confirmed || savedDirect.has(perm) !== f.checked;
-                    source.textContent = changed ? "Підтверджено · " + confirmed : confirmed;
+                    source.textContent = accessLabel(g, perm, false);
                     source.classList.toggle("effective", allowed(g, perm, false));
-                    projection.hidden = !changed;
-                    if (changed)
-                        projection.textContent = proposed();
                 });
                 f.onchange = () => {
                     const inheritedBase = admin.checked || accessGroups.some((x) => assigned.has(x.id) && x.permissions.includes(g.permission));
@@ -311,7 +310,6 @@ export async function accountsPanel(body, request) {
                 mode.add(new Option("Приховати", "hide"));
                 mode.value = visibility[f.id] == null ? "default" : visibility[f.id] ? "show" : "hide";
                 const initialMode = mode.selectedOptions[0].text;
-                changes.watch(2, mod.name + " · " + f.displayName, row, copy, () => difference(initialMode, mode.selectedOptions[0].text), true);
                 mode.onchange = () => {
                     if (mode.value === "default")
                         delete visibility[f.id];
@@ -319,15 +317,24 @@ export async function accountsPanel(body, request) {
                         visibility[f.id] = mode.value === "show";
                     showSources();
                 };
-                previews.push(() => {
-                    const state = (draft) => !mod.enabled ? "Модуль вимкнено" : !mod.available ? "Модуль недоступний" :
-                        policy.restricted && !(draft ? admin.checked : user?.isAdmin) ? "Користувацький доступ тимчасово обмежено" :
-                            !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
-                                ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
-                    const confirmed = state(false), proposed = state(true);
-                    preview.textContent = confirmed === proposed ? confirmed : "Підтверджено · " + confirmed + ". Після збереження · " + proposed;
-                });
+                const state = (draft) => !mod.enabled ? "Модуль вимкнено" : !mod.available ? "Модуль недоступний" :
+                    policy.restricted && !(draft ? admin.checked : user?.isAdmin) ? "Користувацький доступ тимчасово обмежено" :
+                        !allowed(mod, f.permission, draft) ? "Потрібен функціональний дозвіл" :
+                            ((draft ? visibility[f.id] : user?.featureVisibility?.[f.id]) ?? f.defaultVisible) ? "Дозволено · показувати" : "Дозволено · приховувати";
                 row.append(copy, mode);
+                preview.id = mode.id + "-confirmed";
+                mode.setAttribute("aria-describedby", preview.id);
+                const visibilityChange = () => {
+                    const confirmed = state(false), proposed = state(true);
+                    if (confirmed !== proposed)
+                        return "Підтверджено · " + confirmed + ". Після збереження · " + proposed;
+                };
+                changes.watch(2, mod.name + " · " + f.displayName, row, mode, () => {
+                    const change = difference(initialMode, mode.selectedOptions[0].text);
+                    if (change)
+                        return { ...change, context: visibilityChange() };
+                }, visibilityChange);
+                previews.push(() => { preview.textContent = state(false); });
                 section.append(row);
             }
             visibilityPane.append(section);

@@ -138,8 +138,8 @@ export async function groupsPanel(body: HTMLElement, request: Requester): Promis
     const fields = element("div", "", "group-fields");
     fields.append(nameLabel, colorLabel);
     const nameRow = fieldContainer(name), colorRow = fieldContainer(color);
-    changes.watch(0, "Назва групи", nameRow, nameRow, () => difference(g?.name ?? "", name.value.trim()));
-    changes.watch(0, "Колір тегу", colorRow, colorRow, () => difference(initialColor, color.value), true);
+    changes.watch(0, "Назва групи", nameRow, name, () => difference(g?.name ?? "", name.value.trim()));
+    changes.watch(0, "Колір тегу", colorRow, color, () => difference(initialColor, color.value));
     const palette = element("div", "", "swatches");
     const preview = groupTag({id:g?.id ?? "", name:"", color:color.value});
     function recolor() {
@@ -175,9 +175,13 @@ export async function groupsPanel(body: HTMLElement, request: Requester): Promis
         check.onchange = () => { if (check.checked) chosen.add(id); else chosen.delete(id); };
         const copy = element("div", "", "row-copy");
         copy.append(settingTitle(check, title, description, id));
-        changes.watch(1, mod.name + " · " + title, row, copy,
-          () => grantDifference(g?.permissions.includes(id) ?? false, check.checked), true);
+        const confirmed = element("small", g?.permissions.includes(id) ? "Надано групі" : "Не надано групі");
+        confirmed.id = check.id + "-confirmed";
+        check.setAttribute("aria-describedby", confirmed.id);
+        copy.append(confirmed);
         row.append(copy, check);
+        changes.watch(1, mod.name + " · " + title, row, check,
+          () => grantDifference(g?.permissions.includes(id) ?? false, check.checked));
         set.append(row);
       }
       rights.append(set);
