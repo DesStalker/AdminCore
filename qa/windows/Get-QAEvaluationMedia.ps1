@@ -26,7 +26,14 @@ if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($dest)).AvailableFreeSpace -lt $b
 }
 $partial = Join-Path $dest ("download-" + [guid]::NewGuid().ToString('N') + '.partial')
 try {
-    Start-BitsTransfer -Source $uri -Destination $partial -Priority Low -DisplayName 'AdminCore QA evaluation media'
+    try {
+        Start-BitsTransfer -Source $uri -Destination $partial -Priority Low -DisplayName 'AdminCore QA evaluation media' -ErrorAction Stop
+    } catch {
+        # BITS may be unavailable in a noninteractive administrator session.
+        $curl = Get-Command curl.exe -CommandType Application -ErrorAction Stop
+        & $curl.Source --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --output $partial $uri
+        if ($LASTEXITCODE -ne 0) { throw "ISO transfer failed with curl exit code $LASTEXITCODE." }
+    }
     Confirm-Media $partial
     [IO.File]::Move($partial,$path)
     $path

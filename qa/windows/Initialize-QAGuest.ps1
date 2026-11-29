@@ -4,9 +4,10 @@
 Records the prepared AdminCore QA guest identity and takes its first live standard checkpoint.
 .DESCRIPTION
 Run on the Hyper-V host after Windows Setup and the first local qa-runner sign-in are complete.
-Leave the guest at its unlocked Explorer desktop in the basic VMConnect console. RDP and
-enhanced-session desktops are separate sessions. Keep this console open while the script runs.
-The script detaches DVD media from this VM and stops if it already has a checkpoint.
+Leave qa-runner signed in to the unlocked Explorer desktop of the basic Hyper-V console.
+The session persists with VMConnect closed. RDP and enhanced sessions use a different desktop.
+The script detaches DVD media, creates QA Ready, then records its GUID in the private host
+registration. Retrying recovers this operation's own checkpoint or verifies the completed one.
 A hidden, short-lived scheduled task checks the actual input desktop without activating a window.
 .PARAMETER StatePath
 Private qa-vm.json written by the host provisioner. Supply a local file in its protected directory.
@@ -125,28 +126,33 @@ $prepareGuest = {
     function Assert-LiveConsole {
         $name = 'AdminCore-QA-ReadyProbe-' + [guid]::NewGuid().ToString('N')
         $command = $ProbeCode.Replace('__RUNNER_SID__', $runner.SID.Value).Replace('__VM_GUID__', $ExpectedId.ToString('D'))
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        $probeFile = Join-Path $root ($name + '.ps1')
+        [IO.File]::WriteAllText($probeFile, $command, [Text.UTF8Encoding]::new($true))
         $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
-            -Argument "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
+            -Argument ('-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $probeFile + '"')
         $principal = New-ScheduledTaskPrincipal -UserId $runner.SID.Value -LogonType Interactive -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-            -ExecutionTimeLimit (New-TimeSpan -Seconds 40)
-        Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings | Out-Null
+            -ExecutionTimeLimit (New-TimeSpan -Seconds 120)
         try {
+            Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings | Out-Null
             Start-ScheduledTask -TaskName $name
             $watch = [Diagnostics.Stopwatch]::StartNew()
             do {
                 Start-Sleep -Milliseconds 250
                 $info = Get-ScheduledTaskInfo -TaskName $name
                 if ($info.LastTaskResult -eq 73) { return }
-                if ($info.LastRunTime.Year -gt 2000 -and $info.LastTaskResult -in (81..86)) {
+                if ($info.LastRunTime.Year -gt 2000 -and (Get-ScheduledTask -TaskName $name).State -eq 'Ready') {
                     throw "Console probe failed ($($info.LastTaskResult)). Expected qa-runner in the unlocked basic console with a responsive Explorer shell."
                 }
-            } while ($watch.Elapsed.TotalSeconds -lt 45)
-            throw 'Console probe timed out. Check the qa-runner basic console and Task Scheduler.'
+            } while ($watch.Elapsed.TotalSeconds -lt 125)
+            throw "Console probe timed out (scheduler result $($info.LastTaskResult), last start $($info.LastRunTime)). Check the qa-runner basic console and Task Scheduler."
         } finally {
-            if ((Get-ScheduledTask -TaskName $name).State -eq 'Running') { Stop-ScheduledTask -TaskName $name }
-            Unregister-ScheduledTask -TaskName $name -Confirm:$false
+            $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+            if ($task) {
+                if ($task.State -eq 'Running') { Stop-ScheduledTask -TaskName $name }
+                Unregister-ScheduledTask -TaskName $name -Confirm:$false
+            }
+            [IO.File]::Delete($probeFile)
         }
     }
 
@@ -216,7 +222,7 @@ function Get-GuestProof([guid]$Id, [pscredential]$Credential) {
         finally { Remove-PSSession -Session $remote }
     }
     try {
-        if (!(Wait-Job -Job $job -Timeout 100)) { throw 'The PowerShell Direct connection or console probe timed out.' }
+        if (!(Wait-Job -Job $job -Timeout 160)) { throw 'The PowerShell Direct connection or console probe timed out.' }
         $proof = Receive-Job -Job $job -ErrorAction Stop
         if ($job.State -ne 'Completed' -or [guid]$proof.VmId -ne $Id) { throw 'Guest identity confirmation failed.' }
         return $proof
@@ -232,45 +238,110 @@ for ($item = $stateFile; $null -ne $item; $item = if ($item -is [IO.FileInfo]) {
 Assert-PrivateHostItem $stateFile.Directory
 Assert-PrivateHostItem $stateFile
 
-$stream = [IO.File]::Open($stateFile.FullName, 'Open', 'Read', 'None')
-$reader = $null
+function Write-Registration {
+    $temp = Join-Path $stateFile.DirectoryName ('state-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::WriteAllText($temp,($state | ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temp,$stateFile.FullName,[NullString]::Value)
+    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+}
+
+function Wait-RegisteredCheckpoint($Vm, [string]$Name, [guid]$CheckpointId = [guid]::Empty) {
+    # Hyper-V can complete creation or rename before its query view shows the change.
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $entries = @(Get-VMSnapshot -VM $Vm -ErrorAction Stop)
+            $readError = ''
+        } catch {
+            $entries = @()
+            $readError = ' ' + $_.Exception.Message
+        }
+        if ($entries.Count -gt 1) { throw 'Unexpected additional checkpoint on the registered QA VM.' }
+        if ($entries.Count -eq 1) {
+            $entry = $entries[0]
+            if ($entry.VMId -eq $Vm.Id -and $entry.SnapshotType -eq 'Standard' -and $entry.Name -ceq $Name -and
+                ($CheckpointId -eq [guid]::Empty -or $entry.Id -eq $CheckpointId)) { return $entry }
+        }
+        if ($watch.Elapsed.TotalSeconds -ge 15) { throw "Hyper-V did not publish the expected QA checkpoint '$Name' within 15 seconds.$readError" }
+        Start-Sleep -Milliseconds 300
+    } while ($true)
+}
+
+$initial = Get-Content -LiteralPath $stateFile.FullName -Raw | ConvertFrom-Json
+$id = [guid]$initial.vmId
+$mutex = [Threading.Mutex]::new($false,"Global\AdminCore-QA-$id")
+$locked = $false
+$checkedNow = $false
 try {
-    $reader = [IO.StreamReader]::new($stream)
-    $state = $reader.ReadToEnd() | ConvertFrom-Json
-    $id = [guid]$state.vmId
-    if ($id -eq [guid]::Empty -or $state.purpose -cne 'AdminCoreDesktopQA' -or
-        $state.vmName -cne 'AdminCore QA' -or $state.computerName -cne 'AC-QA-W11') {
+    try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (!$locked) { throw 'The registered QA VM is busy.' }
+    $state = Get-Content -LiteralPath $stateFile.FullName -Raw | ConvertFrom-Json
+    if ($id -eq [guid]::Empty -or [guid]$state.vmId -ne $id -or $state.purpose -cne 'AdminCoreDesktopQA' -or
+        $state.vmName -cne 'AdminCore QA' -or $state.computerName -cne 'AC-QA-W11' -or
+        $state.phase -cnotin 'awaiting-windows-setup','creating-ready-checkpoint','ready') {
         throw 'Host state does not describe AdminCore QA / AC-QA-W11.'
     }
     $vm = Get-VM -Id $id
-    if ($vm.Id -ne $id -or $vm.Name -cne 'AdminCore QA' -or $vm.Generation -ne 2 -or $vm.State -ne 'Running') {
-        throw 'Expected the recorded, running generation-2 AdminCore QA VM.'
+    if ($vm.Id -ne $id -or $vm.Name -cne $state.vmName -or $vm.Generation -ne 2) {
+        throw 'Expected the recorded generation-2 AdminCore QA VM.'
     }
-    if (@(Get-VMSnapshot -VM $vm).Count) { throw 'This VM already has a checkpoint. QA Ready must be its first checkpoint.' }
-    $null = Get-GuestProof $id $GuestCredential
-    foreach ($drive in Get-VMDvdDrive -VM $vm) {
-        if ($drive.Path) { Set-VMDvdDrive -VMDvdDrive $drive -Path $null }
-    }
-    if ($vm.CheckpointType -ne 'Standard') { Set-VM -VM $vm -CheckpointType Standard }
-    $vm = Get-VM -Id $id
-    if ($vm.State -ne 'Running' -or $vm.CheckpointType -ne 'Standard' -or @(Get-VMSnapshot -VM $vm).Count) {
-        throw 'VM state or checkpoints changed during guest initialization.'
-    }
-    # Re-test after guest/host preparation so the actual checkpoint follows a live console observation.
-    $proof = Get-GuestProof $id $GuestCredential
-    $vm = Get-VM -Id $id
-    if ($vm.Name -cne 'AdminCore QA' -or $vm.State -ne 'Running' -or $vm.CheckpointType -ne 'Standard' -or
-        @(Get-VMSnapshot -VM $vm).Count) {
-        throw 'VM state changed before QA Ready could be created.'
-    }
-    Checkpoint-VM -VM $vm -SnapshotName 'QA Ready'
     $checkpoints = @(Get-VMSnapshot -VM $vm)
-    if ($checkpoints.Count -ne 1 -or $checkpoints[0].Name -cne 'QA Ready') {
-        throw 'The single QA Ready checkpoint could not be confirmed.'
+    if ($checkpoints.Count -gt 1 -or ($state.phase -ceq 'awaiting-windows-setup' -and $checkpoints.Count)) {
+        throw 'Unexpected pre-existing checkpoint. QA Ready must be the first checkpoint of this guest.'
     }
+    if (!$checkpoints.Count) {
+        if ($state.phase -ceq 'ready' -or $vm.State -ne 'Running') { throw 'A running guest is required to take the first live checkpoint.' }
+        if ($state.PSObject.Properties['readyCheckpointId'] -and $state.readyCheckpointId) { throw 'The recorded checkpoint is missing.' }
+        $null = Get-GuestProof $id $GuestCredential
+        foreach ($drive in Get-VMDvdDrive -VM $vm) {
+            if ($drive.Path) { Set-VMDvdDrive -VMDvdDrive $drive -Path $null }
+        }
+        if ($vm.CheckpointType -ne 'Standard') { Set-VM -VM $vm -CheckpointType Standard }
+        $proof = Get-GuestProof $id $GuestCredential
+        $checkedNow = $true
+        $vm = Get-VM -Id $id
+        if ($vm.Name -cne $state.vmName -or $vm.State -ne 'Running' -or $vm.CheckpointType -ne 'Standard' -or
+            @(Get-VMSnapshot -VM $vm).Count) { throw 'VM state changed before the live checkpoint.' }
+        $state.phase = 'creating-ready-checkpoint'
+        $state | Add-Member NoteProperty pendingCheckpointName ('QA Ready-' + [guid]::NewGuid().ToString('N')) -Force
+        $state | Add-Member NoteProperty readyKvpVerified ([bool]$proof.KvpVerified) -Force
+        $state | Add-Member NoteProperty readyConsoleVerifiedUtc ([datetime]::UtcNow.ToString('o')) -Force
+        Write-Registration
+        Checkpoint-VM -VM $vm -SnapshotName $state.pendingCheckpointName
+        $checkpoints = @(Wait-RegisteredCheckpoint $vm $state.pendingCheckpointName)
+    }
+    if ($checkpoints.Count -ne 1 -or $checkpoints[0].VMId -ne $id -or $checkpoints[0].SnapshotType -ne 'Standard') {
+        throw 'Could not verify a single standard checkpoint of the registered VM.'
+    }
+    $checkpoint = $checkpoints[0]
+    if ($state.phase -ceq 'creating-ready-checkpoint') {
+        $bound = $state.PSObject.Properties['readyCheckpointId'] -and [guid]$state.readyCheckpointId -eq $checkpoint.Id
+        if ($state.pendingCheckpointName -cnotmatch '^QA Ready-[a-f0-9]{32}$' -or
+            ($state.PSObject.Properties['readyCheckpointId'] -and !$bound)) { throw 'Checkpoint creation record mismatch.' }
+        if ($checkpoint.Name -ceq $state.pendingCheckpointName) {
+            $state | Add-Member NoteProperty readyCheckpointId ($checkpoint.Id.ToString('D')) -Force
+            Write-Registration
+            Rename-VMSnapshot -VMSnapshot $checkpoint -NewName 'QA Ready'
+            $checkpoint = Wait-RegisteredCheckpoint $vm 'QA Ready' $checkpoint.Id
+        } elseif (!$bound -or $checkpoint.Name -cne 'QA Ready') {
+            throw 'Checkpoint does not belong to this in-progress QA initialization.'
+        }
+        if ($checkpoint.VMId -ne $id -or $checkpoint.Name -cne 'QA Ready' -or $checkpoint.Id -ne [guid]$state.readyCheckpointId) {
+            throw 'The renamed QA Ready checkpoint could not be confirmed.'
+        }
+        $state.phase = 'ready'
+        $state.PSObject.Properties.Remove('pendingCheckpointName')
+        Write-Registration
+    }
+    if ($checkpoint.Name -cne 'QA Ready' -or $checkpoint.Id -ne [guid]$state.readyCheckpointId) {
+        throw 'QA Ready differs from its recorded checkpoint identity.'
+    }
+    # The console observation refers to the checkpoint even when verifying it later from Off.
     [pscustomobject]@{ VmName=$vm.Name; VmId=$id; ComputerName='AC-QA-W11'; ConsoleUser='qa-runner'
-        LiveDesktop=$true; KvpVerified=$proof.KvpVerified; CheckpointName='QA Ready'; CheckpointId=$checkpoints[0].Id }
+        LiveDesktop=$checkedNow; LiveDesktopAtCheckpoint=$true; ConsoleVerifiedUtc=$state.readyConsoleVerifiedUtc; Phase=$state.phase
+        KvpVerified=$state.readyKvpVerified; CheckpointName=$checkpoint.Name; CheckpointId=$checkpoint.Id }
 } finally {
-    if ($null -ne $reader) { $reader.Dispose() }
-    $stream.Dispose()
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
 }

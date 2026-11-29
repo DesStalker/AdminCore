@@ -140,6 +140,7 @@ public static class GuestDesktopProbe {
     static extern bool GetUserObjectInformation(IntPtr desktop,int index,StringBuilder value,int size,out int needed);
     [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint threadId);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [StructLayout(LayoutKind.Sequential)] struct RectangleNative { public int Left,Top,Right,Bottom; }
@@ -147,7 +148,6 @@ public static class GuestDesktopProbe {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window,uint msg,IntPtr w,IntPtr l);
     static bool IsDefaultDesktop(IntPtr handle) {
@@ -157,7 +157,9 @@ public static class GuestDesktopProbe {
     }
     public static void RequireInteractive(int session) {
         IntPtr buffer; int bytes;
-        if (session<=0 || !WTSQuerySessionInformation(IntPtr.Zero,session,25,out buffer,out bytes))
+        if (session <= 0 || (uint)session != WTSGetActiveConsoleSessionId())
+            throw new InvalidOperationException("The QA process must run in the active basic guest console session.");
+        if (!WTSQuerySessionInformation(IntPtr.Zero,session,25,out buffer,out bytes))
             throw new InvalidOperationException("Cannot verify the Windows terminal session.");
         try {
             if (bytes<Marshal.SizeOf(typeof(Info))) throw new InvalidOperationException("Incomplete WTS session information.");
@@ -206,6 +208,23 @@ public static class GuestDesktopProbe {
         public int FirstItemBefore, FirstItemAfter;
         public string CursorBefore, CursorTarget, CursorAfterRestore;
     }
+    public static bool ObserveShellBalloon(int session, string runId, int timeoutMs) {
+        RequireInteractive(session);
+        using (var icon = new NotifyIcon()) {
+            bool shown = false;
+            icon.BalloonTipShown += delegate { shown = true; };
+            icon.Icon = SystemIcons.Information;
+            icon.Text = "AdminCore QA";
+            icon.Visible = true;
+            icon.ShowBalloonTip(timeoutMs, "AdminCore QA", "Guest shell check " + runId, ToolTipIcon.Info);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!shown && timer.ElapsedMilliseconds < timeoutMs) {
+                Application.DoEvents();
+                if (!shown) System.Threading.Thread.Sleep(50);
+            }
+            return shown;
+        }
+    }
     static string PixelSize(IntPtr window) {
         RectangleNative r;
         if(!GetWindowRect(window,out r)) throw new InvalidOperationException("No bounds for the QA window.");
@@ -221,6 +240,7 @@ public static class GuestDesktopProbe {
                 form.StartPosition=FormStartPosition.CenterScreen;
                 form.FormBorderStyle=FormBorderStyle.Sizable;
                 form.ShowInTaskbar=false;
+                form.TopMost=true;
                 form.ClientSize=new Size(360,160);
                 list.Dock=DockStyle.Fill;
                 list.IntegralHeight=false;
@@ -248,8 +268,14 @@ public static class GuestDesktopProbe {
                 Point original=Cursor.Position;
                 Point target=list.PointToScreen(new Point(list.Width/2,list.Height/2));
                 if(original==target) target.X+=8;
-                if(GetForegroundWindow()!=form.Handle || GetAncestor(WindowFromPoint(target),2)!=form.Handle)
-                    throw new InvalidOperationException("The destination is not on the visible foreground QA window.");
+                // Moving a cursor does not need keyboard focus. Check the topmost window at the actual pixel.
+                var wait=System.Diagnostics.Stopwatch.StartNew();
+                while(GetAncestor(WindowFromPoint(target),2)!=form.Handle) {
+                    RequireInteractive(session);
+                    if(wait.ElapsedMilliseconds>5000) throw new InvalidOperationException("The cursor destination is covered by another guest window.");
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(50);
+                }
                 data.CursorBefore=original.X+","+original.Y;
                 try {
                     RequireInteractive(session);
@@ -276,7 +302,7 @@ public static class GuestDesktopProbe {
         if ($app.HasExited -or $app.SessionId -ne $sessionId) { throw 'The QA app exited or is outside the expected session.' }
         [GuestDesktopProbe]::RequireWindow($windowHandle,$app.Id)
     }
-    function Wait-Until([string] $Label,[scriptblock] $Condition) {
+    function Wait-Until([string] $Label,[scriptblock] $Condition,[int] $TimeoutSeconds=20) {
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
             Assert-Session
@@ -284,7 +310,7 @@ public static class GuestDesktopProbe {
             $value=& $Condition
             if ($value) { return $value }
             Start-Sleep -Milliseconds 150
-        } while ($timer.Elapsed.TotalSeconds -lt 20)
+        } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
         throw "Timed out during $Label."
     }
     function Find-Control([string] $Id) {
@@ -329,7 +355,7 @@ public static class GuestDesktopProbe {
     $windowHandle=Wait-Until 'opening the login window' {
         $app.Refresh()
         if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $app.MainWindowHandle }
-    }
+    } 90
     Assert-Window
     $window=[Windows.Automation.AutomationElement]::FromHandle($windowHandle)
     $address=(Find-Control 'Server').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -407,9 +433,19 @@ public static class GuestDesktopProbe {
         toastManagerTypeAvailable=$apiAvailable
         systemService=@($services | Where-Object Name -eq 'WpnService' | ForEach-Object { $_.Status.ToString() })
         runningUserServices=@($services | Where-Object { $_.Name -like 'WpnUserService_*' -and $_.Status -eq 'Running' }).Count
-        deliveryTested=$false
+        deliveryTested=$false # WinRT toast delivery
+        shellBalloonStatus='not-observed'
     }
-    Record-Check 'notification-platform' 'observed' 'Queried the WinRT type and Windows notification services. No toast was sent.'
+    Record-Check 'notification-platform' 'observed' 'Queried the WinRT type and Windows notification services.'
+    Assert-Session
+    $balloonDetail='Windows did not report BalloonTipShown within six seconds.'
+    try {
+        if ([GuestDesktopProbe]::ObserveShellBalloon($sessionId,$run,6000)) {
+            $record.windowsCapabilities.notifications.shellBalloonStatus='observed'
+            $balloonDetail='Windows reported BalloonTipShown for the temporary QA notification icon.'
+        }
+    } catch { $balloonDetail="Guest shell notification could not be observed: $($_.Exception.Message)" }
+    Record-Check 'shell-balloon' $record.windowsCapabilities.notifications.shellBalloonStatus $balloonDetail
     Assert-Session
     $record.status='passed'
 } catch {

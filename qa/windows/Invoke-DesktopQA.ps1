@@ -5,7 +5,8 @@ Runs the interactive AdminCore Desktop smoke test inside the prepared local Hype
 .PARAMETER DesktopDist
 Application directory from dotnet publish -r win-x64 --self-contained true.
 .PARAMETER GuestCredential
-Credential for AC-QA-W11\qa-runner, the local guest account with a prepared console session.
+Credential for AC-QA-W11\qa-runner. Defaults to the host user's DPAPI-protected
+qa-runner.credential.xml in the directory of the verified VM registration.
 .PARAMETER StatePath
 Protected, local host registration from VM setup containing its vmId.
 .PARAMETER RestoreReady
@@ -17,9 +18,9 @@ Host directory for run-specific folders containing the guest evidence and host-s
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$DesktopDist,
-    [Parameter(Mandatory)][pscredential]$GuestCredential,
+    [pscredential]$GuestCredential,
     [string]$StatePath = (Join-Path $env:ProgramData 'AdminCore-QA\qa-vm.json'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\..\artifacts\qa\windows'),
+    [string]$OutputDirectory,
     [switch]$RestoreReady,
     [ValidateRange(15,1800)][int]$BootTimeoutSeconds = 240,
     [ValidateRange(15,3600)][int]$TestTimeoutSeconds = 180,
@@ -28,6 +29,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if (!$OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot '..\..\artifacts\qa\windows' }
 
 function Read-RegisteredVmId([string]$Path) {
     $file = Get-Item -LiteralPath $Path
@@ -305,8 +307,12 @@ $owned = $false
 $ready = $false
 try {
     if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Run this command in Windows PowerShell 5.1 on the local Hyper-V host.' }
-    if ($GuestCredential.UserName -ne 'AC-QA-W11\qa-runner') { throw 'Supply the dedicated AC-QA-W11\qa-runner guest credential.' }
     $expectedId = Read-RegisteredVmId $StatePath
+    if (!$GuestCredential) {
+        $credentialFile = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $StatePath).ProviderPath) 'qa-runner.credential.xml'
+        $GuestCredential = Import-Clixml -LiteralPath $credentialFile
+    }
+    if ($GuestCredential.UserName -ne 'AC-QA-W11\qa-runner') { throw 'Supply the dedicated AC-QA-W11\qa-runner guest credential.' }
     $summary.vmId = $expectedId.ToString('D')
     $mutex = [Threading.Mutex]::new($false,"Global\AdminCore-QA-$expectedId")
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
@@ -324,6 +330,11 @@ try {
             throw 'Expected exactly one standard QA Ready checkpoint of the registered QA VM.'
         }
         $checkpoint = $found[0]
+        $registeredCheckpoint = (Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json).readyCheckpointId
+        if ($registeredCheckpoint -and $checkpoint.Id -ne [guid]$registeredCheckpoint) {
+            throw 'QA Ready differs from the checkpoint recorded during guest initialization.'
+        }
+        $summary.checkpointId = $checkpoint.Id.ToString('D')
         Assert-Network @(Get-VMNetworkAdapter -VMSnapshot $checkpoint)
     }
     $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip
@@ -344,14 +355,19 @@ try {
     }
     $null = Invoke-DirectStep 'ready' $BootTimeoutSeconds
     $ready = $true
+    $summary.guestConsoleReadyUtc = [DateTime]::UtcNow.ToString('o')
     $null = Invoke-DirectStep 'publish' $TransferTimeoutSeconds
-    $summary.taskExitCode = Invoke-DirectStep 'run' ($TestTimeoutSeconds + 15)
+    $summary.transferVerifiedUtc = [DateTime]::UtcNow.ToString('o')
+    $taskResult = Invoke-DirectStep 'run' ($TestTimeoutSeconds + 15)
+    if ($taskResult -isnot [long]) { throw 'Task Scheduler returned no numeric exit code.' }
+    $summary.taskExitCode = [long]::Parse($taskResult.ToString())
 } catch {
     $summary.errors += $_.Exception.Message
 } finally {
     if ($ready) {
         try {
             $null = Invoke-DirectStep 'collect' $TransferTimeoutSeconds
+            $summary.evidenceCollectedUtc = [DateTime]::UtcNow.ToString('o')
             $report = Get-Content -LiteralPath (Join-Path $out 'result.json') -Raw | ConvertFrom-Json
             if ($report.runId -cne $runId -or $report.status -cnotin 'passed','failed') { throw 'Missing or inconsistent guest report identity/status.' }
             $summary.guestStatus = $report.status
