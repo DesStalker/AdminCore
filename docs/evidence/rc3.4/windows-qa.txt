@@ -1,0 +1,15 @@
+﻿2026-11-29T20:11:31.2647721Z [passed] guest/guest-session - Guest identity, Windows 11 and unlocked interactive Default desktop verified.
+2026-11-29T20:11:36.4017006Z [passed] adminEditors/isolated-api - Authenticated to the isolated installation and created a unique synthetic group and user for this run.
+2026-11-29T20:12:52.2774407Z [passed] adminEditors/profile-frame - Captured 990x690 profile; native theme tile widths 126 / 126.
+2026-11-29T20:12:53.8051793Z [passed] adminEditors/profile-frame - Captured 750x610 profile; native theme tile widths 126 / 126.
+2026-11-29T20:12:53.8071881Z [passed] adminEditors/authenticated-login - Native sign-in reached the profile of a disposable administrator on the isolated real API.
+2026-11-29T20:13:05.9865945Z [passed] adminEditors/folder-render - editor-grants.png: amber pixels in filled/outlined glyph=356/132; continuous active surface, distinct inactive tab; tab/body offset=0px.
+2026-11-29T20:13:07.9455872Z [passed] adminEditors/keyboard-hint - Focused the real grant with Windows UI Automation, pressed F1 and captured the composed guest screen, dismissed with Escape. Focused the independent change marker and read the inherited access explanation from its HelpText.
+2026-11-29T20:13:09.4136990Z [passed] adminEditors/compact-row-layout - Checked and cleared draft controls retain original positions, row labels and heights; pending changes preserve the confirmed source lines. Tabs and footer stayed fixed through scrolling.
+2026-11-29T20:13:14.4575161Z [passed] adminEditors/scrolling-dialog - Scrolled the differences to the last row with fixed modal actions.
+2026-11-29T20:13:15.2910784Z [passed] adminEditors/direct-and-effective - Revocation of a direct grant retained actual access from the group. New direct grant, contact and visibility were read back from PostgreSQL via API.
+2026-11-29T20:13:15.2930858Z [passed] adminEditors/dialog-and-footer - Four pending parameters survived tab navigation and Stay. Reverting one toggle cleared only its marker. Stable footer coordinates; collapsed and expanded dialog, then Save and continue.
+2026-11-29T20:13:18.2794389Z [passed] adminEditors/profile-frame - Captured 1000x716 profile; native theme tile widths 126 / 126.
+2026-11-29T20:13:21.0983203Z [passed] adminEditors/group-editing - Group name and permission markers, discard, save, expanded narrow dark dialog and visible actions verified.
+2026-11-29T20:13:23.3940504Z [passed] adminEditors/folder-render - editor-grants-dark.png: amber pixels in filled/outlined glyph=356/132; continuous active surface, distinct inactive tab; tab/body offset=0px.
+2026-11-29T20:13:27.5152731Z [passed] adminEditors/secrets-and-concurrency - Membership and admin sources changed locally. Password difference remained value-free. An actual conflicting API revision blocked navigation, kept the draft, and discard loaded the confirmed revision.

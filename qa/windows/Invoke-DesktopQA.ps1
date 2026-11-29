@@ -325,7 +325,7 @@ $outRoot = (New-Item -Path $OutputDirectory -ItemType Directory -Force).FullName
 $out = (New-Item -Path (Join-Path $outRoot $runId) -ItemType Directory).FullName
 $summary = [ordered]@{
     runId=$runId; vmName=$vmName; vmId=$null; startedUtc=[DateTime]::UtcNow.ToString('o')
-    restoreReady=$RestoreReady.IsPresent; desktopExeSha256=$null; payloadSha256=$null
+    restoreReady=$RestoreReady.IsPresent; desktopExeSha256=$null; desktopAssemblySha256=$null; payloadSha256=$null
     taskExitCode=$null; guestStatus=$null; finalVmState=$null; status='failed'; errors=@(); finishedUtc=$null
 }
 $mutex = $null
@@ -375,6 +375,7 @@ try {
         Assert-Network @(Get-VMNetworkAdapter -VMSnapshot $checkpoint)
     }
     $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip ([bool]$TestServer)
+    $summary.desktopAssemblySha256 = (Get-FileHash -LiteralPath (Join-Path $DesktopDist 'AdminCore.Desktop.dll') -Algorithm SHA256).Hash
     $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     $summary.payloadSha256 = $digest
     $vm = Get-VM -Id $expectedId
@@ -408,10 +409,13 @@ try {
             $report = Get-Content -LiteralPath (Join-Path $out 'result.json') -Raw | ConvertFrom-Json
             if ($report.runId -cne $runId -or $report.status -cnotin 'passed','failed') { throw 'Missing or inconsistent guest report identity/status.' }
             $summary.guestStatus = $report.status
+            if ($report.executableSha256 -ne $summary.desktopExeSha256 -or $report.desktopAssemblySha256 -ne $summary.desktopAssemblySha256) {
+                throw 'The guest executable or managed application assembly differs from the requested build.'
+            }
             if ($summary.taskExitCode -isnot [long] -or $summary.taskExitCode -ne 0 -or $report.status -cne 'passed') {
                 throw "Guest test failed: reported status=$($report.status), scheduler exit=$($summary.taskExitCode)."
             }
-            $images = if ($TestServer) { 'editor-grants.png','editor-collapsed.png','editor-expanded.png','editor-group-dark.png','editor-profile-dark.png' }
+            $images = if ($TestServer) { 'editor-grants.png','editor-grants-dark.png','editor-keyboard-hint.png','editor-collapsed.png','editor-expanded.png','editor-group-dark.png','editor-profile-dark.png' }
                 else { 'login-light.png','login-dark.png' }
             foreach ($imageName in $images) {
                 if ((Get-Item -LiteralPath (Join-Path $out $imageName)).Length -eq 0) { throw "Empty guest screenshot: $imageName" }

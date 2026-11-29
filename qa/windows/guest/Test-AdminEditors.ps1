@@ -72,6 +72,18 @@ function Name-Has($key,$value) {
 function No-Marker($key) {
     $null=Wait-For { $e=SearchWindow $key; !$e -or !$e.Current.Name } "cleared $key"
 }
+function Draft-Hint([string]$key,[string[]]$parts) {
+    $mark=El ('Changed-'+$key)
+    if (!$mark.Current.IsKeyboardFocusable -or !$mark.Current.Name.Contains('Змінено')) {throw "Missing accessible change indicator for $key."}
+    foreach($fragment in $parts) {
+        if (!$mark.Current.HelpText.Contains($fragment)) {throw "Change hint for $key lacks expected meaning: $fragment."}
+    }
+}
+function Confirmed-Only([string]$key,[string[]]$parts) {
+    $label=(El $key).Current.Name
+    if ($label -match 'Після збереження|→|буде надано|буде відкликано') {throw "Inline confirmed state for $key contains a proposal."}
+    foreach ($part in $parts) {if (!$label.Contains($part)){throw "Incorrect confirmed state for $key."}}
+}
 function Count($prefix,$expected) {
     $null=Wait-For {
         $e=SearchWindow ($prefix+'Pending')
@@ -99,6 +111,100 @@ function Take($file,$key) {
 function Resize-Shell($width,$height) {
     [GuestDesktopProbe]::Place((Hwnd Home),$native.Id,$width,$height)
     Start-Sleep -Milliseconds 350
+}
+function Permission-Scroll([int]$percent) {
+    $scroller=(El AdminUserPermissionsScroll).GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+    if (!$scroller.Current.VerticallyScrollable){throw 'Expected permissions to exceed the native editor viewport.'}
+    $scroller.SetScrollPercent(-1,$percent)
+    $null=Wait-For { [Math]::Abs($scroller.Current.VerticalScrollPercent-$percent) -lt 2 } 'permission scroll'
+    Start-Sleep -Milliseconds 120
+}
+function Measure-Grants {
+    $rects=@{}
+    foreach($key in 'AdminUserHeading','AdminUserPermissionsTab','AdminUserSave','AdminGrant-tasks.view','Effective-tasks.view','AdminGrant-tasks.create','Effective-tasks.create'){
+        $rects[$key]=(El $key).Current.BoundingRectangle
+    }
+    return $rects
+}
+function Assert-Stable($before,$after,[string[]]$keys) {
+    foreach($key in $keys){
+        $a=$before[$key];$b=$after[$key]
+        if ([Math]::Abs($a.Top-$b.Top) -gt 1 -or [Math]::Abs($a.Height-$b.Height) -gt 1) {
+            throw "Native geometry moved for $key from $($a.Top)/$($a.Height) to $($b.Top)/$($b.Height)."
+        }
+    }
+}
+function Check-FolderFrame([string]$file,[string]$checkedKey,[string]$uncheckedKey) {
+    $handle=Hwnd Home
+    $originPixel=[GuestDesktopProbe]::Origin($handle,$native.Id)
+    $photo=[Drawing.Bitmap]::FromFile((Join-Path $OutputDirectory $file))
+    try {
+        # Sample just the control glyph, excluding the label and pencil. The checked
+        # control has an amber surface. Its unchecked neighbour has an amber perimeter.
+        $samples=@(foreach($key in $checkedKey,$uncheckedKey){
+            $rect=(El $key).Current.BoundingRectangle
+            $startX=[int]($rect.Left-$originPixel.X)
+            $midY=[int]($rect.Top+$rect.Height/2-$originPixel.Y)
+            $pixels=0
+            for($x=$startX; $x -lt $startX+24; $x++){for($y=$midY-11; $y -le $midY+11; $y++){
+                $c=$photo.GetPixel($x,$y)
+                if($c.R -gt 115 -and $c.R-$c.G -gt 15 -and $c.G-$c.B -gt 38){ $pixels++ }
+            }}
+            $pixels
+        })
+        if($samples[1] -lt 16 -or $samples[0] -lt 90 -or $samples[0] -le $samples[1]*1.3){
+            throw "Expected filled and outlined amber checkbox glyphs in $file; measured $($samples -join '/')."
+        }
+        $tab=(El AdminUserPermissionsTab).Current.BoundingRectangle
+        $other=(El AdminUserProfileTab).Current.BoundingRectangle
+        $panel=(El AdminUserPermissionsScroll).Current.BoundingRectangle
+        $seam=[int]($tab.Bottom-$originPixel.Y)
+        $x=[int]($tab.X-$originPixel.X+12)
+        $otherX=[int]($other.X-$originPixel.X+12)
+        # Verify pixels across the active join, including the outline's exact row.
+        # The inactive surface must remain distinct immediately above the same join.
+        $surface=$photo.GetPixel($x,$seam+3).ToArgb()
+        for($y=$seam-3;$y -le $seam+3;$y++){
+            if($photo.GetPixel($x,$y).ToArgb() -ne $surface){throw "Visible separator between selected folder and body in $file, y=$y, tabBottom=$seam."}
+        }
+        if($photo.GetPixel($otherX,$seam-4).ToArgb() -eq $surface){throw "Inactive folder plate is indistinguishable from active one in $file."}
+        if([Math]::Abs($tab.Bottom-$panel.Top) -gt 4){throw "Native tab and body are separated in $file."}
+        Record-Check 'folder-render' 'passed' ("{0}: amber pixels in filled/outlined glyph={1}/{2}; continuous active surface, distinct inactive tab; tab/body offset={3}px." -f $file,$samples[0],$samples[1],($panel.Top-$tab.Bottom))
+    } finally {$photo.Dispose()}
+}
+function Focus-GuestField([string]$key) {
+    (El $key).SetFocus()
+    $null=Wait-For { $f=$ae::FocusedElement; $f -and $f.Current.ProcessId -eq $native.Id -and $f.Current.AutomationId -eq $key } "guest keyboard focus $key"
+}
+function Check-KeyboardHint {
+    $key='AdminGrant-tasks.view'
+    $hint=(El $key).Current.HelpText
+    if(!$hint.Contains('→') -or !$hint.Contains($group.name)){throw 'Missing permission context on focusable input.'}
+    Focus-GuestField $key
+    Assert-Session
+    [Windows.Forms.SendKeys]::SendWait('{F1}')
+    Start-Sleep -Milliseconds 450
+    $handle=Hwnd Home
+    $name='editor-keyboard-hint.png'
+    [GuestDesktopProbe]::CaptureVisible($handle,$native.Id,$sessionId,(Join-Path $OutputDirectory $name))
+    $record.screenshots+=@($name)
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Milliseconds 350
+    $closed=Join-Path $privateProfile 'hint-dismissed.png'
+    [GuestDesktopProbe]::CaptureVisible($handle,$native.Id,$sessionId,$closed)
+    $openPhoto=[Drawing.Bitmap]::FromFile((Join-Path $OutputDirectory $name))
+    $closedPhoto=[Drawing.Bitmap]::FromFile($closed)
+    try {
+        $different=0
+        for($y=40;$y -lt $openPhoto.Height-8;$y+=4){for($x=8;$x -lt $openPhoto.Width-8;$x+=4){
+            if ($openPhoto.GetPixel($x,$y).ToArgb() -ne $closedPhoto.GetPixel($x,$y).ToArgb()) { $different++ }
+        }}
+        if ($different -lt 80) { throw "F1 and Escape did not reveal and dismiss a visible native tip ($different changed pixel samples)."}
+    } finally { $openPhoto.Dispose();$closedPhoto.Dispose() }
+    Focus-GuestField ('Changed-'+$key)
+    Draft-Hint $key @('→',$group.name)
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Record-Check 'keyboard-hint' 'passed' 'Focused the real grant with Windows UI Automation, pressed F1 and captured the composed guest screen, dismissed with Escape. Focused the independent change marker and read the inherited access explanation from its HelpText.'
 }
 function Choose-Subject {
     Set-Text AdminUserSearch $subject
@@ -156,29 +262,43 @@ try {
     Choose-Subject
     Count AdminUser 0
     $footer=(El AdminUserSave).Current.BoundingRectangle
-    Hit AdminUserPermissionsTab
+    Focus-GuestField AdminUserProfileTab
+    [Windows.Forms.SendKeys]::SendWait('{RIGHT}')
+    $null=El AdminUserPermissionsScroll
+    Permission-Scroll 100
+    $layout=Measure-Grants
+    $confirmedView=(El 'Effective-tasks.view').Current.Name
+    $confirmedCreate=(El 'Effective-tasks.create').Current.Name
     No-Marker 'Changed-AdminGrant-tasks.view'
     Toggle 'AdminGrant-tasks.view'
     Count AdminUser 1
-    Name-Has 'Changed-AdminGrant-tasks.view' '→'
-    Name-Has 'Effective-tasks.view' $group.name
-    Name-Has 'Effective-tasks.view' ('Після збереження: Надано · '+$group.name)
+    Draft-Hint 'AdminGrant-tasks.view' @('→',$group.name,'Після збереження')
+    Confirmed-Only 'Effective-tasks.view' @($confirmedView,$group.name)
     Toggle 'AdminGrant-tasks.create'
     Count AdminUser 2
-    Name-Has 'Changed-AdminGrant-tasks.create' '→'
+    Draft-Hint 'AdminGrant-tasks.create' @('→')
+    Confirmed-Only 'Effective-tasks.create' @($confirmedCreate)
     Toggle 'AdminGrant-tasks.create'
     Count AdminUser 1
     No-Marker 'Changed-AdminGrant-tasks.create'
     Toggle 'AdminGrant-tasks.create'
+    Permission-Scroll 100
+    $dirtyLayout=Measure-Grants
+    Assert-Stable $layout $dirtyLayout @($layout.Keys)
     Take 'editor-grants.png' AdminUserSave
+    Check-FolderFrame 'editor-grants.png' 'AdminGrant-tasks.create' 'AdminGrant-tasks.view'
+    Check-KeyboardHint
+    Permission-Scroll 0
+    Assert-Stable $dirtyLayout (Measure-Grants) @('AdminUserHeading','AdminUserPermissionsTab','AdminUserSave')
+    Record-Check 'compact-row-layout' 'passed' 'Checked and cleared draft controls retain original positions, row labels and heights; pending changes preserve the confirmed source lines. Tabs and footer stayed fixed through scrolling.'
     Hit AdminUserProfileTab
     Set-Text AdminUserContact 'Контакт QA'
     Count AdminUser 3
-    Name-Has 'Changed-AdminUserContact' 'Початковий контакт → Контакт QA'
+    Draft-Hint 'AdminUserContact' @('Початковий контакт → Контакт QA')
     Hit AdminUserVisibilityTab
     Hide-Entry
     Count AdminUser 4
-    Name-Has 'Changed-FeatureChoice-tasks.create-entry' 'Приховати'
+    Draft-Hint 'FeatureChoice-tasks.create-entry' @('Приховати')
     foreach ($tab in 'Profile','Permissions','Visibility') {
         Hit ('AdminUser'+$tab+'Tab')
         $now=(El AdminUserSave).Current.BoundingRectangle
@@ -221,11 +341,11 @@ try {
     Hit ('AdminGroup-'+$group.id)
     Hit AdminGroupProfileTab
     Set-Text AdminGroupName 'Тестова група'
-    Name-Has Changed-AdminGroupName $group.name
+    Draft-Hint 'AdminGroupName' @($group.name)
     Hit AdminGroupPermissionsTab
     Toggle 'GroupGrant-tasks.create'
     Count AdminGroup 2
-    Name-Has 'Changed-GroupGrant-tasks.create' '→'
+    Draft-Hint 'GroupGrant-tasks.create' @('→')
     Hit Home
     Hit AdminGuardDiscard
     if ((Api Get '/api/admin/groups'|Where-Object id -eq $group.id).name -ne $group.name) {throw 'Discard modified the group on the server.'}
@@ -258,13 +378,31 @@ try {
     Hit Admin
     Select-Tab AdminUsersTab
     Choose-Subject
+    Hit AdminUserPermissionsTab
+    Toggle 'AdminGrant-tasks.view'
+    Toggle 'AdminGrant-tasks.create'
+    Count AdminUser 2
+    Permission-Scroll 100
+    Take 'editor-grants-dark.png' AdminUserSave
+    Check-FolderFrame 'editor-grants-dark.png' 'AdminGrant-tasks.view' 'AdminGrant-tasks.create'
+    Hit AdminUserDiscard
+    Count AdminUser 0
+    Hit AdminUserProfileTab
     Hit ('MemberRemove-'+$group.id)
-    Name-Has Changed-Membership 'Без груп'
+    Draft-Hint 'Membership' @('Без груп')
     Toggle AdminUserIsAdmin
     Set-Text AdminUserPassword $samplePassword
     Count AdminUser 3
+    Draft-Hint 'AdminUserPassword' @('пароль')
+    foreach ($key in 'Changed-AdminUserPassword','AdminUserPassword') {
+        $element=El $key
+        if ($element.Current.HelpText.Contains($samplePassword) -or $element.Current.Name.Contains($samplePassword)) {
+            throw 'The inline password hint exposed the draft value.'
+        }
+    }
     Hit AdminUserPermissionsTab
-    Name-Has 'Effective-tasks.view' 'адміністратор'
+    Confirmed-Only 'Effective-tasks.view' @($updatedGroup.name)
+    if (!(El 'AdminGrant-tasks.view').Current.HelpText.Contains('адміністратор')) {throw 'Prospective administrator source missing from keyboard help.'}
     Hit Home
     Hit AdminGuardDetails
     Name-Has 'AdminGuardDiff-AdminUserPassword' 'пароль'
@@ -304,9 +442,8 @@ try {
             Hit AdminUserProfileTab
             Toggle AdminUserIsAdmin
             Hit AdminUserPermissionsTab
-            Name-Has 'Effective-tasks.view' 'Підтверджено: Тимчасово обмежено доступ користувачів'
-            Name-Has 'Effective-tasks.view' 'Після збереження: Надано'
-            Name-Has 'Effective-tasks.view' 'адміністратор'
+            Confirmed-Only 'Effective-tasks.view' @('Тимчасово обмежено доступ користувачів')
+            if (!(El 'AdminGrant-tasks.view').Current.HelpText.Contains('адміністратор')) {throw 'Prospective administrator bypass missing from keyboard help.'}
             Hit AdminUserDiscard
             Count AdminUser 0
         } finally {

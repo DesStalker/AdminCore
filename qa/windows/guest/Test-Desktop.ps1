@@ -113,6 +113,7 @@ try {
         throw 'Provide the published AdminCore.Desktop.exe from this guest.'
     }
     $record.executableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    $record.desktopAssemblySha256 = (Get-FileHash -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($exe)) 'AdminCore.Desktop.dll') -Algorithm SHA256).Hash
     Add-Type -AssemblyName System.Drawing,System.Windows.Forms,UIAutomationClient,UIAutomationTypes
     Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
 using System;
@@ -157,6 +158,37 @@ public static class GuestDesktopProbe {
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
+    public static Point Origin(IntPtr window,int pid) {
+        RequireWindow(window,pid);
+        var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            RectangleNative r;
+            if (!GetWindowRect(window,out r)) throw new InvalidOperationException("Cannot read guest window position.");
+            return new Point(r.Left,r.Top);
+        } finally { if(previous!=IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
+    // Avalonia tooltips may use a separate HWND. Capture the visible composition in the
+    // verified guest console so the proof includes the focused control and its popup.
+    public static void CaptureVisible(IntPtr window,int pid,int session,string path) {
+        RequireInteractive(session);
+        RequireWindow(window,pid);
+        var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            RectangleNative r;
+            if (!GetWindowRect(window,out r)) throw new InvalidOperationException("Cannot read the visible guest window.");
+            var region=Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom);
+            if (!Screen.FromHandle(window).Bounds.Contains(region))
+                throw new InvalidOperationException("Guest window extends beyond its display.");
+            int visiblePid;
+            GetWindowThreadProcessId(WindowFromPoint(new Point(region.Left+region.Width/2,region.Top+16)),out visiblePid);
+            if (visiblePid!=pid) throw new InvalidOperationException("Guest application is covered by another window.");
+            using (var bmp=new Bitmap(region.Width,region.Height))
+            using (var g=Graphics.FromImage(bmp)) {
+                g.CopyFromScreen(region.Location,Point.Empty,region.Size);
+                bmp.Save(path,ImageFormat.Png);
+            }
+        } finally { if(previous!=IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
     public static IntPtr DialogAt(int x,int y,int pid,IntPtr owner) {
         var dialog=GetAncestor(WindowFromPoint(new Point(x,y)),2); // GA_ROOT, not the root owner
         RequireWindow(dialog,pid);
