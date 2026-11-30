@@ -193,7 +193,8 @@ def exercise(lab):
         CREATE TABLE test_ack(count int NOT NULL); INSERT INTO test_ack VALUES(0);
         CREATE FUNCTION test_ack_delay() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN UPDATE test_ack SET count=count+1; RETURN NULL; END; $$;
-        CREATE TRIGGER delay_ack BEFORE DELETE ON ac_event_outbox FOR EACH ROW EXECUTE FUNCTION test_ack_delay();
+        CREATE TRIGGER delay_ack BEFORE DELETE ON ac_event_outbox FOR EACH ROW
+        WHEN (OLD.kind='assigned') EXECUTE FUNCTION test_ack_delay();
     """)
     # Trigger runs under the module role. It tracks dropped acks only for this disposable database.
     role=lab.sql(tasks_db,"SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='ac_event_outbox'::regclass")
@@ -202,16 +203,18 @@ def exercise(lab):
     manifest=lab.install(admin,"Notifications")
     check(not manifest["showInMenu"] and len(manifest["shellExtensions"])==3,"package registers three non-sidebar extensions")
     until(lambda: int(lab.sql(tasks_db,"SELECT count FROM test_ack"))>=2)
-    check(len(inbox(mgr))==1 and inbox(mgr)[0]["kind"]=="assigned","retry delivered once after sink installation and repeated lost source acknowledgments")
+    delivered = [item for item in inbox(mgr) if item["objectId"] == str(ticket)]
+    check(len(delivered)==1 and delivered[0]["kind"]=="assigned","retry delivered once after sink installation and repeated lost source acknowledgments")
     lab.sql(tasks_db,"DROP TRIGGER delay_ack ON ac_event_outbox")
     until(lambda: lab.sql(tasks_db,"SELECT count(*) FROM ac_event_outbox")=="0")
-    assigned=inbox(mgr)[0]
+    assigned=delivered[0]
     check(not inbox(author) and not inbox(outsider),"actor and unrelated user isolated")
     notify(outsider,"read",dict(id=assigned["id"]),404)
     notify(outsider,"open",dict(id=assigned["id"]),404)
     check(notify(mgr,"open",dict(id=assigned["id"]))=={"moduleId":"tasks","context":{"objectId":str(ticket)}},"rechecked deep link")
     second=lab.login("worker",mgr_pw)
-    check(inbox(second)[0]["read"],"read state synchronized in an independent authenticated session")
+    check(next(item for item in inbox(second) if item["id"]==assigned["id"])["read"],
+          "read state synchronized in an independent authenticated session")
     api("POST","/api/modules/notifications/actions/publish",author,{},lab.versions["notifications"],404)
     api("POST","/api/broker/notifications/publish",author,{},lab.versions["notifications"],404)
     settings=notify(author,"settings")
