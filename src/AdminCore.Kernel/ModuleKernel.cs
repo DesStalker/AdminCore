@@ -19,13 +19,16 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
                 Features = Manifest.Features?.ToArray() ?? [],
                 PermissionLabels = Manifest.PermissionLabels?.ToDictionary() ?? new(),
                 DesktopContract = Manifest.DesktopContract,
+                ShowInMenu = Manifest.ShowInMenu,
+                ShellExtensions = Manifest.ShellExtensions?.ToArray() ?? [],
                 ActionPermissions = Manifest.ActionPermissions?.ToDictionary() ?? new(),
                 CapabilityPermissions = Manifest.CapabilityPermissions?.ToDictionary() ?? new()
             };
     }
 
     private sealed record Runtime(Installed Installation, AssemblyLoadContext? Context = null,
-        IReadOnlyDictionary<string, ModuleHandler>? Actions = null, IReadOnlyDictionary<string, ModuleHandler>? Capabilities = null);
+        IReadOnlyDictionary<string, ModuleHandler>? Actions = null, IReadOnlyDictionary<string, ModuleHandler>? Capabilities = null,
+        IModuleEventSource? EventSource = null, IModuleEventSink? EventSink = null);
 
     private readonly string root = Path.GetFullPath(moduleRoot);
     private readonly Provisioner provisioner = new(provisionerConnection);
@@ -195,7 +198,10 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
                 (item.Manifest.ApiVersion == 2 && !actions.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(item.Manifest.ActionPermissions!.Keys)) ||
                 !capabilities.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(item.Manifest.Capabilities))
                 throw new KernelException(400, "Backend registration differs from the manifest or contains invalid actions.");
-            return new(item, context, actions, capabilities);
+            if ((item.Manifest.EventTypes is { Length: > 0 }) != (plugin is IModuleEventSource) ||
+                item.Manifest.ReceivesEvents != (plugin is IModuleEventSink))
+                throw new KernelException(400, "Event registration differs from the module contract.");
+            return new(item, context, actions, capabilities, plugin as IModuleEventSource, plugin as IModuleEventSink);
         }
         catch (Exception ex)
         {
@@ -327,6 +333,9 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
 
     private sealed class Broker(ModuleKernel kernel, Func<string, bool> permits, int depth, ModuleActor? actor) : IModuleBroker
     {
+        public IReadOnlyList<EventCategory> EventCategories() => kernel.Categories(permits);
+        public Task<bool> CanReadEventAsync(string source, Guid installation, ModuleEvent item, CancellationToken ct)
+            => actor is null ? Task.FromResult(false) : kernel.CanReadEvent(source, installation, item, actor, ct);
         public IReadOnlyList<ReferenceProviderInfo> ListReferenceProviders()
             => kernel.Providers(permits).Select(p => new ReferenceProviderInfo(p.Module.Id, p.Provider.EntityType, p.Provider.DisplayName)
                 { CategoryName = p.Provider.CategoryName ?? p.Provider.DisplayName, Icon = p.Provider.Icon ?? "module" }).ToArray();
@@ -353,7 +362,10 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
         if (m.ApiVersion == 2 && !hasPermission((capability ? m.CapabilityPermissions! : m.ActionPermissions!)[name]))
             throw new KernelException(403, "Operation permission required.");
         var call = new ModuleCall(provisioner.ModuleConnection(r.Installation.Key, r.Installation.Password),
-            new Broker(this, hasPermission, depth + 1, actor)) { Actor = actor ?? new("", false, []) };
+            new Broker(this, hasPermission, depth + 1, actor)) {
+                Actor = actor ?? new("", false, []),
+                StaffDirectory = (permission, token) => Staff(m, permission, token)
+            };
         try { return await handler(call, input, ct); }
         catch (ModuleInputException ex) { throw new KernelException(400, ex.Message, ex); }
         catch (ModuleForbiddenException ex) { throw new KernelException(403, ex.Message, ex); }

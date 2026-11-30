@@ -1,0 +1,19 @@
+<Project DefaultTargets="Pack">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Stage>$(MSBuildThisFileDirectory)obj/package</Stage>
+    <ArtifactDir>$(MSBuildThisFileDirectory)../../../artifacts</ArtifactDir>
+  </PropertyGroup>
+  <Target Name="Pack">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build backend/ShellFixture.Backend.csproj -c $(Configuration)" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="dotnet build desktop/ShellFixture.Desktop.csproj -c $(Configuration)" />
+    <RemoveDir Directories="$(Stage)" />
+    <MakeDir Directories="$(Stage);$(ArtifactDir)" />
+    <Copy SourceFiles="manifest.json" DestinationFolder="$(Stage)" />
+    <Copy SourceFiles="backend/bin/$(Configuration)/net10.0/ShellFixture.Backend.dll" DestinationFolder="$(Stage)/backend" />
+    <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/ShellFixture.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
+    <Copy SourceFiles="web/status.js" DestinationFolder="$(Stage)/web" />
+    <Copy SourceFiles="database/init.sql" DestinationFolder="$(Stage)/database" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/ShellFixture-1.0.0.acmod" Overwrite="true" />
+  </Target>
+</Project>

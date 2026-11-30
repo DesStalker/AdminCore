@@ -14,7 +14,7 @@ def check(origin, directory, publish):
     cfg.read_string("[connection]\n"+Path("credentials.txt").read_text(encoding="utf-8-sig"))
     assert origin == cfg["connection"]["server"].rstrip("/") or urlsplit(origin).hostname in ("localhost","127.0.0.1","::1")
     token = None
-    def request(path, body=None, version=None, contract=4):
+    def request(path, body=None, version=None, contract=5):
         h = {"X-AdminCore-Api":"2","X-AdminCore-Desktop-Contract":str(contract)}
         if token: h["Authorization"] = "Bearer " + token
         if version: h["X-AdminCore-Module-Version"] = version
@@ -27,10 +27,10 @@ def check(origin, directory, publish):
         token = json.loads(request("/api/auth/login",{"username":cfg[role]["login"],"password":cfg[role]["password"]}))["token"]
         try:
             beat = json.loads(request("/api/heartbeat"))
-            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.6"
+            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.7"
             if role == "demo": continue
             catalog = {m["id"]:m for m in beat["modules"]}
-            for folder in ("Notes","Printers","Tasks"):
+            for folder in ("Notes","Printers","Tasks","Notifications"):
                 key = folder.lower()
                 m = catalog[key]
                 assert m["available"] and m["enabled"]
@@ -44,7 +44,10 @@ def check(origin, directory, publish):
                         try: request(path,version=m["version"],contract=m["desktopContract"]-1)
                         except HTTPError as e: assert e.code == 426
                         else: raise AssertionError("Obsolete native host received incompatible DLL")
-            print("Enabled module versions:", ", ".join(k+" "+catalog[k]["version"] for k in ("notes","printers","tasks")))
+            inbox = catalog["notifications"]
+            assert not inbox["showInMenu"] and {e["slot"] for e in inbox["shellExtensions"]} == {"toolbar","workspace","profile"}
+            assert isinstance(json.loads(request("/api/modules/notifications/actions/list",{},inbox["version"]))["unread"],int)
+            print("Enabled module versions:", ", ".join(k+" "+catalog[k]["version"] for k in ("notes","printers","tasks","notifications")))
         finally:
             request("/api/auth/logout",{})
             token = None
@@ -52,13 +55,13 @@ def check(origin, directory, publish):
     assert files
     for file in files:
         assert request("/"+file.relative_to(publish).as_posix()) == file.read_bytes(), file.name
-    print("PASS health, both accounts, six module components, contract guards and", len(files), "published Web assets.")
+    print("PASS health, both accounts, eight module components, inbox, contract guards and", len(files), "published Web assets.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
-    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc3.4/modules"))
-    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc3.4/server-linux-x64/wwwroot"))
+    parser.add_argument("--packages",type=Path,default=Path("artifacts/rc4/modules"))
+    parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc4/server-linux-x64/wwwroot"))
     a=parser.parse_args()
     check(a.origin.rstrip("/"),a.packages,a.wwwroot)

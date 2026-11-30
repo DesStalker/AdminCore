@@ -26,8 +26,12 @@ if (args is ["create-admin" or "rotate-admin", var username])
     return;
 }
 
-await using var kernel = new ModuleKernel(core, Required("ProvisionerConnection"), Path.GetFullPath(Required("ModuleRoot")));
+await using var kernel = new ModuleKernel(core, Required("ProvisionerConnection"), Path.GetFullPath(Required("ModuleRoot")))
+{
+    EventDirectory = accounts.EventActorsAsync, StaffLookup = accounts.EligibleAsync
+};
 await kernel.InitializeAsync();
+builder.Services.AddHostedService(_ => new ModuleEventWorker(kernel));
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 32 * 1024 * 1024);
@@ -101,7 +105,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.6" });
+    minApiVersion = 1, version = "2.1.7" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -119,7 +123,8 @@ user.MapPost("/auth/logout", async (HttpContext h, CancellationToken ct) =>
 }).WithMetadata(new AllowRestrictedLogout());
 user.MapGet("/settings", async (CancellationToken ct) => new { platformName = await accounts.GetNameAsync(ct) });
 IEnumerable<ModuleInfo> Catalog(HttpContext h) => kernel.List().Where(m => m.Available && m.Enabled &&
-    (m.ApiVersion == 1 || h.Request.Headers["X-AdminCore-Api"] == "2") && Current(h).Allows(m.Permission));
+    (m.ApiVersion == 1 || h.Request.Headers["X-AdminCore-Api"] == "2") && Current(h).Allows(m.Permission))
+    .Select(m => m with { ShellExtensions = m.ShellExtensions.Where(e => Current(h).Allows(e.Permission)).ToArray() });
 ModuleActor Actor(HttpContext h)
 {
     var a = Current(h);
@@ -141,10 +146,10 @@ user.MapGet("/modules", Catalog);
 Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
 user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.6", profile = SessionProfile(h), modules = Catalog(h) });
+    serverVersion = "2.1.7", profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
-    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "4" => 4, "3" => 3, "2" => 2, _ => 1 };
+    var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "5" => 5, "4" => 4, "3" => 3, "2" => 2, _ => 1 };
     var asset = await kernel.ReadAssetAsync(id,kind,Actor(h),ModuleVersion(h,id),ct,desktopContract);
     return Results.Bytes(asset.Bytes, asset.ContentType);
 });

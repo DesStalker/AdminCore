@@ -1,0 +1,8 @@
+{
+  "id":"shell-fixture","name":"Стан лабораторії","version":"1.0.0","apiVersion":2,"showInMenu":false,
+  "permission":"shell-fixture.view","icon":"module","backend":"backend/ShellFixture.Backend.dll","backendType":"ShellFixture.Backend.Status",
+  "web":"web/status.js","webTag":"ac-shell-fixture","desktopContract":5,
+  "desktop":"desktop/ShellFixture.Desktop.dll","desktopType":"ShellFixture.Desktop.FixtureView",
+  "database":"database/init.sql","capabilities":[],"capabilityPermissions":{},"actionPermissions":{"status":"shell-fixture.view"},
+  "shellExtensions":[{"id":"shell-fixture.status","slot":"toolbar","presentation":"popover","icon":"module","title":"Стан лабораторії","permission":"shell-fixture.view"}]
+}

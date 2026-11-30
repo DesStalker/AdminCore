@@ -1,11 +1,13 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AdminCore.Contracts;
 
 namespace AdminCore.Kernel;
 
 public sealed record ManagedFeature(string Id, string DisplayName, string Permission, bool DefaultVisible = true,
     string? Description = null, string? Category = null);
 public sealed record PermissionLabel(string DisplayName, string? Description = null);
+public sealed record ShellExtension(string Id, string Slot, string Presentation, string Icon, string Title, string Permission);
 
 public sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string Permission,
     bool Enabled, bool Available, string WebTag, string DesktopType, string DesktopSha256, string[] Capabilities)
@@ -14,6 +16,8 @@ public sealed record ModuleInfo(string Id, string Name, string Version, int ApiV
     public IReadOnlyDictionary<string, PermissionLabel> PermissionLabels { get; init; } = new Dictionary<string, PermissionLabel>();
     public string Icon { get; init; } = "module";
     public int DesktopContract { get; init; } = 1;
+    public bool ShowInMenu { get; init; } = true;
+    public ShellExtension[] ShellExtensions { get; init; } = [];
     public IReadOnlyDictionary<string, string> ActionPermissions { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, string> CapabilityPermissions { get; init; } = new Dictionary<string, string>();
 }
@@ -30,7 +34,8 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
     string Backend, string BackendType, string Web, string WebTag, string Desktop, string DesktopType,
     string Database, string[] Capabilities, Dictionary<string, string>? ActionPermissions = null,
     Dictionary<string, string>? CapabilityPermissions = null, Dictionary<string, string>? Upgrades = null, string? Icon = null,
-    ReferenceProvider[]? ReferenceProviders = null, int DesktopContract = 1, ManagedFeature[]? Features = null, Dictionary<string, PermissionLabel>? PermissionLabels = null)
+    ReferenceProvider[]? ReferenceProviders = null, int DesktopContract = 1, ManagedFeature[]? Features = null, Dictionary<string, PermissionLabel>? PermissionLabels = null,
+    bool ShowInMenu = true, ShellExtension[]? ShellExtensions = null, EventType[]? EventTypes = null, bool ReceivesEvents = false)
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -48,7 +53,7 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         if (m is null || !Identifier(m.Id) || m.Id.Contains('.') || m.Id.Length > 40 ||
             string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 100 || (m.Icon is not null && !Identifier(m.Icon)) ||
             !System.Version.TryParse(m.Version, out var version) || version.Build < 0 || version.Revision >= 0 ||
-            m.ApiVersion is not (1 or 2) || m.DesktopContract is not (1 or 2 or 3 or 4) || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
+            m.ApiVersion is not (1 or 2) || m.DesktopContract is < 1 or > 5 || !Identifier(m.Permission) || !m.Permission.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
             !TypeName(m.BackendType) || !TypeName(m.DesktopType) ||
             m.WebTag is null || !Regex.IsMatch(m.WebTag, @"\A[a-z][a-z0-9]*(-[a-z0-9]+)+\z") ||
             m.Capabilities is null || m.Capabilities.Length > 100 ||
@@ -63,6 +68,18 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         bool Label(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max && !s.Any(char.IsControl);
         var permissions = (m.ActionPermissions?.Values.AsEnumerable() ?? []).Concat(m.CapabilityPermissions?.Values.AsEnumerable() ?? [])
             .Append(m.Permission).ToHashSet(StringComparer.Ordinal);
+        if (m.ShellExtensions is { } slots && (m.ApiVersion != 2 || m.DesktopContract < 5 || slots.Length > 16 ||
+            slots.Any(s => s is null || !Identifier(s.Id) || !s.Id.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
+                s.Id[(m.Id.Length + 1)..].Contains('.') ||
+                !Label(s.Title, 100) || !Identifier(s.Icon) || !permissions.Contains(s.Permission) ||
+                (s.Slot, s.Presentation) is not (("toolbar","popover") or ("workspace","panel") or ("profile","settings"))) ||
+            slots.DistinctBy(s => s.Id).Count() != slots.Length))
+            throw new KernelException(400, "Invalid shell extension.");
+        if (m.EventTypes is { } events && (m.ApiVersion != 2 || events.Length > 64 ||
+            events.Any(e => e is null || !Identifier(e.Id) || e.Id.Contains('.') || !Label(e.DisplayName, 140) ||
+                !permissions.Contains(e.Permission) || e.Audience is not ("personal" or "broadcast") ||
+                e.Importance is not ("normal" or "critical")) || events.DistinctBy(e => e.Id).Count() != events.Length))
+            throw new KernelException(400, "Invalid module event type.");
         if (m.Features is { } features && (features.Length > 64 ||
             features.Any(f => f is null || !Identifier(f.Id) || !f.Id.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
                 !Label(f.DisplayName, 100) || (f.Description is not null && !Label(f.Description,300)) ||

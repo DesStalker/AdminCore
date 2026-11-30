@@ -1,6 +1,6 @@
 #requires -Version 7
 param([uri]$Server='https://130.61.220.57',
-      [string]$Executable=(Join-Path (Split-Path $PSScriptRoot) 'artifacts/rc3.4/desktop-win-x64/AdminCore.Desktop.exe'))
+      [string]$Executable=(Join-Path (Split-Path $PSScriptRoot) 'artifacts/rc4/desktop-win-x64/AdminCore.Desktop.exe'))
 $ErrorActionPreference='Stop'
 if ($Server.Scheme -ne 'https' -and !($Server.Scheme -eq 'http' -and $Server.IsLoopback)) {throw 'HTTPS required.'}
 if ($Server.PathAndQuery -ne '/' -or $Server.UserInfo -or $Server.Fragment){throw 'Use a server origin.'}

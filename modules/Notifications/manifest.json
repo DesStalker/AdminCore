@@ -1,0 +1,15 @@
+{
+  "id":"notifications","name":"Сповіщення","version":"1.0.0","apiVersion":2,
+  "icon":"bell","permission":"notifications.view","showInMenu":false,"receivesEvents":true,
+  "backend":"backend/Notifications.Backend.dll","backendType":"Notifications.Backend.Inbox",
+  "web":"web/notifications.js","webTag":"ac-notifications","desktopContract":5,
+  "desktop":"desktop/Notifications.Desktop.dll","desktopType":"Notifications.Desktop.NotificationsView",
+  "database":"database/init.sql","capabilities":[],"capabilityPermissions":{},
+  "actionPermissions":{"list":"notifications.view","read":"notifications.view","read-all":"notifications.view","open":"notifications.view","settings":"notifications.view","save-settings":"notifications.view","poll":"notifications.view"},
+  "permissionLabels":{"notifications.view":{"displayName":"Власний центр сповіщень","description":"Перегляд власних дозволених сповіщень і керування своїми налаштуваннями."}},
+  "shellExtensions":[
+    {"id":"notifications.bell","slot":"toolbar","presentation":"popover","icon":"bell","title":"Сповіщення","permission":"notifications.view"},
+    {"id":"notifications.history","slot":"workspace","presentation":"panel","icon":"history","title":"Історія сповіщень","permission":"notifications.view"},
+    {"id":"notifications.settings","slot":"profile","presentation":"settings","icon":"bell","title":"Налаштування сповіщень","permission":"notifications.view"}
+  ]
+}

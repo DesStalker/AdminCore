@@ -53,13 +53,24 @@ internal sealed partial class Accounts
         await db.OpenAsync(ct);
         await using var cmd = new NpgsqlCommand($"""
             SELECT username,display_name FROM core_accounts a WHERE active AND
-            (is_admin OR {Effective} @> ARRAY[$1::text,$2::text]) ORDER BY username
+            (is_admin OR (NOT {Restriction} AND {Effective} @> ARRAY[$1::text,$2::text])) ORDER BY username
             """, db);
         cmd.Parameters.AddWithValue(permission);
         cmd.Parameters.AddWithValue(basePermission);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         var result = new List<ModuleUser>();
         while (await rows.ReadAsync(ct)) result.Add(new(rows.GetString(0), rows.GetString(1)));
+        return result;
+    }
+
+    internal async Task<IReadOnlyList<ModuleActor>> EventActorsAsync(CancellationToken ct)
+    {
+        await using var db = new NpgsqlConnection(connection);
+        await db.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand($"SELECT username,is_admin,{Effective} FROM core_accounts a WHERE active AND (is_admin OR NOT {Restriction})", db);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var result = new List<ModuleActor>();
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetString(0), reader.GetBoolean(1), reader.GetFieldValue<string[]>(2)));
         return result;
     }
 

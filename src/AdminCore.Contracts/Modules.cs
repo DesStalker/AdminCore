@@ -41,12 +41,18 @@ public sealed record ModuleActor(string Username, bool IsAdmin, IReadOnlyCollect
 public sealed record ModuleCall(string ConnectionString, IModuleBroker Broker)
 {
     public ModuleActor Actor { get; init; } = new("", false, []);
+    public Func<string, CancellationToken, Task<IReadOnlyList<ModuleUser>>>? StaffDirectory { private get; init; }
+    public Task<IReadOnlyList<ModuleUser>> EligibleStaffAsync(string permission, CancellationToken ct = default)
+        => StaffDirectory?.Invoke(permission, ct) ?? throw new ModuleForbiddenException("Module staff directory unavailable.");
     public Task<IReadOnlyList<ModuleUser>> FindUsersAsync(string permission, CancellationToken ct = default)
         => Actor.Directory?.Invoke(permission, ct) ?? throw new ModuleForbiddenException("User directory unavailable.");
 }
 
 public interface IModuleBroker
 {
+    IReadOnlyList<EventCategory> EventCategories() => [];
+    Task<bool> CanReadEventAsync(string source, Guid installation, ModuleEvent item, CancellationToken ct)
+        => Task.FromResult(false);
     IReadOnlyList<ReferenceProviderInfo> ListReferenceProviders()
         => throw new NotSupportedException("This Kernel does not support reference providers.");
     Task<IReadOnlyList<ModuleReference>> SearchReferencesAsync(string query, CancellationToken ct = default)
