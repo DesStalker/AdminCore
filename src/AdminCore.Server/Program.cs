@@ -28,7 +28,8 @@ if (args is ["create-admin" or "rotate-admin", var username])
 
 await using var kernel = new ModuleKernel(core, Required("ProvisionerConnection"), Path.GetFullPath(Required("ModuleRoot")))
 {
-    EventDirectory = accounts.EventActorsAsync, StaffLookup = accounts.EligibleAsync
+    EventDirectory = accounts.EventActorsAsync, StaffLookup = accounts.EligibleAsync,
+    ApplyInitialPermissions = Accounts.OnModuleDefaultsAsync
 };
 await kernel.InitializeAsync();
 builder.Services.AddHostedService(_ => new ModuleEventWorker(kernel));
@@ -105,7 +106,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.7" });
+    minApiVersion = 1, version = "2.1.8" });
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -146,7 +147,7 @@ user.MapGet("/modules", Catalog);
 Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
 user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.7", profile = SessionProfile(h), modules = Catalog(h) });
+    serverVersion = "2.1.8", profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
     var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "5" => 5, "4" => 4, "3" => 3, "2" => 2, _ => 1 };
@@ -190,6 +191,8 @@ admin.MapPut("/settings/platform-name", async (JsonElement input, CancellationTo
     return Results.NoContent();
 });
 admin.MapGet("/modules", () => kernel.List());
+admin.MapPost("/modules/{id}/initial-permissions/decide", (string id, InitialDecision decision, CancellationToken ct) =>
+    accounts.DecideInitialAsync(id, decision, ct));
 admin.MapPost("/modules/import", async (HttpRequest request, CancellationToken ct) =>
     Results.Ok(await kernel.ImportAsync(request.Body, ct)));
 admin.MapPut("/modules/{id}/package", (string id, HttpRequest r, CancellationToken ct) =>

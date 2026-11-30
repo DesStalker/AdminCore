@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace Notifications.Backend;
 
-public sealed partial class Inbox : IAdminCoreModule, IModuleEventSink
+public sealed partial class Inbox : IInitialAccessModule, IModuleEventSink
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static JsonElement Result(object value) => JsonSerializer.SerializeToElement(value, Json);
@@ -49,7 +49,12 @@ public sealed partial class Inbox : IAdminCoreModule, IModuleEventSink
     private sealed record Message(Guid Id, long Seq, string Source, Guid Installation, ModuleEvent Event,
         string Title, bool Personal, string Importance, bool Read)
     {
-        public object Client => new {Id, Source, Event.Kind, Title, Event.ObjectId, Personal, Importance, Event.OccurredAt, Read};
+        public object Client(ILookup<string, EventCategory> sources)
+        {
+            var metadata = sources[Source].FirstOrDefault();
+            return new {Id, Source, SourceName=metadata?.SourceName, SourceIcon=metadata?.SourceIcon, Event.Kind, Title, Event.ObjectId,
+                Personal, Importance, Event.OccurredAt, Read};
+        }
     }
 
     private static async Task<List<Message>> Visible(ModuleCall call, NpgsqlConnection db, CancellationToken ct, Guid? only = null)
@@ -89,8 +94,9 @@ public sealed partial class Inbox : IAdminCoreModule, IModuleEventSink
             "all" => true, "unread" => !m.Read, "personal" => m.Personal, "critical" => m.Importance == "critical",
             _ => false
         }).ToArray();
+        var sources = call.Broker.EventCategories().ToLookup(c => c.Source);
         return Result(new { unread=visible.Count(m=>!m.Read), total=matching.Length,
-            items=matching.Skip(Number(input,"offset",0,int.MaxValue)).Take(Number(input,"limit",20,100)).Select(m=>m.Client) });
+            items=matching.Skip(Number(input,"offset",0,int.MaxValue)).Take(Number(input,"limit",20,100)).Select(m=>m.Client(sources)) });
     }
     private static async Task<Message> Find(ModuleCall call, NpgsqlConnection db, JsonElement input, CancellationToken ct)
     {
@@ -145,6 +151,7 @@ public sealed partial class Inbox : IAdminCoreModule, IModuleEventSink
                 "personal"=>m.Personal, "critical"=>m.Importance=="critical", _=>false
             }));
         }
-        return Result(new {cursor=cursor.ToString(CultureInfo.InvariantCulture), unread=visible.Count(m=>!m.Read), items=batch.Select(m=>m.Client)});
+        var sources = call.Broker.EventCategories().ToLookup(c => c.Source);
+        return Result(new {cursor=cursor.ToString(CultureInfo.InvariantCulture), unread=visible.Count(m=>!m.Read), items=batch.Select(m=>m.Client(sources))});
     }
 }

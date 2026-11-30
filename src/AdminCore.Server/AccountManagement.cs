@@ -93,8 +93,7 @@ internal sealed partial class Accounts
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         // Serialize account mutations before counting active administrators.
-        await using (var guard = new NpgsqlCommand("LOCK TABLE core_accounts IN SHARE ROW EXCLUSIVE MODE", db))
-            await guard.ExecuteNonQueryAsync(ct);
+        await LockAccountsAsync(db, ct);
         Account old;
         await using (var find = new NpgsqlCommand($"SELECT {Columns} FROM core_accounts a WHERE username=$1 FOR UPDATE", db))
         {
@@ -137,6 +136,10 @@ internal sealed partial class Accounts
             revoke.Parameters.AddWithValue(username);
             await revoke.ExecuteNonQueryAsync(ct);
         }
+        if (change.Permissions is not null)
+            await RememberDirectEditsAsync(db, username, old.Permissions, edited.Permissions, ct);
+        if (edited.Active && !edited.IsAdmin && (!old.Active || old.IsAdmin))
+            await ApplyInstalledDefaultsAsync(db, username, ct);
         edited = await ReadSavedAsync(db, username, ct);
         await tx.CommitAsync(ct);
         return edited;

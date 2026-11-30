@@ -16,6 +16,7 @@
     <Copy SourceFiles="desktop/bin/$(Configuration)/net10.0/Notifications.Desktop.dll" DestinationFolder="$(Stage)/desktop" />
     <Copy SourceFiles="obj/web/notifications.js" DestinationFolder="$(Stage)/web" />
     <Copy SourceFiles="database/init.sql" DestinationFolder="$(Stage)/database" />
-    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Notifications-1.0.0.acmod" Overwrite="true" />
+    <Copy SourceFiles="database/from-1.0.0.sql" DestinationFolder="$(Stage)/database" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ArtifactDir)/Notifications-1.0.1.acmod" Overwrite="true" />
   </Target>
 </Project>

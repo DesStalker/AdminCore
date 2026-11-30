@@ -20,7 +20,8 @@ public sealed partial class ModuleKernel
     private IReadOnlyList<EventCategory> Categories(Func<string, bool> permits) => catalog.Values
         .Where(r => r.EventSource != null && permits(r.Installation.Manifest.Permission))
         .SelectMany(r => r.Installation.Manifest.EventTypes!.Where(t => permits(t.Permission))
-            .Select(t => new EventCategory(r.Installation.Manifest.Id, t.Id, t.DisplayName)))
+            .Select(t => new EventCategory(r.Installation.Manifest.Id, t.Id, t.DisplayName)
+                { SourceName = r.Installation.Manifest.Name, SourceIcon = r.Installation.Manifest.Icon ?? "module" }))
         .OrderBy(t => t.Source).ThenBy(t => t.Kind).ToArray();
 
     private async Task<bool> CanReadEvent(string source, Guid instance, ModuleEvent item, ModuleActor actor, CancellationToken ct)

@@ -127,12 +127,14 @@ public sealed partial class ModuleKernel
         var committed = published || await provisioner.HasPreviousAsync(u.Key, u.Stage, ct);
         if (committed && !published)
         {
-            await using var publish = new NpgsqlCommand("UPDATE ac_installations SET manifest=$1,desktop_sha256=$2,asset_key=$3 WHERE install_key=$4 AND NOT preparing", db);
+            var manifest = Manifest.Parse(u.ManifestJson);
+            await using var publish = new NpgsqlCommand("UPDATE ac_installations SET manifest=$1,desktop_sha256=$2,asset_key=$3,initial_permissions=$5 WHERE install_key=$4 AND NOT preparing", db);
             publish.Parameters.AddWithValue(u.ManifestJson);
             publish.Parameters.AddWithValue(u.Hash);
             publish.Parameters.AddWithValue(u.Stage);
             publish.Parameters.AddWithValue(u.Key);
-            if (await publish.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Upgrade journal has no installation.");
+            publish.Parameters.AddWithValue(manifest.InitialPermissions ?? []);
+            await PublishRegistrationAsync(publish, manifest, upgrading:true, ct);
         }
         await provisioner.FinishCloneAsync(u.Key, u.Stage, committed, ct);
         var discard = Folder(committed ? u.PreviousFolder : u.Stage);

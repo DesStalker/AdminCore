@@ -1,5 +1,6 @@
 {
-  "id":"notifications","name":"Сповіщення","version":"1.0.0","apiVersion":2,
+  "id":"notifications","name":"Сповіщення","version":"1.0.1","apiVersion":2,
+  "initialPermissions":["notifications.view"],"upgrades":{"1.0.0":"database/from-1.0.0.sql"},
   "icon":"bell","permission":"notifications.view","showInMenu":false,"receivesEvents":true,
   "backend":"backend/Notifications.Backend.dll","backendType":"Notifications.Backend.Inbox",
   "web":"web/notifications.js","webTag":"ac-notifications","desktopContract":5,

@@ -14,6 +14,9 @@ public interface IAdminCoreModule
 // A package requiring the reference broker must fail to load on hosts predating this contract.
 public interface IReferenceModule : IAdminCoreModule { }
 
+// A package that requires install-time account policy must refuse to load on an older host.
+public interface IInitialAccessModule : IAdminCoreModule { }
+
 // Loading the package on an older broker must fail before its first ticket is submitted.
 public interface IInlineReferenceModule : IReferenceModule { }
 

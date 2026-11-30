@@ -57,6 +57,7 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
                     preparing boolean NOT NULL, imported_at timestamptz NOT NULL DEFAULT now()
                 );
                 ALTER TABLE ac_installations ADD COLUMN IF NOT EXISTS asset_key uuid;
+                ALTER TABLE ac_installations ADD COLUMN IF NOT EXISTS initial_permissions text[] NOT NULL DEFAULT '{}';
                 CREATE TABLE IF NOT EXISTS ac_upgrades (
                     install_key uuid PRIMARY KEY REFERENCES ac_installations(install_key), stage_key uuid UNIQUE NOT NULL,
                     previous_folder uuid NOT NULL, manifest text NOT NULL, desktop_sha256 text NOT NULL
@@ -134,9 +135,10 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
                 var migration = Encoding.UTF8.GetString(package.Files["database.sql"]).TrimStart('\uFEFF');
                 await provisioner.CreateAsync(item.Key, item.Password, migration, ct);
                 // The journal flip is the commit point. The catalog is a projection rebuilt on restart.
-                await using var publish = new NpgsqlCommand("UPDATE ac_installations SET preparing=false WHERE install_key=$1 AND preparing", db);
+                await using var publish = new NpgsqlCommand("UPDATE ac_installations SET preparing=false,initial_permissions=$2 WHERE install_key=$1 AND preparing", db);
                 publish.Parameters.AddWithValue(key);
-                if (await publish.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Installation journal changed.");
+                publish.Parameters.AddWithValue(m.InitialPermissions ?? []);
+                await PublishRegistrationAsync(publish, m, upgrading:false, ct);
                 SetRuntime(runtime);
                 return runtime.Installation.Info(true);
             }
@@ -150,6 +152,20 @@ public sealed partial class ModuleKernel(string coreConnection, string provision
             }
         }
         finally { operation.Release(); }
+    }
+
+    // Host account policy and catalog publication commit together in the core database.
+    public Func<NpgsqlConnection, string[], bool, CancellationToken, Task>? ApplyInitialPermissions { private get; init; }
+
+    private async Task PublishRegistrationAsync(NpgsqlCommand command, Manifest manifest, bool upgrading, CancellationToken ct)
+    {
+        var db = command.Connection!;
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        command.Transaction = transaction;
+        if (manifest.InitialPermissions is { Length: > 0 } defaults && ApplyInitialPermissions is not null)
+            await ApplyInitialPermissions(db, defaults, upgrading, ct);
+        if (await command.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Installation journal changed.");
+        await transaction.CommitAsync(ct);
     }
 
     private async Task CompensateAsync(Installed item, CancellationToken ct)

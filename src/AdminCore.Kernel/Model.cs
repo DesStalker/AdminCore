@@ -35,7 +35,8 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
     string Database, string[] Capabilities, Dictionary<string, string>? ActionPermissions = null,
     Dictionary<string, string>? CapabilityPermissions = null, Dictionary<string, string>? Upgrades = null, string? Icon = null,
     ReferenceProvider[]? ReferenceProviders = null, int DesktopContract = 1, ManagedFeature[]? Features = null, Dictionary<string, PermissionLabel>? PermissionLabels = null,
-    bool ShowInMenu = true, ShellExtension[]? ShellExtensions = null, EventType[]? EventTypes = null, bool ReceivesEvents = false)
+    bool ShowInMenu = true, ShellExtension[]? ShellExtensions = null, EventType[]? EventTypes = null, bool ReceivesEvents = false,
+    string[]? InitialPermissions = null)
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -68,6 +69,9 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
         bool Label(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max && !s.Any(char.IsControl);
         var permissions = (m.ActionPermissions?.Values.AsEnumerable() ?? []).Concat(m.CapabilityPermissions?.Values.AsEnumerable() ?? [])
             .Append(m.Permission).ToHashSet(StringComparer.Ordinal);
+        if (m.InitialPermissions is { Length: > 0 } defaults &&
+            (m.ApiVersion != 2 || defaults.Length != 1 || defaults[0] != m.Permission))
+            throw new KernelException(400, "Initial access may declare only the module's base permission.");
         if (m.ShellExtensions is { } slots && (m.ApiVersion != 2 || m.DesktopContract < 5 || slots.Length > 16 ||
             slots.Any(s => s is null || !Identifier(s.Id) || !s.Id.StartsWith(m.Id + ".", StringComparison.Ordinal) ||
                 s.Id[(m.Id.Length + 1)..].Contains('.') ||

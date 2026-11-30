@@ -7,7 +7,11 @@ public sealed record EventType(string Id, string DisplayName, string Permission,
     // allowed by this event's permission and the source's object-level access check.
     public string? RecipientSelection { get; init; }
 }
-public sealed record EventCategory(string Source, string Kind, string Title);
+public sealed record EventCategory(string Source, string Kind, string Title)
+{
+    public string? SourceName { get; init; }
+    public string? SourceIcon { get; init; }
+}
 
 // Server dispatch only. These interfaces do not register HTTP actions or Broker capabilities.
 public interface IModuleEventSource

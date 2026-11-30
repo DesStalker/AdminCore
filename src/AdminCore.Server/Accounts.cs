@@ -59,6 +59,10 @@ internal sealed partial class Accounts(string connection)
                 group_id uuid NOT NULL REFERENCES core_access_groups ON DELETE CASCADE,
                 PRIMARY KEY(username, group_id));
             CREATE INDEX IF NOT EXISTS core_members_by_group ON core_group_members(group_id);
+            CREATE TABLE IF NOT EXISTS core_initial_decisions (
+                username text NOT NULL REFERENCES core_accounts ON DELETE CASCADE,
+                permission text NOT NULL, decision text NOT NULL CHECK (decision IN ('granted','review','preserved')),
+                PRIMARY KEY(username, permission));
             CREATE OR REPLACE VIEW core_grants AS
                 SELECT username, unnest(permissions) AS permission FROM core_accounts
                 UNION ALL
@@ -80,6 +84,7 @@ internal sealed partial class Accounts(string connection)
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
+        await LockAccountsAsync(db, ct);
         await using var cmd = new NpgsqlCommand("""
             INSERT INTO core_accounts(username,password_hash,is_admin,permissions,display_name,workplace,contact,notes,feature_visibility)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
@@ -93,6 +98,7 @@ internal sealed partial class Accounts(string connection)
         cmd.Parameters.AddWithValue(System.Text.Json.JsonSerializer.Serialize(featureVisibility ?? new()));
         if (await cmd.ExecuteNonQueryAsync(ct) != 1) return null;
         if (groupIds is {Length: >0}) await SetGroupMembershipAsync(db,username,groupIds,ct);
+        if (!admin) await ApplyInstalledDefaultsAsync(db, username, ct);
         var created = await ReadSavedAsync(db, username, ct);
         await tx.CommitAsync(ct);
         return created;
