@@ -11,9 +11,9 @@
     "A 390px viewport scrolled 27 real unread messages beyond the first server page with fixed header and footer"
   ],
   "checkedMessages": {
-    "unassigned": "f1ad2570-ed27-4a1b-bcef-605a638cd111",
-    "comment": "e769fad9-18f7-41ad-9dce-88b406982892",
-    "critical": "2182c3e2-7613-4fc0-afb6-fc5862f7644b"
+    "unassigned": "3ece1f6a-62fd-4334-aeaa-f8f729f34cd0",
+    "comment": "1a9baa8e-3fdb-4354-94eb-18f0a378df0f",
+    "critical": "60a5ec66-2e95-4788-821d-1fc078cc3a1c"
   },
   "operations": [
     "read",

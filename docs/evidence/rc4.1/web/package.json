@@ -1,0 +1,10 @@
+{
+  "module": "notifications",
+  "version": "1.0.1",
+  "packageSha256": "489d0434ae2a9f97e16bb2c4f6042dba3a0eb00694e19d8b727373effa408eaf",
+  "servedBytes": {
+    "web": "97ef1ea9775051a53ac47e87d84ee2470f778106b7982855dc93b713d728b012",
+    "desktop": "ecd5207bd3f972f96d17e5da07475a1b91c5fe6870138224f4de7b82cb2bacec"
+  },
+  "api": "/api/modules/notifications/assets/{kind}"
+}
