@@ -1,0 +1,18 @@
+{
+  "nativeRun": "ee7c050e-25e4-4cd1-9be8-60d25a8436ae",
+  "nativeCheck": "separate-read-and-open",
+  "account": "qa-bell-ee7c050e",
+  "inboxId": "9180b920-571b-4dfe-846a-7d307bf70b25",
+  "source": "tasks",
+  "kind": "created_unassigned",
+  "task": "10",
+  "browser": "Chromium Headless",
+  "webAllRead": true,
+  "webReadRow": true,
+  "webUnreadContainedMessage": false,
+  "webReadMutations": [],
+  "pageErrors": [],
+  "originalPermissionsRestored": true,
+  "accountDeactivated": true,
+  "nativeReadExcludedFromBell": true
+}
