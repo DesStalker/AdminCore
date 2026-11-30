@@ -189,6 +189,20 @@ def verify(args):
             stored = member.action("notifications", "settings")
             assert stored["windowsMode"] == "critical" and not next(c["enabled"] for c in stored["categories"] if c["kind"] == "commented")
             observed("Profile extension persisted category opt-out and Windows mode to the server")
+            comments = sum(i["kind"] == "commented" for i in member.action("notifications", "list")["items"])
+            revision = admin.action("tasks", "get", {"id":ticket})["ticket"]["revision"]
+            admin.action("tasks", "comment", {"id":ticket, "revision":revision, "text":"Технічна перевірка завершена."})
+            admin.action("tasks", "update", {"id":ticket, "revision":revision+1, "status":"completed", "assignee":None})
+            deadline = time.monotonic() + 50
+            while time.monotonic() < deadline:
+                items = member.action("notifications", "list")["items"]
+                if any(i["kind"] == "completed" and str(i["objectId"]) == str(ticket) for i in items):
+                    assert sum(i["kind"] == "commented" for i in items) == comments
+                    break
+                time.sleep(.5)
+            else:
+                raise AssertionError("Enabled category did not arrive after disabled comment category")
+            observed("Disabled category suppressed a real later comment while completion was delivered")
             page.get_by_role("radio", name="Темна", exact=True).check()
             settings.scroll_into_view_if_needed()
             capture("web-notifications-preferences-dark.png")
@@ -207,6 +221,17 @@ def verify(args):
             expect(notify).to_be_focused()
             page.set_viewport_size({"width":1366, "height":820})
             observed("Mark-all synchronized; dark, narrow and keyboard dismissal verified")
+            admin.call("PUT", "admin/users/" + username, json={"permissions":[p for p in perms if p != "tasks.view"]})
+            heartbeat()
+            expect(page.locator("ac-tasks")).to_have_count(0, timeout=20000)
+            notify.click()
+            expect(pop.get_by_text("Сповіщень поки немає.")).to_be_visible()
+            expect(pop.locator(".entry")).to_have_count(0)
+            page.keyboard.press("Escape")
+            admin.call("PUT", "admin/users/" + username, json={"permissions":perms})
+            heartbeat()
+            expect(task).to_be_visible(timeout=20000)
+            observed("Removed source permission purged protected history while the bell remained available")
             notify.click()
             enable("notifications", False)
             heartbeat()
