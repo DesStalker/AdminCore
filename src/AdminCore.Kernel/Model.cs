@@ -76,8 +76,10 @@ internal sealed record Manifest(string Id, string Name, string Version, int ApiV
             slots.DistinctBy(s => s.Id).Count() != slots.Length))
             throw new KernelException(400, "Invalid shell extension.");
         if (m.EventTypes is { } events && (m.ApiVersion != 2 || events.Length > 64 ||
-            events.Any(e => e is null || !Identifier(e.Id) || e.Id.Contains('.') || !Label(e.DisplayName, 140) ||
+            events.Any(e => e is null || e.Id is not { Length: > 0 and <= 100 } ||
+                !Regex.IsMatch(e.Id, @"\A[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*\z") || !Label(e.DisplayName, 140) ||
                 !permissions.Contains(e.Permission) || e.Audience is not ("personal" or "broadcast") ||
+                (e.RecipientSelection != null && (e.RecipientSelection != "eligible" || e.Audience != "personal")) ||
                 e.Importance is not ("normal" or "critical")) || events.DistinctBy(e => e.Id).Count() != events.Length))
             throw new KernelException(400, "Invalid module event type.");
         if (m.Features is { } features && (features.Length > 64 ||

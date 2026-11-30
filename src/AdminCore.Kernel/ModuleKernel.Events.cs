@@ -77,8 +77,9 @@ public sealed partial class ModuleKernel
             failures = row.GetInt32(6);
         }
         var type = manifest.EventTypes!.SingleOrDefault(t => t.Id == item.Kind);
+        bool namedRecipients = type is { Audience: "personal", RecipientSelection: null };
         bool valid = type != null && ValidText(item.ObjectId, 200) && ValidText(item.Actor, 64) &&
-            (type.Audience == "personal" ? item.Recipients is { Length: > 0 and <= 128 } : item.Recipients is null);
+            (namedRecipients ? item.Recipients is { Length: > 0 and <= 128 } : item.Recipients is null);
         bool done = !valid || item.OccurredAt < DateTimeOffset.UtcNow.AddHours(-24);
         var sinks = catalog.Values.Where(r => r.EventSink != null).ToArray();
         if (!done && sinks.Length != 0)

@@ -23,17 +23,18 @@ public sealed partial class TasksModule
     }
 
     private static async Task QueueEvent(NpgsqlConnection db, NpgsqlTransaction tx, long id,
-        ModuleActor actor, string kind, string[] participants, CancellationToken ct)
+        ModuleActor actor, string kind, string[]? participants, CancellationToken ct)
     {
-        var recipients = participants.Where(login => login.Length > 0 && login != actor.Username).Distinct().ToArray();
-        if (recipients.Length == 0) return;
+        var recipients = participants?.Where(login => login.Length > 0 && login != actor.Username).Distinct().ToArray();
+        if (recipients is { Length: 0 }) return;
         await using var insert = new NpgsqlCommand("""
             INSERT INTO ac_event_outbox(kind,object_id,actor,recipients) VALUES($1,$2,$3,$4)
             """, db, tx);
         insert.Parameters.AddWithValue(kind);
         insert.Parameters.AddWithValue(id.ToString(CultureInfo.InvariantCulture));
         insert.Parameters.AddWithValue(actor.Username);
-        insert.Parameters.AddWithValue(recipients);
+        insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text,
+            (object?)recipients ?? DBNull.Value);
         await insert.ExecuteNonQueryAsync(ct);
     }
 

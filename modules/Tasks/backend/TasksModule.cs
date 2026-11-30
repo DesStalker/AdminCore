@@ -259,6 +259,10 @@ public sealed partial class TasksModule : IInlineReferenceModule, IModuleEventSo
             await Log(db, tx, id, actor, "auto_assignee", null, assignee, ct);
             await QueueEvent(db, tx, id, actor, "assigned", [assignee], ct);
         }
+        else
+        {
+            await QueueEvent(db, tx, id, actor, "created_unassigned", null, ct);
+        }
         await tx.CommitAsync(ct);
         return Json(new { id });
     }
