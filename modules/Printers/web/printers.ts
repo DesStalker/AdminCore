@@ -190,7 +190,8 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
       this.updateMenu(this.latest);
     };
     if (this.client.can("printers.manage")) this.registration();
-    void this.reload();
+    const target=(this.client.context as {objectId?:string}|null)?.objectId;
+    void this.reload(typeof target==="string"?target:undefined);
     this.timer = window.setInterval(() => void this.poll(), 15_000);
     document.addEventListener("visibilitychange", this.visible);
     this.addEventListener("admincore-access", this.accessChanged);
@@ -205,14 +206,14 @@ class PrintersPanel extends HTMLElement implements AdminCoreModuleElement {
   private error(e: unknown) {
     this.root.querySelector(".error")!.textContent = e instanceof Error ? e.message : String(e);
   }
-  private async reload() {
+  private async reload(preferred?:string) {
     const generation = ++this.change;
     try {
       this.error("");
       const list = await this.client.invoke<Printer[]>("list");
       if (generation !== this.change) return;
       this.latest = list;
-      this.selected = list.some((x) => x.id === this.selected) ? this.selected : (list[0]?.id ?? "");
+      this.selected = preferred ?? (list.some((x) => x.id === this.selected) ? this.selected : (list[0]?.id ?? ""));
       this.updateMenu(list);
       const box = this.root.querySelector(".devices")!;
       if (this.selected) await this.detail(this.selected);

@@ -4,6 +4,7 @@ interface TicketRef extends RefKey { displayName:string; subtitle?:string; typeN
 interface Category { moduleId:string; entityType:string; displayName:string; categoryName?:string; icon?:string }
 interface ReferenceMenu { categories:Category[]; items:TicketRef[] }
 interface Staff { username: string; displayName: string | null }
+interface AssignmentPolicy { mode:"manual"|"fixed"; assignee:string|null; revision:number; staff:Staff[] }
 interface Profile { workplace: string | null; contact: string | null; notes: string | null }
 interface Ticket {
   id: number; description: string; priority: string; status: string; author: string; authorName: string | null;
@@ -195,9 +196,13 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     this.accessState=this.rights();this.addEventListener("admincore-access",this.accessChanged);
     this.message.setAttribute("role","alert");
     this.shadow.replaceChildren(el("style",styles),this.message,this.body);
-    const context=this.client.context as {view?:string;references?:TicketRef[]}|null;
+    const context=this.client.context as {view?:string;references?:TicketRef[];objectId?:string}|null;
     if(context?.view==="create" && this.client.can("tasks.create")) {
       this.createDraft.runs=(context.references??[]).flatMap((ref,i):MentionRun[]=>i?[" ",ref]:[ref]); this.form();
+    } else if(context?.objectId!==undefined) {
+      const id=Number(context.objectId);
+      if(Number.isSafeInteger(id)&&id>0)void this.detail(id);
+      else {this.list();this.report("Некоректне посилання на заявку.");}
     } else this.list();
   }
   disconnectedCallback() { this.removeEventListener("admincore-access",this.accessChanged); ++this.generation; }
@@ -216,6 +221,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     this.refreshView=()=>this.list();
     const generation=this.start(), options=this.filters;
     const heading=group("head",el("h2","Список заявок"));
+    if(this.client.can("tasks.manage"))heading.append(this.action("Правила призначення",()=>this.assignmentSettings()));
     const query=el("input"); query.type="search"; query.maxLength=160; query.value=options.query;
     query.placeholder="Номер, опис або ім’я";
     const status=select({"":"Усі статуси",...statuses},options.status);
@@ -279,6 +285,39 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
     query.oninput=()=>{ clearTimeout(delay); ++request; delay=setTimeout(()=>{if(current())void load();},220); };
     query.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();void load();}};
     void load();
+  }
+
+  private async assignmentSettings() {
+    const page=this.start();
+    this.refreshView=()=>{if(!this.client.can("tasks.manage"))this.list();};
+    this.body.append(group("return-head",this.back(),el("h2","Правила призначення")));
+    try {
+      const policy=await this.client.invoke<AssignmentPolicy>("assignment-settings");
+      if(page!==this.generation)return;
+      const mode=select({manual:"Вручну",fixed:"Постійному відповідальному"},policy.mode);
+      const names:Record<string,string>=Object.create(null);
+      names[""]="Оберіть працівника";
+      for(const user of policy.staff)names[user.username]=user.displayName?user.displayName+" ("+user.username+")":user.username;
+      if(policy.assignee&&!names[policy.assignee])names[policy.assignee]=policy.assignee+" · недоступний";
+      const who=select(names,policy.assignee??"");
+      who.dataset.choices=JSON.stringify(names);
+      const picker=assigneeField(who);
+      picker.redraw();
+      const status=el("small");status.setAttribute("role","status");
+      const save=this.action("Зберегти",async()=>{
+        const current=await this.client.invoke<AssignmentPolicy>("set-assignment",{
+          mode:mode.value,assignee:mode.value==="fixed"?who.value:null,revision:policy.revision
+        });
+        if(page!==this.generation)return;
+        policy.revision=current.revision;
+        status.textContent="Правило збережено.";
+      },"primary");
+      const sync=()=>{picker.field.hidden=mode.value!=="fixed";status.textContent="";};
+      mode.onchange=who.onchange=sync;sync();
+      this.body.append(section("Нові заявки",field("Режим призначення",mode),picker.field,
+        el("small","Якщо працівник втратить доступ, нова заявка залишиться без відповідального."),
+        group("actions",save,status)));
+    } catch(e) {if(page===this.generation)this.report(e);}
   }
 
   private form() {
@@ -464,7 +503,7 @@ class TasksPanel extends HTMLElement implements AdminCoreModuleElement {
         if(eventIds.has(e.id))continue;
         eventIds.add(e.id);
         const node=el("li","","event "+e.kind);
-        const title=e.kind==="created"?"Створено заявку":e.kind==="comment"?"Коментар":e.kind==="status"?
+        const title=e.kind==="created"?"Створено заявку":e.kind==="auto_assignee"?"Автоматично призначено · "+e.after:e.kind==="comment"?"Коментар":e.kind==="status"?
           "Статус · "+statuses[e.before!]+" → "+statuses[e.after!]:e.kind==="priority"?
           "Пріоритет · "+priorities[e.before!]+" → "+priorities[e.after!]:"Відповідальний · "+(e.before||"Не призначено")+" → "+(e.after||"Не призначено");
         node.append(el("strong",title),el("small",(e.actorName||e.actor)+" · "+time(e.at)));

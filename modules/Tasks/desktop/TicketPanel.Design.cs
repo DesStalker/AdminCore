@@ -183,6 +183,7 @@ internal sealed partial class TicketPanel
         string summary=item.Kind switch
         {
             "created"=>"Створено заявку", "comment"=>"Коментар",
+            "auto_assignee"=>$"Автоматично призначено · {item.After}",
             "priority"=>$"Пріоритет · {Choice(Priorities,item.Before)} → {Choice(Priorities,item.After)}",
             "status"=>$"Статус · {Choice(Statuses,item.Before)} → {Choice(Statuses,item.After)}",
             _=>$"Відповідальний · {item.Before??"Не призначено"} → {item.After??"Не призначено"}"

@@ -22,6 +22,7 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView,
 {
     private sealed record Option(string Value, string Label) { public override string ToString() => Label; }
     private sealed record Created(long Id);
+    private sealed record AssignmentPolicy(string Mode, string? Assignee, long Revision, Staff[] Staff);
     private static readonly Option[] Statuses =
         [new("new", "Нова"), new("in_progress", "У роботі"), new("completed", "Завершена")];
     private static readonly Option[] Priorities =
@@ -76,6 +77,13 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView,
                         draftCaret = draft.Text.Length;
                     }
                     CreateForm();
+                }
+                else if (context is { ValueKind: JsonValueKind.Object } linked && linked.TryGetProperty("objectId", out var target))
+                {
+                    if (target.ValueKind == JsonValueKind.String &&
+                        long.TryParse(target.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0)
+                        await Open(id);
+                    else { await List(); Report("Некоректне посилання на заявку."); }
                 }
                 else await List();
             }
@@ -155,11 +163,47 @@ internal sealed partial class TicketPanel : UserControl, IRefreshableModuleView,
         return back;
     }
 
+    private async Task AssignmentSettings()
+    {
+        int view = Start("Правила призначення", Back());
+        try
+        {
+            var policy = await client.InvokeAsync<AssignmentPolicy>("assignment-settings");
+            if (view != generation) return;
+            var mode = Select("TasksAssignmentMode", [new("manual","Вручну"), new("fixed","Постійному відповідальному")], policy.Mode);
+            var options = new List<Option> { new("", "Оберіть працівника") };
+            options.AddRange(policy.Staff.Select(s => new Option(s.Username,
+                string.IsNullOrEmpty(s.DisplayName) ? s.Username : $"{s.DisplayName} ({s.Username})")));
+            if (policy.Assignee != null && options.All(o => o.Value != policy.Assignee))
+                options.Add(new(policy.Assignee, policy.Assignee + " · недоступний"));
+            var who = Select("TasksAssignmentStaff", options.ToArray(), policy.Assignee ?? "");
+            var person = Field("Відповідальний", who);
+            var status = Muted("");
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            void Sync() { person.IsVisible = Value(mode) == "fixed"; status.Text = ""; }
+            mode.SelectionChanged += (_,_) => Sync();
+            who.SelectionChanged += (_,_) => Sync();
+            Sync();
+            var save = Action("Зберегти", "TasksAssignmentSave", async () =>
+            {
+                policy = await client.InvokeAsync<AssignmentPolicy>("set-assignment", new {
+                    mode = Value(mode), assignee = Value(mode) == "fixed" ? Value(who) : null, policy.Revision
+                });
+                if (view == generation) status.Text = "Правило збережено.";
+            }, true);
+            area.Children.Add(Section("Нові заявки", Field("Режим призначення",mode), person,
+                Muted("Якщо працівник втратить доступ, нова заявка залишиться без відповідального."), Row(save,status)));
+        }
+        catch (Exception ex) { if (view == generation) Report(ex.Message); }
+    }
+
     private async Task List()
     {
         var create=Action(HasCreateDraft?"Продовжити чернетку":"Нова заявка","TasksNew",
             ()=>{ CreateForm(); return Task.CompletedTask; },true);
-        int view=Start("Список заявок");
+        int view=client.Can("tasks.manage")
+            ? Start("Список заявок", Action("Правила призначення","TasksAssignmentSettings",AssignmentSettings))
+            : Start("Список заявок");
         var search=new TextBox { Text=queryText,Watermark="Номер, опис або ім’я",Width=224,MaxLength=160 };
         Identify(search,"TasksQuery");
         var status=Select("TasksStatusFilter",[new("","Усі статуси"),..Statuses],filter);

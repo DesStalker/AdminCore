@@ -119,7 +119,10 @@ internal sealed class PrinterPanel : UserControl, IRefreshableModuleView
             attached=new CancellationTokenSource();
             ActualThemeVariantChanged+=RefreshTheme;
             timer.Start();
-            await Run(()=>Reload());
+            var preferred = client.Context is { ValueKind: JsonValueKind.Object } context &&
+                context.TryGetProperty("objectId",out var target) && target.ValueKind == JsonValueKind.String
+                ? target.GetString() : null;
+            await Run(()=>Reload(preferred));
         };
         DetachedFromVisualTree+=(_,_)=>{
             ActualThemeVariantChanged-=RefreshTheme;
@@ -207,7 +210,7 @@ internal sealed class PrinterPanel : UserControl, IRefreshableModuleView
         var seq=++generation;
         var rows=await client.InvokeAsync<Printer[]>("list");
         if(seq!=generation)return;latest=rows;
-        selected=rows.FirstOrDefault(p=>p.Id==(preferred??selected))?.Id??rows.FirstOrDefault()?.Id??"";
+        selected=preferred??rows.FirstOrDefault(p=>p.Id==selected)?.Id??rows.FirstOrDefault()?.Id??"";
         Menu();if(selected.Length>0)await Show(selected);else details.Children.Clear();
     }
     private async Task Show(string id) {

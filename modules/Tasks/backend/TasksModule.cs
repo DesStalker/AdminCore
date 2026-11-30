@@ -6,12 +6,13 @@ using Tasks.Contracts;
 
 namespace Tasks.Backend;
 
-public sealed class TasksModule : IInlineReferenceModule
+public sealed partial class TasksModule : IInlineReferenceModule, IModuleEventSource
 {
     public IReadOnlyDictionary<string, ModuleHandler> Actions { get; } = new Dictionary<string, ModuleHandler>
     {
         ["list"] = List, ["get"] = Get, ["create"] = Create, ["update"] = Update,
-        ["comment"] = Comment, ["reference-menu"] = ReferenceMenu, ["references"] = References, ["staff"] = StaffDirectory
+        ["comment"] = Comment, ["reference-menu"] = ReferenceMenu, ["references"] = References, ["staff"] = StaffDirectory,
+        ["assignment-settings"] = AssignmentSettings, ["set-assignment"] = SetAssignment
     };
     public IReadOnlyDictionary<string, ModuleHandler> Capabilities { get; } =
         new Dictionary<string, ModuleHandler> { ["tasks.prefill"] = Prefill, ["tasks.active-summary"] = ActiveSummary };
@@ -238,19 +239,26 @@ public sealed class TasksModule : IInlineReferenceModule
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
+        var assignee = await AutomaticAssignee(call, db, tx, ct);
         await using var create = new NpgsqlCommand("""
-            INSERT INTO tickets(description,priority,author_login,author_name,author_profile,object_refs)
-            VALUES(@description,@priority,@actor,NULLIF(@name,''),CAST(@profile AS jsonb),CAST(@refs AS jsonb))
+            INSERT INTO tickets(description,priority,author_login,author_name,author_profile,object_refs,assignee)
+            VALUES(@description,@priority,@actor,NULLIF(@name,''),CAST(@profile AS jsonb),CAST(@refs AS jsonb),NULLIF(@assignee,''))
             RETURNING id
             """, db, tx);
         create.Parameters.AddWithValue("description", description);
         create.Parameters.AddWithValue("priority", priority);
         create.Parameters.AddWithValue("actor", actor.Username);
+        create.Parameters.AddWithValue("assignee", assignee ?? "");
         create.Parameters.AddWithValue("name", actor.DisplayName ?? "");
         create.Parameters.AddWithValue("profile", Json(new Profile(actor.DisplayName, actor.Workplace, actor.Contact, actor.Notes)).GetRawText());
         create.Parameters.AddWithValue("refs", Json(references).GetRawText());
         long id = (long)(await create.ExecuteScalarAsync(ct))!;
         await Log(db, tx, id, actor, "created", null, null, ct);
+        if (assignee != null)
+        {
+            await Log(db, tx, id, actor, "auto_assignee", null, assignee, ct);
+            await QueueEvent(db, tx, id, actor, "assigned", [assignee], ct);
+        }
         await tx.CommitAsync(ct);
         return Json(new { id });
     }
@@ -282,9 +290,22 @@ public sealed class TasksModule : IInlineReferenceModule
             update.Parameters.AddWithValue("assignee", assignee);
             update.Parameters.AddWithValue("id", id);
             await update.ExecuteNonQueryAsync(ct);
-            if (prior.Status != status) await Log(db, tx, id, call.Actor, "status", prior.Status, status, ct);
+            if (prior.Status != status)
+            {
+                await Log(db, tx, id, call.Actor, "status", prior.Status, status, ct);
+                var kind = prior.Status == "completed" ? "reopened" : status switch
+                {
+                    "in_progress" => "started", "completed" => "completed", _ => null
+                };
+                if (kind != null) await QueueEvent(db, tx, id, call.Actor, kind, [prior.Author, assignee], ct);
+            }
             if (prior.Priority != priority) await Log(db, tx, id, call.Actor, "priority", prior.Priority, priority, ct);
-            if (prior.Assignee != assignee) await Log(db, tx, id, call.Actor, "assignee", prior.Assignee, assignee, ct);
+            if (prior.Assignee != assignee)
+            {
+                await Log(db, tx, id, call.Actor, "assignee", prior.Assignee, assignee, ct);
+                var kind = assignee == "" ? "unassigned" : prior.Assignee == "" ? "assigned" : "reassigned";
+                await QueueEvent(db, tx, id, call.Actor, kind, [prior.Author, prior.Assignee, assignee], ct);
+            }
         }
         await tx.CommitAsync(ct);
         return Json(new { id });
@@ -297,24 +318,25 @@ public sealed class TasksModule : IInlineReferenceModule
         await using var db = new NpgsqlConnection(call.ConnectionString);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        await Lock(db, tx, id, expected, ct);
+        var ticket = await Lock(db, tx, id, expected, ct);
         await using var update = new NpgsqlCommand("UPDATE tickets SET revision=revision+1,updated_at=now() WHERE id=@id", db, tx);
         update.Parameters.AddWithValue("id", id);
         await update.ExecuteNonQueryAsync(ct);
         await Log(db, tx, id, call.Actor, "comment", null, text, ct);
+        await QueueEvent(db, tx, id, call.Actor, "commented", [ticket.Author, ticket.Assignee], ct);
         await tx.CommitAsync(ct);
         return Json(new { id });
     }
 
-    private static async Task<(string Status, string Assignee, string Priority)> Lock(NpgsqlConnection db, NpgsqlTransaction tx,
+    private static async Task<(string Status, string Assignee, string Priority, string Author)> Lock(NpgsqlConnection db, NpgsqlTransaction tx,
         long id, long expected, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("SELECT status,assignee,revision,priority FROM tickets WHERE id=@id FOR UPDATE", db, tx);
+        await using var command = new NpgsqlCommand("SELECT status,assignee,revision,priority,author_login FROM tickets WHERE id=@id FOR UPDATE", db, tx);
         command.Parameters.AddWithValue("id", id);
         await using var row = await command.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) throw new ModuleNotFoundException("Заявку не знайдено.");
         if (row.GetInt64(2) != expected) throw new ModuleConflictException("Заявку вже змінено. Оновіть картку.");
-        return (row.GetString(0), Optional(row, 1) ?? "", row.GetString(3));
+        return (row.GetString(0), Optional(row, 1) ?? "", row.GetString(3), row.GetString(4));
     }
 
     private static async Task Log(NpgsqlConnection db, NpgsqlTransaction tx, long id, ModuleActor actor,

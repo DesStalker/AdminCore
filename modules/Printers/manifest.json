@@ -1,7 +1,7 @@
 {
   "id": "printers",
   "name": "Printer Monitoring",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "icon": "printer",
   "apiVersion": 2,
   "desktopContract": 3,
@@ -13,7 +13,22 @@
   "desktop": "desktop/Printers.Desktop.dll",
   "desktopType": "Printers.Desktop.PrinterView",
   "database": "database/init.sql",
-  "upgrades": {"2.0.0": "database/from-2.0.0.sql", "2.0.1":"database/from-2.0.1.sql", "2.1.0":"database/from-2.0.1.sql", "2.1.1":"database/from-2.0.1.sql", "2.2.0":"database/from-2.2.0.sql", "2.2.1":"database/from-2.2.0.sql", "2.3.0":"database/from-2.2.0.sql"},
+  "upgrades": {
+    "2.0.0": "database/rc4.sql",
+    "2.0.1": "database/rc4.sql",
+    "2.1.0": "database/rc4.sql",
+    "2.1.1": "database/rc4.sql",
+    "2.2.0": "database/rc4.sql",
+    "2.2.1": "database/rc4.sql",
+    "2.3.0": "database/rc4.sql",
+    "2.3.1": "database/rc4.sql"
+  },
+  "eventTypes": [
+    {"id": "planned", "displayName": "Планове обслуговування принтера", "permission": "printers.view", "audience": "broadcast", "importance": "normal"},
+    {"id": "unavailable", "displayName": "Позапланова недоступність принтера", "permission": "printers.view", "audience": "broadcast", "importance": "critical"},
+    {"id": "repair", "displayName": "Принтер передано в ремонт", "permission": "printers.view", "audience": "broadcast", "importance": "normal"},
+    {"id": "restored", "displayName": "Роботу принтера відновлено", "permission": "printers.view", "audience": "broadcast", "importance": "normal"}
+  ],
   "capabilities": ["printers.search", "printers.lookup", "printers.reference-search", "printers.reference-lookup"],
   "referenceProviders": [{"entityType":"printer","displayName":"Принтер","categoryName":"Принтери","icon":"printer","searchCapability":"printers.reference-search","lookupCapability":"printers.reference-lookup"}],
   "features": [{"id":"printers.report-problem","displayName":"Повідомлення з картки принтера","description":"Відкриває нову заявку з вибраним принтером за доступного Task Manager і права створення заявок.","category":"Заявки","permission":"printers.view","defaultVisible":true}],

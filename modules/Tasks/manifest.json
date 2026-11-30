@@ -1,7 +1,7 @@
 {
   "id": "tasks",
   "name": "Task Manager",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "icon": "tickets",
   "apiVersion": 2,
   "permission": "tasks.view",
@@ -13,6 +13,15 @@
   "desktop": "desktop/Tasks.Desktop.dll",
   "desktopType": "Tasks.Desktop.TasksView",
   "database": "database/init.sql",
+  "eventTypes": [
+    {"id": "assigned", "displayName": "Призначено відповідального за заявку", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "reassigned", "displayName": "Змінено відповідального за заявку", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "unassigned", "displayName": "Знято відповідального із заявки", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "started", "displayName": "Заявку взято в роботу", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "completed", "displayName": "Роботу над заявкою завершено", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "reopened", "displayName": "Заявку повторно відкрито", "permission": "tasks.view", "audience": "personal", "importance": "normal"},
+    {"id": "commented", "displayName": "Новий коментар до заявки", "permission": "tasks.view", "audience": "personal", "importance": "normal"}
+  ],
   "capabilities": [
     "tasks.prefill",
     "tasks.active-summary"
@@ -23,6 +32,8 @@
     "create": "tasks.create",
     "references": "tasks.create",
     "staff": "tasks.manage",
+    "assignment-settings": "tasks.manage",
+    "set-assignment": "tasks.manage",
     "update": "tasks.manage",
     "comment": "tasks.manage",
     "reference-menu": "tasks.create"
@@ -36,8 +47,9 @@
     "1.0.1": "database/references.sql",
     "1.1.0": "database/references.sql",
     "1.2.0": "database/upgrade.sql",
-    "1.3.0": "database/inline.sql",
-    "1.3.1": "database/inline.sql"
+    "1.3.0": "database/rc4.sql",
+    "1.3.1": "database/rc4.sql",
+    "1.3.2": "database/rc4.sql"
   },
   "features": [
     {

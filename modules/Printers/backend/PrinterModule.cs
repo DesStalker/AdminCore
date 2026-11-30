@@ -8,7 +8,7 @@ using NpgsqlTypes;
 
 namespace Printers.Backend;
 
-public sealed class PrinterModule : IReferenceModule
+public sealed class PrinterModule : IReferenceModule, IModuleEventSource
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -169,6 +169,16 @@ public sealed class PrinterModule : IReferenceModule
         if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw Invalid("Цей ідентифікатор уже зареєстровано.");
         return Done;
     }
+    public async Task<bool> CanReadEventAsync(string connectionString, ModuleActor actor, ModuleEvent item, CancellationToken ct)
+    {
+        if (!actor.Allows("printers.view")) return false;
+        await using var db = new NpgsqlConnection(connectionString);
+        await db.OpenAsync(ct);
+        await using var query = new NpgsqlCommand("SELECT EXISTS (SELECT FROM printers WHERE id=$1)", db);
+        query.Parameters.AddWithValue(item.ObjectId);
+        return (bool)(await query.ExecuteScalarAsync(ct))!;
+    }
+
     private static async Task<JsonElement> SetState(ModuleCall call, JsonElement input, CancellationToken ct)
     {
         var change = Input<StateChange>(input);
@@ -176,18 +186,38 @@ public sealed class PrinterModule : IReferenceModule
         var reason = Text(change.Reason, 500, change.State != "in_service");
         if (change.State == "in_service" && change.ExpectedReturnAt != null) throw Invalid("Для активного принтера час повернення має бути порожнім.");
         await using var db = await Open(call, ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        string id = Id(change.Id);
+        await using var previous = new NpgsqlCommand("SELECT administrative_state FROM printers WHERE id=$1 FOR UPDATE", db, tx);
+        previous.Parameters.AddWithValue(id);
+        if (await previous.ExecuteScalarAsync(ct) is not string oldState) throw Invalid("Принтер не знайдено.");
         await using var cmd = new NpgsqlCommand("""
             WITH changed AS (
                 UPDATE printers SET administrative_state=$2,reason=$3,expected_return_at=$4 WHERE id=$1 RETURNING id
             ) INSERT INTO state_history(printer_id,state,reason,expected_return_at,actor)
               SELECT id,$2,$3,$4,$5 FROM changed
-            """, db);
-        cmd.Parameters.AddWithValue(Id(change.Id));
+            """, db, tx);
+        cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(change.State!);
         cmd.Parameters.AddWithValue(reason);
         cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)change.ExpectedReturnAt?.UtcDateTime ?? DBNull.Value });
         cmd.Parameters.AddWithValue(call.Actor.Username);
         if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw Invalid("Принтер не знайдено.");
+        if (oldState != change.State)
+        {
+            var kind = change.State switch
+            {
+                "planned_downtime" => "planned", "unplanned_downtime" => "unavailable",
+                "in_repair" => "repair", "in_service" => "restored", _ => throw Invalid("Невідомий стан.")
+            };
+            await using var publish = new NpgsqlCommand(
+                "INSERT INTO ac_event_outbox(kind,object_id,actor) VALUES($1,$2,$3)", db, tx);
+            publish.Parameters.AddWithValue(kind);
+            publish.Parameters.AddWithValue(id);
+            publish.Parameters.AddWithValue(call.Actor.Username);
+            await publish.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
         return Done;
     }
     private static async Task<JsonElement> Ingest(ModuleCall call, JsonElement input, CancellationToken ct)
