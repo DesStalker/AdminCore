@@ -5,9 +5,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Shape = Avalonia.Controls.Shapes.Path;
 
@@ -46,8 +48,15 @@ internal sealed class UnreadPopover : Grid, IRefreshableModuleView
         readAll = IconButton("checks", "Позначити всі прочитаними", "NotificationsReadAll", () => Mark(null));
         readAll.IsEnabled = false;
         Put(header, readAll, 3);
-        Put(header, IconButton("close", "Закрити", "NotificationsClose",
-            () => client.OpenExtensionAsync("notifications.bell")), 4);
+        var close = IconButton("close", "Закрити", "NotificationsClose",
+            () => client.OpenExtensionAsync("notifications.bell"));
+        Put(header, close, 4);
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        // The host initially shows a loading placeholder. Enter the panel once its controls are mounted.
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (this.IsAttachedToVisualTree() && !client.Lifetime.IsCancellationRequested) close.Focus();
+        }, DispatcherPriority.Loaded);
         Children.Add(Rule(header));
         scroll.Content = rows;
         scroll.ScrollChanged += async (_, e) =>
