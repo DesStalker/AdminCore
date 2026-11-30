@@ -1,0 +1,25 @@
+{
+  "client": "Chromium Headless",
+  "origin": "disposable loopback",
+  "checks": [
+    "New non-admin with operational permissions can see the default notification center",
+    "Unreads, source glyphs, accessible critical warning, single aligned header and history link in light theme",
+    "Injected write failure preserved the row; keyboard retry persisted a single read without navigation",
+    "Authorized link opened the task; read entries stayed in full history and were excluded by unread filter",
+    "Profile owns preferences; compact dark popover retains the same aligned keyboard controls",
+    "Read-all emptied only the bell and kept full history reachable",
+    "A 390px viewport scrolled 27 real unread messages beyond the first server page with fixed header and footer"
+  ],
+  "checkedMessages": {
+    "unassigned": "f1ad2570-ed27-4a1b-bcef-605a638cd111",
+    "comment": "e769fad9-18f7-41ad-9dce-88b406982892",
+    "critical": "2182c3e2-7613-4fc0-afb6-fc5862f7644b"
+  },
+  "operations": [
+    "read",
+    "read",
+    "open",
+    "read-all"
+  ],
+  "pageErrors": []
+}
