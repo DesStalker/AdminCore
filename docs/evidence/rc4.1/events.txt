@@ -1,12 +1,17 @@
-RC.4.1 module delivery integration, Windows + disposable WSL PostgreSQL 18.
-Build dd74c56b56f08565020f953f010809c5a33cd425
-Tasks 1.4.1 SHA256 
-24235891f6fde12fe2f9675c46a2ae271124aea0b6dedc7ccd6f901c120fa838
-Notifications 1.0.1 SHA256 
-402094372b259245738505a51409e8e2c33247ba9773e600f28c72c59ed59b7f
+RC.4.1 module event delivery on the frozen Windows and Linux server builds.
+Server, Kernel, Tasks and Notifications backend/Web source dd74c56b56f08565020f953f010809c5a33cd425
+Notifications native Desktop source 437aa762a5c3230b32e2e67b71b6f7517f95b886
+Tasks 1.4.1 SHA256 24235891f6fde12fe2f9675c46a2ae271124aea0b6dedc7ccd6f901c120fa838
+Notifications 1.0.1 SHA256 489d0434ae2a9f97e16bb2c4f6042dba3a0eb00694e19d8b727373effa408eaf
+AdminCore.Kernel.dll SHA256 on both platforms fec376608a297a6425cfd7d3352d329b8a71bb6c37a4ad40c49085a349a811a0
+
+Each of the four runs used its own disposable PostgreSQL 18 cluster. The Windows
+server ran from artifacts/rc4.1/local. Ubuntu under WSL ran artifacts/rc4.1/server-linux-x64
+using the same HTTP scenarios with native subprocess calls for cluster administration.
+Both platforms produced identical assertion logs, reproduced once per scenario below.
 
 python tests/rc41-events-api.py artifacts/rc4.1/local artifacts/rc4/modules artifacts/rc4.1/modules
-Exit 0; 22 checks.
+Windows exit 0, Linux exit 0. All 22 checks passed on each platform.
 PASS RC.4 manual ticket has no previous creation notification
 PASS upgrade to Tasks-1.4.1.acmod
 PASS upgrade preserves previous ticket and does not backfill
@@ -31,7 +36,7 @@ PASS reading removes the item from unread but retains it in history
 PASS mark all affects only unread state in the worker's own inbox
 
 python tests/rc4-events-api.py artifacts/rc4.1/local artifacts/rc4.1/modules
-Exit 0; 28 checks.
+Windows exit 0, Linux exit 0. All 28 checks passed on each platform.
 PASS empty server catalog
 PASS existing sources operate without a sink
 PASS scoped directory of eligible staff
