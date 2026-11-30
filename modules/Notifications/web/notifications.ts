@@ -7,7 +7,8 @@ interface Entry {
 interface Page {items: Entry[]; unread: number; total: number}
 interface Category {source: string; kind: string; title: string; enabled: boolean}
 interface Preferences {windowsMode: string; categories: Category[]}
-const changes = new EventTarget(); // Signals only. Inbox contents are never shared between mounts.
+// Mounted surfaces notify each other within this shell session. Nothing is retained after logout.
+const changes = new EventTarget();
 const dateFormat = new Intl.DateTimeFormat("uk-UA", {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
 const filters = [["all","Усі"],["unread","Непрочитані"],["personal","Персональні"],["critical","Критичні"]];
 const modes = [["all","Усі"],["personal-critical","Персональні та критичні"],["personal","Лише персональні"],["critical","Лише критичні"],["off","Вимкнено"]];
@@ -114,6 +115,11 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
     }, {signal});
     if (this.trigger) {
       changes.addEventListener("mutated", () => void this.refresh(), {signal});
+      changes.addEventListener("badge", event => {
+        // A panel has just received a current count; ignore any older in-flight toolbar response.
+        this.sequence++;
+        this.client.setBadge?.((event as CustomEvent<number>).detail);
+      }, {signal});
       const tick = async () => {
         await this.refresh();
         if (signal.aborted) return;
@@ -181,6 +187,7 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
       if (!this.alive() || seq!==this.sequence) return;
       this.alert.textContent="";
       if (this.trigger) { this.client.setBadge?.(page.unread); return; }
+      changes.dispatchEvent(new CustomEvent("badge", {detail:page.unread}));
       if (!page.items.length && page.total && this.offset) {
         this.offset = Math.floor((page.total-1)/limit)*limit;
         await this.refresh(); return;

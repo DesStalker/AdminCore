@@ -209,6 +209,9 @@ def verify(args):
             page.locator('[data-view="tasks"]').click()
             notify.click()
             expect(pop.locator(".entry").first).to_be_visible()
+            pending = member.action("notifications", "list")["unread"]
+            expect(notify).to_have_accessible_name("Сповіщення · " + str(pending), timeout=2000)
+            expect(pop.locator(".summary span")).to_have_text("Непрочитані · " + str(pending))
             capture("web-notifications-popover-dark.png")
             pop.get_by_role("button", name="Прочитати всі").click()
             expect(notify).to_have_accessible_name("Сповіщення")
