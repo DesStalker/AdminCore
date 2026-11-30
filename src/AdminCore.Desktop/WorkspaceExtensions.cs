@@ -117,6 +117,7 @@ internal sealed partial class WorkspaceView
             var lifetime = CancellationTokenSource.CreateLinkedTokenSource(mount.Lifetime.Token);
             var token = lifetime.Token;
             var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight, Content = Text("Завантаження…") };
+            flyout.FlyoutPresenterClasses.Add("module-popover");
             flyout.Closed += (_, _) =>
             {
                 lifetime.Cancel();

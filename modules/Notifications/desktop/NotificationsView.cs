@@ -16,12 +16,12 @@ public sealed class NotificationsView : IDesktopModule
         string? Key(string name) => context is { } c && c.TryGetProperty(name, out var v) ? v.GetString() : null;
         if (Key("surface") == "trigger") return new UnreadBadge(client);
         if (Key("extensionId") == "notifications.settings") return new Preferences(client);
-        return new InboxView(client, Key("extensionId") == "notifications.bell");
+        return Key("extensionId") == "notifications.bell" ? new UnreadPopover(client) : new InboxView(client);
     }
 }
 
 internal sealed record Message(string Id, string Source, string Kind, string Title, string ObjectId,
-    bool Personal, string Importance, DateTimeOffset OccurredAt, bool Read);
+    bool Personal, string Importance, DateTimeOffset OccurredAt, bool Read, string? SourceName, string? SourceIcon);
 internal sealed record Feed(Message[] Items, int Unread, int Total, string? Cursor);
 internal sealed record Destination(string ModuleId, JsonElement Context);
 internal sealed record Category(string Source, string Kind, string Title, bool Enabled);
@@ -80,6 +80,9 @@ internal static class Layout
 
 internal sealed class UnreadBadge : TextBlock
 {
+    // This signal carries no account data. Each live trigger fetches its own authorized count.
+    private static event Action? Changed;
+    internal static void Invalidate() => Changed?.Invoke();
     public UnreadBadge(IModuleClient client)
     {
         FontSize = 12; FontWeight = FontWeight.SemiBold; Classes.Add("accent");
@@ -92,6 +95,9 @@ internal sealed class UnreadBadge : TextBlock
     {
         string? after = null;
         var token = client.Lifetime;
+        using var refresh = new SemaphoreSlim(0, 1);
+        void Wake() { if (refresh.CurrentCount == 0) refresh.Release(); }
+        Changed += Wake;
         try
         {
             while (!token.IsCancellationRequested)
@@ -111,17 +117,18 @@ internal sealed class UnreadBadge : TextBlock
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
                 catch (Exception ex) { ToolTip.SetTip(this, ex.Message); }
-                await Task.Delay(TimeSpan.FromSeconds(5), token);
+                await refresh.WaitAsync(TimeSpan.FromSeconds(5), token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { Changed -= Wake; }
     }
 }
 
 internal sealed class InboxView : Grid, IRefreshableModuleView
 {
     private readonly IModuleClient client;
-    private readonly bool compact;
+
     private readonly TextBlock error = Layout.Label(""), summary = Layout.Label("", 12, muted:true);
     private readonly StackPanel list = Layout.Column(5);
     private readonly Choice[] filters = [new("all","Усі"),new("unread","Непрочитані"),new("personal","Персональні"),new("critical","Критичні")];
@@ -129,33 +136,27 @@ internal sealed class InboxView : Grid, IRefreshableModuleView
     private readonly Button prev, next;
     private int offset, generation;
     private Feed? displayed;
-    private int Limit => compact ? 5 : 15;
-    public InboxView(IModuleClient client, bool compact)
+    private const int Limit = 15;
+    public InboxView(IModuleClient client)
     {
-        this.client = client; this.compact = compact;
+        this.client = client;
         RowDefinitions = new("Auto,*,Auto"); RowSpacing = 9;
-        if (compact) { Width = 350; MaxHeight = 485; }
         error.Classes.Add("danger");
         filter = Layout.Identify(new ComboBox { ItemsSource = filters, SelectedIndex = 0 }, "NotificationsFilter");
         var readAll = Layout.Action("Прочитати всі","NotificationsReadAll",async () =>
         {
-            await client.InvokeAsync<JsonElement>("read-all"); await RefreshAsync(client.Lifetime);
+            await client.InvokeAsync<JsonElement>("read-all"); UnreadBadge.Invalidate(); await RefreshAsync(client.Lifetime);
         },error);
         var header = Layout.Column(6);
-        if (compact) header.Children.Add(Layout.Label("Сповіщення",18,true));
         header.Children.Add(Layout.Actions(filter,readAll));
         header.Children.Add(summary);
         Children.Add(header);
         var scroll = new ScrollViewer { Content = list, MinHeight = 45 };
         SetRow(scroll,1); Children.Add(scroll);
         var footer = Layout.Column(3,error);
-        if (compact)
-            footer.Children.Add(Layout.Actions(
-                Layout.Action("Уся історія","NotificationsHistory",() => client.OpenExtensionAsync("notifications.history"),error),
-                Layout.Action("Налаштування","NotificationsPreferences",() => client.OpenExtensionAsync("notifications.settings"),error)));
         prev = Layout.Action("Назад","NotificationsPrevious",async () => { offset = Math.Max(0,offset-Limit); await RefreshAsync(client.Lifetime); },error);
         next = Layout.Action("Далі","NotificationsNext",async () => { offset += Limit; await RefreshAsync(client.Lifetime); },error);
-        if (!compact) footer.Children.Add(Layout.Actions(prev,next));
+        footer.Children.Add(Layout.Actions(prev,next));
         SetRow(footer,2); Children.Add(footer);
         filter.SelectionChanged += async (_,_) => { offset = 0; await Layout.Load(() => RefreshAsync(client.Lifetime),error); };
         _ = Watch();
@@ -205,12 +206,13 @@ internal sealed class InboxView : Grid, IRefreshableModuleView
         var open = Layout.Action("Відкрити","NotificationOpen-" + item.Id,async () =>
         {
             var destination = await client.InvokeAsync<Destination>("open",new { item.Id });
+            UnreadBadge.Invalidate();
             await client.NavigateAsync(destination.ModuleId,destination.Context);
         },error);
         var actions = Layout.Actions(open);
         if (!item.Read) actions.Children.Add(Layout.Action("Прочитано","NotificationRead-" + item.Id,async () =>
         {
-            await client.InvokeAsync<JsonElement>("read",new { item.Id }); await RefreshAsync(client.Lifetime);
+            await client.InvokeAsync<JsonElement>("read",new { item.Id }); UnreadBadge.Invalidate(); await RefreshAsync(client.Lifetime);
         },error));
         var row = new Border { Child = Layout.Column(3,title,Layout.Label(string.Join("  ·  ",metadata),11,muted:true),actions), Padding = new Thickness(10,7) };
         row.Classes.Add("card"); return row;

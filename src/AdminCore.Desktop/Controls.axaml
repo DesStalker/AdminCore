@@ -50,6 +50,13 @@
     <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/><Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="12,10"/>
   </Style>
+  <Style Selector="FlyoutPresenter.module-popover">
+    <Setter Property="Background" Value="{DynamicResource AcPanel}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AcInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AcLine}"/>
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="10,7,10,4"/>
+  </Style>
   <Style Selector="Button.chip">
     <Setter Property="CornerRadius" Value="14"/>
     <Setter Property="MinHeight" Value="28"/>
