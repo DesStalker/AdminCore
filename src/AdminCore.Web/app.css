@@ -1252,3 +1252,20 @@ label.theme-option {
 .theme-preview i { display: block; border-radius: 3px; height: 4px; background: var(--mini-line); }
 .preview-rail i:first-child, .preview-main i:first-child { width: 65%; background: var(--mini-accent); }
 .preview-main i:nth-child(2) { height: 10px; }
+
+.extension-toolbar { display: flex; gap: 4px; align-items: center; }
+.extension-toolbar:empty { display: none; }
+.extension-trigger { display: flex; align-items: center; }
+.extension-trigger > button { position: relative; }
+.extension-trigger > button[aria-expanded=true] { color: var(--ac-accent); background: var(--ac-soft); }
+.extension-badge { position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
+  border: 1px solid var(--ac-panel); border-radius: 9px; background: var(--ac-accent); color: var(--ac-on-accent);
+  font: 650 10px/14px Inter, sans-serif; text-align: center; font-variant-numeric: tabular-nums; pointer-events:none; }
+.extension-popover { position: fixed; inset: auto; margin: 0; width: min(400px, calc(100vw - 16px));
+  max-height: calc(100dvh - 74px); overflow-y: auto; padding: 0; border: 1px solid var(--ac-border);
+  border-radius: var(--ac-radius); color: var(--ac-text); background: var(--ac-panel); box-shadow: 0 10px 40px #17121930; }
+.extension-popover > header { position: sticky; top: 0; z-index: 1; background: var(--ac-panel);
+  display:flex; align-items:center; justify-content:space-between; padding: 10px 10px 10px 16px; border-bottom:1px solid var(--ac-border); }
+.extension-popover h2 { font-size: 16px; }
+.extension-preference { padding: clamp(14px, 2vw, 24px); }
+.extension-preference > h2 { margin-bottom: 14px; }

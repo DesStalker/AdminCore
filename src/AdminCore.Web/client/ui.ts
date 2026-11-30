@@ -30,6 +30,8 @@ const paths: Record<string, string> = {
   pause: "M8 5v14m8-14v14",
   trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   chevron: "m8 10 4 4 4-4",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20a2 2 0 0 0 4 0",
+  activity: "M2 12h5l3-8 4 16 3-8h5",
 };
 export function icon(name: string, size = 18): string {
   return (
@@ -157,6 +159,8 @@ export interface ManagedFeature {
   category?: string;
 }
 export interface ModuleInfo {
+  showInMenu?: boolean;
+  shellExtensions?: ShellExtension[];
   features?: ManagedFeature[];
   permissionLabels?: Record<string, {displayName: string; description?: string}>;
   id: string;
@@ -171,6 +175,14 @@ export interface ModuleInfo {
   capabilities: string[];
   actionPermissions: Record<string, string>;
   capabilityPermissions: Record<string, string>;
+}
+export interface ShellExtension {
+  id: string;
+  title: string;
+  icon: string;
+  slot: "toolbar" | "workspace" | "profile";
+  presentation: "popover" | "panel" | "settings";
+  permission: string;
 }
 let dialogSequence = 0;
 export function dialog(title: string) {

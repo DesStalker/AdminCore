@@ -1,3 +1,4 @@
+import { ShellExtensions } from "./shell-extensions.js";
 import {
   accountsPanel,
   profilePanel,
@@ -39,6 +40,26 @@ document.documentElement.dataset.theme =
 
 class AdminCoreShell extends HTMLElement {
   private session?: Session;
+  private moduleLifetime?: AbortController;
+  private readonly extensions = new ShellExtensions(
+    (module, context, signal, badge) => this.createPanel(module, context, signal, badge),
+    async (id, title, profile) => {
+      const generation = this.generation;
+      if (!await this.confirmLeave() || generation !== this.generation || !this.extensions.has(id)) return;
+      if (profile) {
+        if (this.view !== "@profile") await this.open("@profile");
+        this.extensions.focusPreference(id);
+      } else {
+        const body = this.startView("@extension/" + id, title);
+        this.extensions.mountPage(id, body);
+      }
+    },
+  );
+  private syncExtensions() {
+    const session = this.session;
+    this.extensions.sync(this.modules, permission =>
+      !!session && (session.isAdmin || session.permissions.includes(permission)));
+  }
   private modules: ModuleInfo[] = [];
   private readonly webComponents = new Map<
     string,
@@ -95,6 +116,9 @@ class AdminCoreShell extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("beforeunload", this.beforeUnload);
     clearInterval(this.timer);
+    this.moduleLifetime?.abort();
+    this.extensions.reset();
+    this.session = undefined;
   }
   private themeButton() {
     const setIcon = (node: HTMLButtonElement) =>
@@ -125,7 +149,8 @@ class AdminCoreShell extends HTMLElement {
         cache: "no-store",
         redirect: "error",
       });
-    } catch {
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
       this.connection(false);
       throw new Error("Сервер недоступний. Перевірте підключення.");
     }
@@ -193,8 +218,11 @@ class AdminCoreShell extends HTMLElement {
       session.isAdmin = beat.profile.isAdmin;
       this.modules = this.sorted(beat.modules);
       this.navigation();
+      this.syncExtensions();
+      this.extensions.accessChanged();
       const next = this.modules.find((m) => m.id === this.view);
       if (
+        (this.view.startsWith("@extension/") && !this.extensions.hasPage(this.view.slice(11))) ||
         (old && !next) ||
         (["@admin", "@users", "@groups", "@settings"].includes(this.view) &&
           !session.isAdmin)
@@ -213,7 +241,7 @@ class AdminCoreShell extends HTMLElement {
       } else if (next && (rightsChanged || catalogChanged || visibilityChanged)) {
         const component = this.querySelector(".body")?.firstElementChild;
         component?.dispatchEvent(new Event("admincore-access"));
-      } else if (!this.view && this.modules.length) await this.openDefault();
+      } else if (!this.view && this.modules.some(m => m.showInMenu !== false)) await this.openDefault();
     } catch (e) {
       if (session === this.session) this.feedback(e);
     } finally {
@@ -227,6 +255,8 @@ class AdminCoreShell extends HTMLElement {
   }
   private showLogin(reason = "") {
     this.generation++;
+    this.extensions.reset();
+    this.moduleLifetime?.abort();
     this.adminEditor = undefined;
     this.moduleDirty = false;
     this.session = undefined;
@@ -281,6 +311,8 @@ class AdminCoreShell extends HTMLElement {
             ? "Робочий простір"
             : settings.platformName;
         this.profile = beat.profile;
+        login.permissions = beat.profile.permissions;
+        login.isAdmin = beat.profile.isAdmin;
         this.modules = this.sorted(beat.modules);
         this.drawShell();
         await this.openDefault(localStorage.getItem(this.lastViewKey()) ?? "");
@@ -293,14 +325,15 @@ class AdminCoreShell extends HTMLElement {
     };
   }
   private async openDefault(prefer = "") {
+    const menu = this.modules.filter(m => m.showInMenu !== false);
     if (
-      this.modules.some((m) => m.id === prefer) ||
+      menu.some((m) => m.id === prefer) ||
       prefer === "@profile" ||
       (this.session?.isAdmin &&
         ["@admin", "@users", "@groups", "@settings"].includes(prefer))
     )
       await this.open(prefer);
-    else if (this.modules.length) await this.openModule(this.modules[0]);
+    else if (menu.length) await this.openModule(menu[0]);
     else
       this.startView("", "Робочий простір").innerHTML =
         '<div class="blank">' +
@@ -335,6 +368,9 @@ class AdminCoreShell extends HTMLElement {
           const panel = this.querySelector(".body")
             ?.firstElementChild as AdminCoreModuleElement | null;
           if (this.refreshAdmin) await this.refreshAdmin();
+          else if (this.view.startsWith("@extension/")) {
+            await this.querySelector<AdminCoreModuleElement>(".body [data-extension-instance]")?.refresh?.();
+          }
           else if (this.view.startsWith("@")) await this.open(this.view);
           else if (panel?.refresh) await panel.refresh();
         } catch (error) {
@@ -347,7 +383,10 @@ class AdminCoreShell extends HTMLElement {
     );
     refresh.title = "Оновити поточний екран";
     refresh.setAttribute("aria-label", refresh.title);
-    this.querySelector(".topbar")!.append(refresh);
+    const toolbar = element("div", "", "extension-toolbar");
+    this.querySelector(".topbar")!.append(toolbar, refresh);
+    this.extensions.attachToolbar(toolbar);
+    this.syncExtensions();
     this.querySelector<HTMLButtonElement>(".menu-toggle")!.onclick = () =>
       this.drawer(true);
     this.querySelector<HTMLButtonElement>(".scrim")!.onclick = () =>
@@ -394,7 +433,7 @@ class AdminCoreShell extends HTMLElement {
       parent.append(link);
     };
     const work = group(this.workspaceName);
-    for (const m of this.modules) add(work, m.id, m.name, m.icon ?? "module");
+    for (const m of this.modules.filter(m => m.showInMenu !== false)) add(work, m.id, m.name, m.icon ?? "module");
     if (this.session!.isAdmin) {
       const admin = group("Адміністрування");
       add(admin, "@users", "Користувачі та дозволи", "people");
@@ -446,6 +485,8 @@ class AdminCoreShell extends HTMLElement {
     });
   }
   private startView(id: string, title: string) {
+    this.extensions.leavePage();
+    this.moduleLifetime?.abort();
     this.adminEditor = undefined;
     this.moduleDirty = false;
     this.refreshAdmin = undefined;
@@ -460,7 +501,7 @@ class AdminCoreShell extends HTMLElement {
     this.querySelector(".crumb span")!.textContent =
       id === "@profile"
         ? "Обліковий запис"
-        : id.startsWith("@")
+        : id.startsWith("@") && !id.startsWith("@extension/")
           ? "Адміністрування"
           : this.workspaceName;
     this.querySelector(".crumb strong")!.textContent = title;
@@ -508,7 +549,10 @@ class AdminCoreShell extends HTMLElement {
           this.refreshAdmin = () => editor.refresh();
         }
       }
-      if (id === "@profile") await profilePanel(body, request, appearanceChoices());
+      if (id === "@profile") {
+        await profilePanel(body, request, appearanceChoices());
+        if (body.isConnected) this.extensions.mountPreferences(body.querySelector(".profile-stack")!);
+      }
       if (id === "@settings") {
         const refresh = await settingsPanel(body, request, (name) => {
           this.workspaceName = name === "AdminCore" ? "Робочий простір" : name;
@@ -522,6 +566,7 @@ class AdminCoreShell extends HTMLElement {
             await (await request("/api/modules")).json(),
           );
           this.navigation();
+          this.syncExtensions();
           if (reload && body.isConnected) await this.open("@admin");
         });
     } catch (error) {
@@ -563,68 +608,57 @@ class AdminCoreShell extends HTMLElement {
     }
   }
 
+  private async createPanel(module: ModuleInfo, context: unknown, signal: AbortSignal, setBadge?: (count: number) => void) {
+    const session = this.session;
+    const base = "/api/modules/" + encodeURIComponent(module.id);
+    const alive = () => !!session && this.session === session && !signal.aborted &&
+      this.modules.some(m => m.id === module.id && m.version === module.version);
+    const check = () => { if (!alive()) throw new Error("Компонент закрито або доступ змінився."); };
+    await this.registerComponent(module, base);
+    check();
+    const panel = document.createElement(module.webTag) as AdminCoreModuleElement;
+    const can = (p: string) => alive() && (session!.isAdmin || session!.permissions.includes(p));
+    panel.client = {
+      context, signal, can, setBadge,
+      moduleName: id => alive() ? this.modules.find(m => m.id === id)?.name : undefined,
+      openExtension: async id => { check(); await this.extensions.open(module.id, id); },
+      isFeatureVisible: id => {
+        const feature = this.modules.flatMap(m => m.features ?? []).find(f => f.id === id);
+        return !!feature && can(feature.permission) && (this.profile?.featureVisibility?.[id] ?? feature.defaultVisible);
+      },
+      hasCapability: (id, cap) => {
+        const m = this.modules.find(x => x.id === id);
+        return !!m && m.capabilities.includes(cap) && can(m.capabilityPermissions?.[cap] ?? m.permission);
+      },
+      navigate: async (id, data) => {
+        check();
+        const target = this.modules.find(m => m.id === id);
+        if (!target) throw new Error("Цільовий модуль недоступний.");
+        if (await this.confirmLeave()) { check(); await this.openModule(target, data); }
+      },
+      invoke: async <T>(operation: string, input: unknown = {}): Promise<T> => {
+        check();
+        const response = await this.request(base + "/actions/" + encodeURIComponent(operation), {
+          ...json("POST", input),
+          headers: { "Content-Type": "application/json", "X-AdminCore-Module-Version": module.version },
+          signal,
+        });
+        const data = response.status === 204 ? null : await response.json();
+        check();
+        return data as T;
+      },
+    };
+    return panel;
+  }
+
   private async openModule(module: ModuleInfo, context: unknown = null) {
     const body = this.startView(module.id, module.name);
     const generation = this.generation;
-    const session = this.session;
-    const base = "/api/modules/" + encodeURIComponent(module.id);
+    const lifetime = this.moduleLifetime = new AbortController();
     body.textContent = "Завантаження інтерфейсу…";
     try {
-      await this.registerComponent(module, base);
+      const panel = await this.createPanel(module, context, lifetime.signal);
       if (generation !== this.generation) return;
-      const panel = document.createElement(
-        module.webTag,
-      ) as AdminCoreModuleElement;
-      panel.client = {
-        context,
-        can: (p) =>
-          !!session && (session.isAdmin || session.permissions.includes(p)),
-        isFeatureVisible: (id) => {
-          const feature = this.modules.flatMap((m) => m.features ?? []).find((f) => f.id === id);
-          return !!session && session === this.session && !!feature &&
-            (session.isAdmin || session.permissions.includes(feature.permission)) &&
-            (this.profile?.featureVisibility?.[id] ?? feature.defaultVisible);
-        },
-        hasCapability: (id, cap) => {
-          const m = this.modules.find((x) => x.id === id);
-          return (
-            !!session &&
-            !!m &&
-            m.capabilities.includes(cap) &&
-            (session.isAdmin ||
-              session.permissions.includes(
-                m.capabilityPermissions?.[cap] ?? m.permission,
-              ))
-          );
-        },
-        navigate: async (id, data) => {
-          if (
-            !this.session ||
-            this.session !== session ||
-            generation !== this.generation
-          )
-            throw new Error("Форму закрито.");
-          const target = this.modules.find((m) => m.id === id);
-          if (!target) throw new Error("Цільовий модуль недоступний.");
-          if (await this.confirmLeave() && generation === this.generation) await this.openModule(target, data);
-        },
-        invoke: async <T>(action: string, input: unknown = {}): Promise<T> => {
-          if (!session || session !== this.session)
-            throw new Error("Сеанс завершився.");
-          const response = await this.request(
-            base + "/actions/" + encodeURIComponent(action),
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "X-AdminCore-Module-Version": module.version,
-              },
-              body: JSON.stringify(input),
-            },
-          );
-          return (await response.json()) as T;
-        },
-      };
       panel.addEventListener("admincore-draft", event => {
         if (generation === this.generation && panel.isConnected)
           this.moduleDirty = (event as CustomEvent<{dirty:boolean}>).detail?.dirty === true;

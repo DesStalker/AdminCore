@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "ES2022",
+    "outDir": "../obj/web",
+    "rootDir": ".",
+    "noEmitOnError": true
+  },
+  "include": ["notifications.ts", "../../../src/AdminCore.Web/contracts/module-api.d.ts"]
+}
