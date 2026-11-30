@@ -18,9 +18,18 @@ def verified_package(directory, folder):
     module = folder.lower()
     version = VERSIONS[module]
     path = directory / f"{folder}-{version}.acmod"
-    if module in {"tasks","notifications"}:
-        proof = Path(__file__).resolve().parents[1] / "docs/evidence/rc4.1/events.txt"
-        match = re.search(rf"(?m)^{folder} {re.escape(version)} SHA256\s+([0-9a-f]{{64}})$", proof.read_text(encoding="utf-8"))
+    evidence = Path(__file__).resolve().parents[1] / "docs/evidence/rc4.1"
+    if module == "notifications":
+        proof = json.loads((evidence / "web/package.json").read_text(encoding="utf-8"))
+        assert (proof["module"],proof["version"]) == (module,version)
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == proof["packageSha256"], f"Package differs from QA: {path.name}"
+        with ZipFile(path) as package:
+            manifest = json.loads(package.read("manifest.json"))
+            for client in ("web","desktop"):
+                assert hashlib.sha256(package.read(manifest[client])).hexdigest() == proof["servedBytes"][client]
+    elif module == "tasks":
+        match = re.search(rf"(?m)^{folder} {re.escape(version)} SHA256\s+([0-9a-f]{{64}})$",
+                          (evidence / "events.txt").read_text(encoding="utf-8"))
         assert match and hashlib.sha256(path.read_bytes()).hexdigest() == match[1], f"Package differs from QA: {path.name}"
     return path
 
