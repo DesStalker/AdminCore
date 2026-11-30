@@ -128,6 +128,7 @@ internal sealed class InboxView : Grid, IRefreshableModuleView
     private readonly ComboBox filter;
     private readonly Button prev, next;
     private int offset, generation;
+    private Feed? displayed;
     private int Limit => compact ? 5 : 15;
     public InboxView(IModuleClient client, bool compact)
     {
@@ -157,7 +158,27 @@ internal sealed class InboxView : Grid, IRefreshableModuleView
         if (!compact) footer.Children.Add(Layout.Actions(prev,next));
         SetRow(footer,2); Children.Add(footer);
         filter.SelectionChanged += async (_,_) => { offset = 0; await Layout.Load(() => RefreshAsync(client.Lifetime),error); };
-        _ = Layout.Load(() => RefreshAsync(client.Lifetime),error);
+        _ = Watch();
+    }
+    private async Task Watch()
+    {
+        var token = client.Lifetime;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try { await RefreshAsync(token); }
+                catch (HttpRequestException e)
+                {
+                    // Empty all cached rows when the feed can no longer confirm the viewer's access.
+                    displayed = null; list.Children.Clear(); summary.Text = ""; error.Text = e.Message;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception e) { error.Text = e.Message; }
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
     public async Task RefreshAsync(CancellationToken ct)
     {
@@ -165,6 +186,9 @@ internal sealed class InboxView : Grid, IRefreshableModuleView
         var feed = await client.InvokeAsync<Feed>("list", new { filter = (filter.SelectedItem as Choice)?.Value, offset, limit=Limit }, ct);
         if (request != generation || ct.IsCancellationRequested) return;
         if (offset > 0 && feed.Items.Length == 0) { offset = 0; await RefreshAsync(ct); return; }
+        if (displayed is { } old && old.Total == feed.Total && old.Unread == feed.Unread && old.Items.SequenceEqual(feed.Items)) return;
+        displayed = feed;
+        error.Text = "";
         summary.Text = $"Непрочитаних: {feed.Unread}   ·   У вибірці: {feed.Total}";
         prev.IsVisible = offset > 0; next.IsVisible = offset + feed.Items.Length < feed.Total;
         list.Children.Clear();
