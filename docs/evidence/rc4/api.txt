@@ -1,0 +1,28 @@
+PASS empty server catalog
+PASS existing sources operate without a sink
+PASS scoped directory of eligible staff
+PASS nonadmin fixed assignment without a sink; existing ticket unchanged
+PASS package registers three non-sidebar extensions
+PASS retry delivered once after sink installation and repeated lost source acknowledgments
+PASS actor and unrelated user isolated
+PASS rechecked deep link
+PASS read state synchronized in an independent authenticated session
+PASS default Windows policy and categories across both sources
+PASS category index honors source grants
+PASS native poll applies personal-critical
+PASS native poll applies personal
+PASS native poll applies critical
+PASS native poll applies off
+PASS native poll applies all
+PASS personal audience distinguished from critical importance
+PASS per-user category suppresses future delivery
+PASS no broadcast for repeated state or IPP/simulator observations
+PASS mark-all persisted
+PASS permission loss hides previous protected history and count
+PASS real directory permission loss leaves new ticket unassigned
+PASS real directory deactivation leaves new ticket unassigned
+PASS disabled sink disappears
+PASS business operation while sink disabled
+PASS unmodified server and Web bundles admit a second extension provider
+PASS revocation removes recipient shell metadata
+PASS ticket, configuration and inbox survive server restart

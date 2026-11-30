@@ -60,7 +60,7 @@ Task Manager 1.4.0 зберігає у власній БД режим `manual` �
 Для інтеграційного прогону на Windows потрібні Python 3, .NET 10, WSL Ubuntu з PostgreSQL 16+ та опублікований сервер. Другий каталог містить пакети Tasks, Printers, Notifications і ShellFixture. Запуск із кореня репозиторію створює окремий тимчасовий кластер WSL, користувачів і локальний сервер. Наприкінці сценарій зупиняє сервер та вилучає тестовий кластер.
 
 ```powershell
-python tests/rc4-events-api.py artifacts/rc4/frozen/local artifacts/rc4/final-modules
+python tests/rc4-events-api.py artifacts/rc4/frozen/local artifacts/rc4/frozen/modules
 ```
 
 Набір перевіряє реальну доставку HTTP → PostgreSQL → Notifications, втрату підтвердження після запису, відкликання доступу, параметри сповіщень, резервну поведінку призначення й перезапуск. Візуальну перевірку системного повідомлення виконує окремий сценарій AdminCore QA у гостьовій Windows. [Інтеграційний тест](../tests/rc4-events-api.py) · [Windows QA](../qa/windows/README.md)
