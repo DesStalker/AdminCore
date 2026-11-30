@@ -65,3 +65,10 @@ PASS business operation while sink disabled
 PASS unmodified server and Web bundles admit a second extension provider
 PASS revocation removes recipient shell metadata
 PASS ticket, configuration and inbox survive server restart
+
+Final package retest on the Windows host and disposable PostgreSQL 18
+Notifications native source 2851841c7d28ade5c4755a1bf0eeec21c41c3b43
+Package SHA256 6172ca5bf0a8e0fadec43189b1bfab50a1e34ffb8f24c187a5d7cc8d609b6605
+The same two commands passed again (22 and 28 checks, both exit code 0).
+All 50 assertion messages matched the logs above in order. This package also passed
+the 13 initial-permission checks in initial-permissions.txt.
