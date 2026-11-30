@@ -1,0 +1,17 @@
+{
+  "nativeRun": "50d17a30-84c6-4b23-b815-5d20126025e8",
+  "nativeCheck": "native-center",
+  "account": "qa-bell-50d17a30",
+  "inboxId": "a6f131d8-c355-4d2b-b48a-253574e560ba",
+  "source": "tasks",
+  "kind": "started",
+  "task": "3",
+  "browser": "Chromium Headless",
+  "webAllRead": true,
+  "webReadRow": true,
+  "webUnreadContainedMessage": false,
+  "webReadMutations": [],
+  "pageErrors": [],
+  "originalPermissionsRestored": true,
+  "accountDeactivated": true
+}
