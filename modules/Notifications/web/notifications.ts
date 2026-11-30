@@ -1,7 +1,7 @@
 export {};
 
 interface Entry {
-  id: string; source: string; kind: string; title: string; personal: boolean;
+  id: string; source: string; kind: string; objectId: string; title: string; personal: boolean;
   importance: string; occurredAt: string; read: boolean;
 }
 interface Page {items: Entry[]; unread: number; total: number}
@@ -210,12 +210,13 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
       const meta=el("span","","meta");
       const date=el("time",dateFormat.format(new Date(item.occurredAt)));
       date.dateTime=item.occurredAt;
-      meta.append(el("span",this.client.moduleName?.(item.source) ?? item.source),date);
+      const source=this.client.moduleName?.(item.source) ?? item.source;
+      meta.append(el("span",source + " · " + item.objectId),date);
       if (item.personal) meta.append(el("span","Персональне","tag"));
       if (item.importance==="critical") meta.append(el("span","Критичне","tag critical"));
       if (!item.personal && item.importance!=="critical") meta.append(el("span","Інформаційне"));
       link.append(el("span",item.title,"name"),meta);
-      link.setAttribute("aria-label", (item.read ? "" : "Непрочитане. ") + item.title + ". Відкрити об’єкт");
+      link.setAttribute("aria-label", (item.read ? "" : "Непрочитане. ") + item.title + ". Відкрити " + source + " · " + item.objectId);
       row.append(el("span","","dot"),link);
       if (!item.read) {
         const read=button("✓",() => void this.mutate("read",{id:item.id}),"mark");
