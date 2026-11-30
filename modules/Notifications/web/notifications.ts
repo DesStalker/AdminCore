@@ -1,7 +1,7 @@
 export {};
 
 interface Entry {
-  id: string; source: string; kind: string; objectId: string; title: string; personal: boolean;
+  id: string; source: string; sourceName?: string; sourceIcon?: string; kind: string; objectId: string; title: string; personal: boolean;
   importance: string; occurredAt: string; read: boolean;
 }
 interface Page {items: Entry[]; unread: number; total: number}
@@ -24,6 +24,19 @@ function button(text: string, run: () => void, cls = "") {
   btn.type = "button";
   btn.onclick = run;
   return btn;
+}
+const glyphs: Record<string,string> = {
+  tickets:"M6 4h12v16H6z M9 8h6 M9 12h6 M9 16h3", printer:"M7 8V3h10v5 M7 17H4V9h16v8h-3 M7 14h10v7H7z M16 11h1",
+  bell:"M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9 M10 20a2 2 0 0 0 4 0",
+  warning:"M12 3 2 20h20z M12 9v4 M12 16v.5", check:"m5 12 4 4 10-10",
+  checks:"m2 12 4 4 10-10 M11 14l2 2L23 6", arrow:"M4 12h15 m-5-5 5 5-5 5"
+};
+function glyph(key: string) {
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 24 24"); svg.setAttribute("aria-hidden","true");
+  const path=document.createElementNS(svg.namespaceURI,"path");
+  path.setAttribute("d",Object.hasOwn(glyphs,key) ? glyphs[key] : glyphs.bell);
+  svg.append(path); return svg;
 }
 const css = `
 :host {display:block;color:var(--ac-text);font:inherit;min-width:0}
@@ -75,6 +88,26 @@ input {width:16px;height:16px;accent-color:var(--ac-accent)}
 .primary{color:var(--ac-on-accent);background:var(--ac-accent);border-color:var(--ac-accent)}
 .primary:hover{background:var(--ac-accent)}
 .success{color:var(--ac-good);font-size:13px}
+:host([data-popover-layout]), :host([data-popover-layout]) .wrap {display:contents}
+:host([compact]) .summary {grid-area:1/2; flex-wrap:nowrap; justify-content:space-between; padding:4px 2px 4px 8px; gap:3px}
+.count {color:var(--ac-accent); font-size:12px;line-height:1.5;font-weight:600; font-variant-numeric:tabular-nums}
+svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+:host([compact]) .error {grid-area:2/1/3/-1;margin:0}
+:host([compact]) .items {grid-area:3/1/4/-1;min-height:0;max-height:min(370px,calc(100dvh - 180px));overflow:auto;overscroll-behavior:contain}
+:host([compact]) .links {grid-area:4/1/5/-1;justify-content:center;padding:3px}
+:host([compact]) .links button {display:inline-flex;align-items:center;gap:7px}
+:host([compact]) .links svg {width:14px;height:14px}
+:host([compact]) .row {gap:8px;padding:4px 9px 4px 11px}
+:host([compact]) .entry {display:flex;align-items:center;gap:10px;padding:6px 3px}
+:host([compact]) .entry:hover .name {color:var(--ac-accent)}
+:host([compact]) .name {font-size:13px;line-height:1.35;font-weight:620}
+:host([compact]) .meta {font-size:11.5px;line-height:1.4;gap:3px 6px}
+.tile {width:31px;height:31px;display:grid;place-items:center;flex:none;border-radius:8px;background:var(--ac-soft);color:var(--ac-accent)}
+.tile.critical {background:var(--ac-wash);color:var(--ac-warn)}
+.copy {min-width:0}
+:host([compact]) .mark {width:30px;height:30px;min-width:30px;min-height:30px;display:grid;place-items:center;padding:0}
+:host([compact]) .mark:hover:enabled {background:var(--ac-soft);color:var(--ac-accent)}
+:host([compact]) .empty {padding:24px 10px}
 `;
 
 class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
@@ -96,6 +129,8 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
   private summary = el("span");
   private pages = el("div","","pages");
   private markAll = button("Прочитати всі", () => void this.mutate("read-all"), "quiet");
+  private compactPages = 1;
+  private hasMore = false;
 
   connectedCallback() {
     const {extensionId, surface} = this.client.context as {extensionId: string; surface: string};
@@ -105,6 +140,7 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
     this.trigger = surface === "trigger";
     this.prefs = extensionId === "notifications.settings";
     this.compact = extensionId === "notifications.bell";
+    if (this.compact && !this.trigger) this.dataset.popoverLayout="header-actions";
     this.toggleAttribute("compact",this.compact);
     this.toggleAttribute("preferences",this.prefs);
     this.addEventListener("admincore-access", () => {
@@ -156,6 +192,25 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
     this.summary.textContent="Завантаження…";
     this.markAll.hidden=true;
     summary.append(this.summary,this.markAll);
+    if (this.compact) {
+      this.filter="unread";
+      this.summary.className="count";
+      this.summary.textContent="";
+      this.markAll.className="mark";
+      this.markAll.title="Позначити всі прочитаними";
+      this.markAll.setAttribute("aria-label",this.markAll.title);
+      this.markAll.replaceChildren(glyph("checks"));
+      this.items.onscroll=()=>{
+        if (this.hasMore && this.items.scrollTop+this.items.clientHeight>=this.items.scrollHeight-32) {
+          this.hasMore=false; this.compactPages++; void this.refresh();
+        }
+      };
+      const history=button("Уся історія сповіщень",()=>this.go("notifications.history"),"quiet");
+      history.append(glyph("arrow"));
+      const footer=el("footer","","links"); footer.append(history);
+      this.wrap.replaceChildren(summary,this.items,footer);
+      return;
+    }
     this.tools.setAttribute("aria-label","Фільтр сповіщень");
     this.tools.setAttribute("role","group");
     this.tools.replaceChildren();
@@ -169,7 +224,6 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
       this.tools.append(b);
     }
     const links = el("footer","","links");
-    if (this.compact) links.append(button("Уся історія", () => this.go("notifications.history"), "quiet"));
     links.append(button("Налаштування", () => this.go("notifications.settings"), "quiet"));
     this.pages.hidden=true;
     this.wrap.replaceChildren(summary,this.tools,this.items,this.pages,links);
@@ -182,12 +236,24 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
         if (this.alive() && seq===this.sequence) { this.alert.textContent=""; this.drawPreferences(data); }
         return;
       }
-      const limit=this.trigger ? 0 : this.compact ? 5 : 20;
+      const limit=this.trigger ? 0 : this.compact ? 24 : 20;
       const page=await this.client.invoke<Page>("list",{filter:this.filter,offset:this.offset,limit});
       if (!this.alive() || seq!==this.sequence) return;
       this.alert.textContent="";
       if (this.trigger) { this.client.setBadge?.(page.unread); return; }
       changes.dispatchEvent(new CustomEvent("badge", {detail:page.unread}));
+      if (this.compact) {
+        let offset=page.items.length;
+        const seen=new Set(page.items.map(x=>x.id));
+        while (offset<page.total && offset<this.compactPages*limit) {
+          const more=await this.client.invoke<Page>("list",{filter:"unread",offset,limit});
+          if (!this.alive() || seq!==this.sequence) return;
+          if (!more.items.length) break;
+          for (const row of more.items) if (!seen.has(row.id)) {page.items.push(row);seen.add(row.id);}
+          offset+=more.items.length;
+        }
+        this.hasMore=offset<page.total;
+      }
       if (!page.items.length && page.total && this.offset) {
         this.offset = Math.floor((page.total-1)/limit)*limit;
         await this.refresh(); return;
@@ -206,8 +272,11 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
   }
   private present(page: Page) {
     const focus=(this.root.activeElement as HTMLElement | null)?.dataset.focus;
-    this.summary.textContent="Непрочитані · " + page.unread;
-    this.markAll.hidden=page.unread===0;
+    const index=focus ? [...this.items.children].findIndex(x=>x.contains(this.root.activeElement)) : -1;
+    this.summary.textContent=this.compact ? String(page.unread) : "Непрочитані · " + page.unread;
+    this.summary.setAttribute("aria-label","Непрочитаних: "+page.unread);
+    this.markAll.hidden=!this.compact && page.unread===0;
+    this.markAll.disabled=page.unread===0;
     for (const b of this.tools.querySelectorAll("button")) b.setAttribute("aria-pressed", String(this.filter===b.dataset.value));
     this.items.replaceChildren();
     for (const item of page.items) {
@@ -217,22 +286,34 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
       const meta=el("span","","meta");
       const date=el("time",dateFormat.format(new Date(item.occurredAt)));
       date.dateTime=item.occurredAt;
-      const source=this.client.moduleName?.(item.source) ?? item.source;
-      meta.append(el("span",source + " · " + item.objectId),date);
-      if (item.personal) meta.append(el("span","Персональне","tag"));
-      if (item.importance==="critical") meta.append(el("span","Критичне","tag critical"));
-      if (!item.personal && item.importance!=="critical") meta.append(el("span","Інформаційне"));
-      link.append(el("span",item.title,"name"),meta);
-      link.setAttribute("aria-label", (item.read ? "" : "Непрочитане. ") + item.title + ". Відкрити " + source + " · " + item.objectId);
-      row.append(el("span","","dot"),link);
+      const source=item.sourceName ?? this.client.moduleName?.(item.source) ?? item.source;
+      const caption=this.compact && /^\d+$/.test(item.objectId) ? source + " №" + item.objectId : source + " · " + item.objectId;
+      meta.append(el("span",caption),date);
+      if (this.compact) {
+        const tile=el("span","","tile");
+        const critical=item.importance==="critical";
+        tile.classList.toggle("critical",critical);
+        if (critical) tile.title="Критичне сповіщення";
+        tile.append(glyph(critical ? "warning" : item.sourceIcon ?? "bell"));
+        const copy=el("span","","copy"); copy.append(el("span",item.title,"name"),meta);
+        link.append(tile,copy); row.append(link);
+      } else {
+        if (item.personal) meta.append(el("span","Персональне","tag"));
+        if (item.importance==="critical") meta.append(el("span","Критичне","tag critical"));
+        if (!item.personal && item.importance!=="critical") meta.append(el("span","Інформаційне"));
+        link.append(el("span",item.title,"name"),meta);
+        row.append(el("span","","dot"),link);
+      }
+      link.setAttribute("aria-label", (item.read ? "" : "Непрочитане. ") + (item.importance==="critical" ? "Критичне. " : "") + item.title + ". Відкрити " + caption);
       if (!item.read) {
-        const read=button("✓",() => void this.mutate("read",{id:item.id}),"mark");
+        const read=button("",() => void this.mutate("read",{id:item.id}),"mark");
+        read.append(glyph("check"));
         read.title="Позначити прочитаним"; read.setAttribute("aria-label",read.title + " · "+item.title);
         read.dataset.focus="mark-"+item.id; row.append(read);
       }
       this.items.append(row);
     }
-    if (!page.items.length) this.items.append(el("p",this.filter==="all" ? "Сповіщень поки немає." : "У цій категорії немає сповіщень.","empty"));
+    if (!page.items.length) this.items.append(el("p",this.compact ? "Немає нових сповіщень" : this.filter==="all" ? "Сповіщень поки немає." : "У цій категорії немає сповіщень.","empty"));
     this.pages.replaceChildren(); this.pages.hidden=this.compact || page.total<=20;
     if (!this.pages.hidden) {
       const prev=button("Назад",()=>{this.offset=Math.max(0,this.offset-20); void this.refresh();});
@@ -240,7 +321,11 @@ class NotificationCenter extends HTMLElement implements AdminCoreModuleElement {
       prev.disabled=this.offset===0; next.disabled=this.offset+page.items.length>=page.total;
       this.pages.append(prev,el("span",(this.offset+1)+"–"+(this.offset+page.items.length)+" з "+page.total),next);
     }
-    if (focus) Array.from(this.items.querySelectorAll<HTMLButtonElement>("button")).find(x=>x.dataset.focus===focus)?.focus({preventScroll:true});
+    if (focus) {
+      const same=Array.from(this.items.querySelectorAll<HTMLButtonElement>("button")).find(x=>x.dataset.focus===focus);
+      const neighbor=this.items.children[Math.max(0,Math.min(index,this.items.children.length-1))]?.querySelector<HTMLButtonElement>("button");
+      (same ?? neighbor ?? this.wrap.querySelector<HTMLButtonElement>(".links button"))?.focus({preventScroll:true});
+    }
   }
   private async mutate(action: string, input: unknown={}) {
     try {
