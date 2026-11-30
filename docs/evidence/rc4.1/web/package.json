@@ -1,10 +1,10 @@
 {
   "module": "notifications",
   "version": "1.0.1",
-  "packageSha256": "489d0434ae2a9f97e16bb2c4f6042dba3a0eb00694e19d8b727373effa408eaf",
+  "packageSha256": "6172ca5bf0a8e0fadec43189b1bfab50a1e34ffb8f24c187a5d7cc8d609b6605",
   "servedBytes": {
     "web": "97ef1ea9775051a53ac47e87d84ee2470f778106b7982855dc93b713d728b012",
-    "desktop": "ecd5207bd3f972f96d17e5da07475a1b91c5fe6870138224f4de7b82cb2bacec"
+    "desktop": "46227d2b3108032806b2b566f9c5548fe6a79700987587781624f16b4698b0af"
   },
   "api": "/api/modules/notifications/assets/{kind}"
 }
