@@ -8,7 +8,9 @@ namespace AdminCore.Desktop;
 
 internal sealed record ModuleInfo(string Id, string Name, string Version, int ApiVersion, string DesktopType,
     string DesktopSha256, bool Enabled, bool Available, string Permission, string[] Capabilities, Dictionary<string, string> CapabilityPermissions,
-    string? Icon = null, ModuleFeature[]? Features = null);
+    string? Icon = null, ModuleFeature[]? Features = null, bool ShowInMenu = true, ShellExtension[]? ShellExtensions = null);
+
+internal sealed record ShellExtension(string Id, string Slot, string Presentation, string Icon, string Title, string Permission);
 
 internal sealed record ModuleFeature(string Id, string DisplayName, string Permission, bool DefaultVisible,
     string? Description = null, string? Category = null);
@@ -38,6 +40,7 @@ internal sealed class ServerSession : IDisposable
         get; private set;
     }
     private ModuleInfo[] available = [];
+    public Func<string, string, Task>? OpenExtension { get; set; }
     public Func<string, JsonElement, Task>? Navigate
     {
         get; set;
@@ -62,7 +65,7 @@ internal sealed class ServerSession : IDisposable
             Timeout = TimeSpan.FromSeconds(30)
         };
         http.DefaultRequestHeaders.Add("X-AdminCore-Api", ApiVersion.ToString());
-        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "4");
+        http.DefaultRequestHeaders.Add("X-AdminCore-Desktop-Contract", "5");
     }
 
     public async Task<SignedInUser> LoginAsync(string username, string password)
@@ -145,11 +148,25 @@ internal sealed class ServerSession : IDisposable
         return output.ToArray();
     }
 
-    public IModuleClient Bind(ModuleInfo module, JsonElement? context) => new ModuleClient(this, module, context);
+    public IModuleClient Bind(ModuleInfo module, JsonElement? context, CancellationToken lifetime = default,
+        bool globalTrigger = false) => new ModuleClient(this, module, context, lifetime, globalTrigger);
 
-    private sealed class ModuleClient(ServerSession session, ModuleInfo module, JsonElement? context) : IModuleClient
+    private sealed class ModuleClient(ServerSession session, ModuleInfo module, JsonElement? context,
+        CancellationToken lifetime, bool globalTrigger) : IModuleClient
     {
         public JsonElement? Context => context;
+        public CancellationToken Lifetime => lifetime;
+        public Task OpenExtensionAsync(string id)
+        {
+            lifetime.ThrowIfCancellationRequested();
+            return session.OpenExtension?.Invoke(module.Id, id) ?? throw new InvalidOperationException("Розширення недоступне.");
+        }
+        public void ShowSystemNotification(string id, string title, string message)
+        {
+            lifetime.ThrowIfCancellationRequested();
+            if (!globalTrigger) throw new InvalidOperationException("Повідомлення може показувати лише глобальний елемент.");
+            SystemNotifications.Show(module.Id, id, title, message);
+        }
         public bool Can(string permission) => session.Profile is { } p && (p.IsAdmin || p.Grants.Contains(permission));
         public bool IsFeatureVisible(string featureId)
         {
@@ -164,16 +181,22 @@ internal sealed class ServerSession : IDisposable
         }
         public bool HasCapability(string moduleId, string capability) => session.available.FirstOrDefault(m => m.Id == moduleId) is { } target &&
             target.Capabilities.Contains(capability) && Can(target.CapabilityPermissions.GetValueOrDefault(capability, target.Permission));
-        public Task NavigateAsync(string moduleId, JsonElement data) => session.Navigate?.Invoke(moduleId, data.Clone())
-            ?? throw new InvalidOperationException("Навігація недоступна.");
+        public Task NavigateAsync(string moduleId, JsonElement data)
+        {
+            lifetime.ThrowIfCancellationRequested();
+            return session.Navigate?.Invoke(moduleId, data.Clone()) ?? throw new InvalidOperationException("Навігація недоступна.");
+        }
         public async Task<T> InvokeAsync<T>(string operation, object? arguments = null,
             CancellationToken cancellationToken = default)
         {
             string path = $"api/modules/{Uri.EscapeDataString(module.Id)}/actions/{Uri.EscapeDataString(operation)}";
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(arguments ?? new object()) };
             request.Headers.Add("X-AdminCore-Module-Version", module.Version);
-            using var response = await session.http.SendAsync(request, cancellationToken);
-            return await ReadAsync<T>(response, cancellationToken);
+            using var scope = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+            using var response = await session.http.SendAsync(request, scope.Token);
+            var result = await ReadAsync<T>(response, scope.Token);
+            scope.Token.ThrowIfCancellationRequested();
+            return result;
         }
     }
 

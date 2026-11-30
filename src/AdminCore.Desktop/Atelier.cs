@@ -286,6 +286,9 @@ internal sealed class Glyph : TemplatedControl
     }
     private static readonly Dictionary<string, string> Shapes = new()
     {
+        ["bell"] = "M4,17 C6,15 6,14 6,10 A6,6 0 0 1 18,10 C18,14 18,15 20,17 Z M10,20 Q12,23 14,20",
+        ["activity"] = "M2,12 H7 L10,4 L14,20 L17,12 H22",
+        ["history"] = "M3,11 A9,9 0 1 1 5,18 M3,5 V11 H9 M12,7 V12 L16,15",
         ["home"] = "M3,10 L12,3 L21,10 V20 H14 V14 H10 V20 H3 Z",
         ["module"] = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z",
         ["notebook"] = "M6,3 H19 V21 H6 Q4,21 4,19 V5 Q4,3 6,3 M8,3 V21 M11,8 H16 M11,12 H16",

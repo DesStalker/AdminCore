@@ -12,7 +12,7 @@ using static AdminCore.Desktop.Atelier;
 
 namespace AdminCore.Desktop;
 
-internal sealed class WorkspaceView : Grid, IDisposable
+internal sealed partial class WorkspaceView : Grid, IDisposable
 {
     private readonly Window owner;
     private readonly ServerSession session;
@@ -147,7 +147,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         connectionBadge.Classes.Add("badge");
         AutomationProperties.SetLiveSetting(connection, AutomationLiveSetting.Polite);
         connectionBadge.Classes.Add("good");
-        Cell(top, Row(7, connectionBadge, refresh), 1);
+        Cell(top, Row(7, connectionBadge, toolbarExtensions, refresh), 1);
         var bar = new Border { Child = top, BorderThickness = new Thickness(0, 0, 0, 1) };
         bar.Classes.Add("strip");
         right.Children.Add(bar);
@@ -165,6 +165,8 @@ internal sealed class WorkspaceView : Grid, IDisposable
             var before = revision;
             if (await ConfirmNavigationAsync() && !disposed && before == revision) await OpenModule(id, context);
         };
+        session.OpenExtension = OpenExtension;
+        ReconcileExtensions();
         RenderMenu();
         UpdateAccount();
         ShowHome();
@@ -230,7 +232,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         foreach (var key in links.Keys.Where(k => !k.StartsWith('@')).ToArray())
             links.Remove(key);
         moduleLinks.Children.Clear();
-        foreach (var entry in entries.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var entry in entries.Where(m => m.ShowInMenu).OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
             moduleLinks.Children.Add(Nav(entry.Id, entry.Name, entry.Icon ?? "module", "Module-" + entry.Id, () => OpenModule(entry.Id, null)));
         foreach (var b in links)
             b.Value.Classes.Set("selected", b.Key == selected);
@@ -246,6 +248,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
     }
     private long Page(string key, string group, string name, Control? tag = null)
     {
+        ClosePopover();
         pageScope.Cancel();
         pageScope.Dispose();
         pageScope = new CancellationTokenSource();
@@ -263,7 +266,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
     {
         Page("@home", "Простір / Огляд", "Мій простір");
         var list = Stack(0);
-        foreach (var entry in entries.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var entry in entries.Where(m => m.ShowInMenu).OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 12 };
             Cell(line, IconBox(entry.Icon ?? "module"), 0);
@@ -277,16 +280,18 @@ internal sealed class WorkspaceView : Grid, IDisposable
                 list.Children.Add(Rule());
             list.Children.Add(b);
         }
-        if (entries.Length == 0)
+        if (list.Children.Count == 0)
             list.Children.Add(Text("Для цього облікового запису ще немає доступних модулів.", 14, "muted"));
         var moduleTitle = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Cell(moduleTitle, Section("Доступні модулі"), 0);
-        Cell(moduleTitle, Badge(entries.Length.ToString()), 1);
+        Cell(moduleTitle, Badge(entries.Count(m => m.ShowInMenu).ToString()), 1);
         var identity = Card(Stack(10, Caption("Обліковий запис"), Row(10, Avatar(Initials(profile.DisplayName, profile.Username), 40),
             Stack(3, Text(Display(profile), 17, weight: FontWeight.SemiBold), Text(profile.IsAdmin ? "Адміністратор платформи" : "Користувач платформи", 12, "muted")))));
         var server = Card(Stack(10, Caption("Сервер"), Row(10, IconBox("server", 40),
             Stack(3, Text(session.Origin.Authority, 16, weight: FontWeight.SemiBold), Text($"AdminCore {serverVersion} · API {ServerSession.ApiVersion}", 12, "muted")))));
-        body.Content = new ScrollViewer { Content = Stack(14, new AdaptivePair(identity, server, 540), Card(Stack(13, moduleTitle, Rule(), list))) };
+        var home = Stack(14, new AdaptivePair(identity, server, 540), Card(Stack(13, moduleTitle, Rule(), list)));
+        AddExtensionLinks(home, "workspace");
+        body.Content = new ScrollViewer { Content = home };
     }
     private void ShowProfile()
     {
@@ -297,7 +302,9 @@ internal sealed class WorkspaceView : Grid, IDisposable
             new AdaptivePair(Detail("Роль", profile.IsAdmin ? "Адміністратор платформи" : "Користувач"), Detail("Робоче місце", profile.Workplace)),
             new AdaptivePair(Detail("Контакти", profile.Contact), Detail("Примітки", profile.Notes)));
         about.Children.Add(Stack(6, Text("Групи доступу", 12, "muted"), GroupBadges(profile.Groups ?? [])));
-        body.Content = new ScrollViewer { Content = Stack(14, Id(Card(about), "ProfileAccountCard"), Id(AppearancePicker.Build(), "ProfileAppearanceCard")) };
+        var content = Stack(14, Id(Card(about), "ProfileAccountCard"), Id(AppearancePicker.Build(), "ProfileAppearanceCard"));
+        AddExtensionLinks(content, "profile");
+        body.Content = new ScrollViewer { Content = content };
     }
 
     private async Task OpenModule(string id, JsonElement? context)
@@ -309,7 +316,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
         Report(feedback, "Завантаження інтерфейсу…");
         try
         {
-            var plugin = await DesktopComponent.OpenAsync(session, entry, context);
+            var plugin = await DesktopComponent.OpenAsync(session, entry, context, pageScope.Token);
             if (disposed || view != revision)
                 return;
             body.Content = plugin;
@@ -359,6 +366,7 @@ internal sealed class WorkspaceView : Grid, IDisposable
             bool actorChanged = rightsChanged || profile.IsAdmin != beat.Profile.IsAdmin;
             profile = beat.Profile;
             entries = beat.Modules;
+            bool extensionsChanged = ReconcileExtensions();
             serverVersion = beat.ServerVersion;
             connection.Text = "Підключено";
             connection.Classes.Set("danger", false);
@@ -377,9 +385,9 @@ internal sealed class WorkspaceView : Grid, IDisposable
                 ShowHome();
                 Report(feedback, "Доступ до цього розділу змінився.");
             }
-            else if (selected == "@profile" && profileChanged)
+            else if (selected == "@profile" && (profileChanged || extensionsChanged))
                 ShowProfile();
-            else if (selected == "@home" && (catalogChanged || profileChanged || manual))
+            else if (selected == "@home" && (catalogChanged || profileChanged || manual || extensionsChanged))
                 ShowHome();
             else if (active is not null && old is not null &&
                 (active.Version != old.Version || active.DesktopSha256 != old.DesktopSha256 ||
@@ -437,6 +445,11 @@ internal sealed class WorkspaceView : Grid, IDisposable
     public void Dispose()
     {
         disposed = true;
+        ClosePopover();
+        foreach (var mount in mounts.Values) mount.Dispose();
+        mounts.Clear();
+        session.OpenExtension = null;
+        SystemNotifications.Clear();
         pageScope.Cancel();
         pageScope.Dispose();
         revision++;

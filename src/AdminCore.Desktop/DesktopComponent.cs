@@ -17,7 +17,8 @@ internal static class DesktopComponent
 
     private static readonly Dictionary<(string, string), Assembly> Assemblies = [];
 
-    public static async Task<Control> OpenAsync(ServerSession session, ModuleInfo module, System.Text.Json.JsonElement? contextData = null)
+    public static async Task<Control> OpenAsync(ServerSession session, ModuleInfo module, System.Text.Json.JsonElement? contextData = null,
+        CancellationToken lifetime = default, bool globalTrigger = false)
     {
         if (module.ApiVersion is < 1 or > ServerSession.ApiVersion)
             throw new InvalidDataException("Версія API модуля несумісна з цим клієнтом.");
@@ -58,8 +59,9 @@ internal static class DesktopComponent
         var type = assembly.GetType(module.DesktopType, throwOnError: true)!;
         if (!typeof(IDesktopModule).IsAssignableFrom(type))
             throw new InvalidDataException("Точка входу не реалізує інтерфейс Desktop-модуля.");
+        lifetime.ThrowIfCancellationRequested();
         var plugin = (IDesktopModule)Activator.CreateInstance(type)!;
-        return plugin.CreateView(session.Bind(module,contextData));
+        return plugin.CreateView(session.Bind(module, contextData, lifetime, globalTrigger));
     }
 
     private static bool Matches(byte[] bytes, string digest) =>

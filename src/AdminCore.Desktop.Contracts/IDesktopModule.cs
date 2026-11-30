@@ -24,6 +24,12 @@ public interface IModuleDraftState
 public interface IModuleClient
 {
     JsonElement? Context => null;
+    /// <summary>Cancelled when the host removes the surface, revokes its grants or ends the session.</summary>
+    CancellationToken Lifetime => CancellationToken.None;
+    /// <summary>Opens a declared extension of the calling module.</summary>
+    Task OpenExtensionAsync(string extensionId) => throw new NotSupportedException();
+    /// <summary>Posts an OS notification from a mounted global trigger.</summary>
+    void ShowSystemNotification(string id, string title, string message) => throw new NotSupportedException();
     bool Can(string permission) => false;
     /// <summary>True when the declared feature is available to the actor and enabled by their UI preferences.</summary>
     bool IsFeatureVisible(string featureId) => false;
