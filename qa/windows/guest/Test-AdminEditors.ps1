@@ -236,6 +236,10 @@ function Confirm-Profile($width,$height) {
 }
 try {
     $headers.Authorization='Bearer '+(Api Post '/api/auth/login' @{username=$admin.UserName;password=$admin.GetNetworkCredential().Password}).token
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Test-Extensions.ps1')) {
+        . (Join-Path $PSScriptRoot 'Test-Extensions.ps1')
+        return
+    }
     $group=Api Post '/api/admin/groups' @{name=('Лабораторія '+$RunId.ToString('N').Substring(0,6));color='#316B96';permissions=@('tasks.view')}
     $null=Api Post '/api/admin/users' @{username=$subject;password=[guid]::NewGuid().ToString('N');displayName='Навчальний профіль';contact='Початковий контакт';
         permissions=@('tasks.view');groupIds=@($group.id)}
