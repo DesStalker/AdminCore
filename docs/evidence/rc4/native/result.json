@@ -1,0 +1,56 @@
+{
+  "runId": "50d17a30-84c6-4b23-b815-5d20126025e8",
+  "startedUtc": "2026-11-30T16:25:10.8818016Z",
+  "finishedUtc": "2026-11-30T16:26:46.9756617Z",
+  "guest": "AdminCore QA",
+  "windowsBuild": "26300",
+  "testLogin": "qa-bell-50d17a30",
+  "status": "passed",
+  "taskExitCode": 0,
+  "finalVmState": "Off",
+  "notificationsPackageSha256": "2cd7eca845e546eda8899bc5d4cadc8e329e303c207c7bf7be59acd184aafa24",
+  "desktopExeSha256": "37968a3847564aeee53bd7e1cc923ff59416e307b904a9ce21e4997c24906181",
+  "desktopAssemblySha256": "49eba00e751ed9e3526283052c290355caaef13ff95e1484c3ddaf0d19e725ac",
+  "delivery": {
+    "task": 3,
+    "message": "a6f131d8-c355-4d2b-b48a-253574e560ba",
+    "kind": "started",
+    "source": "tasks",
+    "minimized": true,
+    "windowsHistoryTag": "7ff79e55798fea5b",
+    "windowsHistoryGroup": "8bb6922758ad870f",
+    "windowsTitle": "Заявку взято в роботу"
+  },
+  "checks": [
+    {
+      "scope": "guest",
+      "name": "guest-session",
+      "status": "passed",
+      "detail": "Guest identity, Windows 11 and unlocked interactive Default desktop verified."
+    },
+    {
+      "scope": "shellExtensions",
+      "name": "native-extension-lifecycle",
+      "status": "passed",
+      "detail": "The same signed-in native process received two independent global triggers after grants. The second package returned its own live status. Neither package appeared in the module menu."
+    },
+    {
+      "scope": "shellExtensions",
+      "name": "task-native-toast",
+      "status": "passed",
+      "detail": "Server task 3 -> inbox a6f131d8-c355-4d2b-b48a-253574e560ba -> Windows history tag 7ff79e55798fea5b and matching localized title; Desktop minimized."
+    },
+    {
+      "scope": "shellExtensions",
+      "name": "native-center",
+      "status": "passed",
+      "detail": "Read state persisted on the server. The checked object opened from history. Losing access removed both independent triggers and the active extension settings."
+    }
+  ],
+  "screenshots": [
+    "extensions-fixture.png",
+    "extensions-toast.png",
+    "extensions-activity.png",
+    "extensions-history.png"
+  ]
+}
