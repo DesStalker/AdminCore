@@ -64,6 +64,17 @@ def verify(args):
     installed = {m["id"]: m for m in admin.call("GET", "admin/modules")}
     assert installed["tasks"]["version"] == "1.4.0"
     initial = list(installed)
+    if args.require_new:
+        assert not {"notifications", "shell-fixture"}.intersection(initial), "Use a fresh disposable module catalog"
+    def served_shell():
+        result = {}
+        for name in ("app.js", "shell-extensions.js", "app.css"):
+            response = requests.get(args.origin + "/" + name, timeout=10, allow_redirects=False)
+            response.raise_for_status()
+            result[name] = hashlib.sha256(response.content).hexdigest()
+            assert result[name] == before["web/" + name], "Server and tested distribution differ for " + name
+        return result
+    serving_before = served_shell()
     username = "qa4-web-" + secrets.token_hex(3)
     password = secrets.token_urlsafe(24)
     perms = ["tasks.view", "tasks.create", "notifications.view", "shell-fixture.view"]
@@ -122,6 +133,7 @@ def verify(args):
             def heartbeat():
                 page.get_by_role("button", name="Оновити поточний екран").click()
             expect(bell).to_have_count(0)
+            capture("web-before-extension-import.png")
             observed("Task workspace runs without Notifications or ShellFixture")
             install("notifications", "Notifications-*.acmod")
             heartbeat()
@@ -234,11 +246,15 @@ def verify(args):
             browser.close()
             observed("Independent second package loaded into identical live shell; logout stopped polling")
         after = shell_hashes(base / "local", base / "desktop-win-x64")
-        assert before == after
+        assert before == after, [name for name in before if before[name] != after.get(name)]
+        serving_after = served_shell()
+        assert serving_before == serving_after
         observed("Kernel, web distribution and native shell checksums match before/after installations")
         (evidence / "web-results.json").write_text(json.dumps({"initialModules": initial,
             "observations": observations, "assetRequests": assets, "checksumsBefore": before,
-            "checksumsAfter": after, "client": "Chromium headless", "pageErrors": errors}, ensure_ascii=False, indent=2), encoding="utf-8")
+            "checksumsAfter": after, "servedWebBefore":serving_before, "servedWebAfter":serving_after,
+            "packages":{p.name:digest(p) for p in sorted((base / "modules").glob("*.acmod"))},
+            "client": "Chromium headless", "pageErrors": errors}, ensure_ascii=False, indent=2), encoding="utf-8")
     finally:
         for module in ("notifications", "shell-fixture"):
             if module in installed:
@@ -251,4 +267,5 @@ if __name__ == "__main__":
     parser.add_argument("--origin", default="http://127.0.0.1:51833")
     parser.add_argument("--artifacts", type=Path, default=Path("artifacts/rc4"))
     parser.add_argument("--evidence", type=Path, default=Path("artifacts/rc4/evidence/web"))
+    parser.add_argument("--require-new", action="store_true", help="Require fresh installation of both extension packages")
     verify(parser.parse_args())
