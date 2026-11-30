@@ -116,6 +116,12 @@ def run(origin, out):
             expect(pop.locator(".tag")).to_have_count(0)
             expect(by_id(pop,"open",critical)).to_have_accessible_name(re.compile("Критичне"))
             expect(by_id(pop,"open",critical).locator("svg")).to_be_visible()
+            close=pop.get_by_role("button",name="Закрити панель")
+            expect(close).to_be_focused()
+            page.keyboard.press("Tab");expect(all_read).to_be_focused()
+            page.keyboard.press("Tab");expect(pop.locator(".entry").first).to_be_focused()
+            page.keyboard.press("Shift+Tab");expect(all_read).to_be_focused()
+            page.keyboard.press("Shift+Tab");expect(close).to_be_focused()
             picture("popover-light")
             passed("Unreads, source glyphs, accessible critical warning, single aligned header and history link in light theme")
 
