@@ -1,0 +1,33 @@
+PASS startup without modules
+PASS failed migration compensated database, login, journal and package folder
+PASS independently loaded probe called notes.count through IModuleBroker
+PASS broker enforced target module permission
+PASS disabled broker target unavailable
+PASS re-enabled module retained data
+PASS notes can connect to own DB with ordinary privileges
+PASS notes login denied on probe (SQLSTATE 42501)
+PASS notes login denied on admincore (SQLSTATE 42501)
+PASS notes login denied on postgres (SQLSTATE 42501)
+PASS notes login denied on template1 (SQLSTATE 42501)
+PASS probe can connect to own DB with ordinary privileges
+PASS probe login denied on notes (SQLSTATE 42501)
+PASS probe login denied on admincore (SQLSTATE 42501)
+PASS probe login denied on postgres (SQLSTATE 42501)
+PASS probe login denied on template1 (SQLSTATE 42501)
+PASS interrupted process left recoverable resources
+PASS restart recovered interrupted import and preserved both installed modules
+PASS registry, backend and Notes data survived process restart
+PASS failed upgrade preserved original version and original module data
+PASS v1 upgraded to v2 with migrated data and granular permission metadata
+PASS stale module invocation (409)
+PASS versionless v2 client asset (409)
+PASS v2 action permission (403)
+PASS v2 capability permission (403)
+PASS broker target base permission (403)
+PASS trusted actor/profile and scoped directory in module handlers
+PASS matching version served desktop asset
+PASS process death before-swap: matching code, data, journal and files recovered
+PASS process death after-swap: matching code, data, journal and files recovered
+PASS unconfirmed deletion (400)
+PASS stale deletion (409)
+PASS confirmed deletion removed only target DB, role, files and registry entry
