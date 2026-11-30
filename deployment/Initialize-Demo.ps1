@@ -14,7 +14,7 @@ $headers.Authorization="Bearer $($session.token)"
 try {
     $users=Invoke-RestMethod "$base/api/admin/users" -Headers $headers -MaximumRedirection 0
     $operatorDemo=$users | Where-Object username -EQ $Demo.UserName
-    $grants=@('notes.use','tasks.view','tasks.create','printers.view','notifications.view')
+    $grants=@('notes.use','tasks.view','tasks.create','printers.view')
     if($operatorDemo){
         if($operatorDemo.isAdmin -or !$operatorDemo.active){throw 'Expected an active ordinary demo account.'}
         $edit=@{permissions=@(($grants+$operatorDemo.permissions)|Sort-Object -Unique);revision=$operatorDemo.revision}
