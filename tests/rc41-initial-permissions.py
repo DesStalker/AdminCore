@@ -2,15 +2,33 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import module_from_spec, spec_from_file_location
+import io
+import json
 from pathlib import Path
 import secrets
 import tempfile
 import urllib.request
+from zipfile import ZipFile
 
 spec = spec_from_file_location("rc4_lab", Path(__file__).with_name("rc4-events-api.py"))
 helper = module_from_spec(spec)
 spec.loader.exec_module(helper)
 right = "notifications.view"
+
+
+def fixture(directory, permission, fail_migration=False):
+    output = io.BytesIO()
+    with ZipFile(directory/"ShellFixture-1.0.0.acmod") as source, ZipFile(output,"w") as target:
+        manifest = json.loads(source.read("manifest.json"))
+        manifest["initialPermissions"] = [permission]
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == "manifest.json":
+                data = json.dumps(manifest).encode()
+            elif entry.filename == manifest["database"] and fail_migration:
+                data = b"SELECT 1/0;"
+            target.writestr(entry, data)
+    return output.getvalue()
 
 
 def exercise(lab, new_server, new_packages, migrate):
@@ -98,6 +116,14 @@ def exercise(lab, new_server, new_packages, migrate):
     lab.install(admin,"Notifications")
     helper.check(bell("between-installs") and not bell("demo") and (not migrate or not bell("removed")),
                  "uninstall removes extensions; reinstall covers new accounts and preserves former decisions")
+    if not migrate:
+        base = "shell-fixture.view"
+        api("POST","/api/admin/modules/import",admin,fixture(new_packages,right),status=400)
+        api("POST","/api/admin/modules/import",admin,fixture(new_packages,base,fail_migration=True),status=422)
+        helper.check(base not in user("demo")["permissions"], "an invalid declaration or failed installation publishes no grant")
+        api("POST","/api/admin/modules/import",admin,fixture(new_packages,base))
+        helper.check(base in user("demo")["permissions"] and not bell("demo"),
+                     "a second independent package grants only its own declared default")
 
 
 if __name__ == "__main__":

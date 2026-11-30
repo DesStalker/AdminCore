@@ -3,6 +3,8 @@ PASS unrelated direct rights and inherited membership are preserved
 PASS new user receives only base inbox access and an empty private history
 PASS revocation survives toggle, restart and migration replay
 PASS uninstall removes extensions; reinstall covers new accounts and preserves former decisions
+PASS an invalid declaration or failed installation publishes no grant
+PASS a second independent package grants only its own declared default
 PASS absent legacy direct grants stayed absent including an actual RC.4 revocation
 PASS named administrative decisions are once-only; nonadministrator denied
 PASS unrelated direct rights and inherited membership are preserved
