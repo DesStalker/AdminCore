@@ -53,10 +53,10 @@ internal sealed class UnreadPopover : Grid, IRefreshableModuleView
         Put(header, close, 4);
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         // The host initially shows a loading placeholder. Enter the panel once its controls are mounted.
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        close.Loaded += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             if (this.IsAttachedToVisualTree() && !client.Lifetime.IsCancellationRequested) close.Focus();
-        }, DispatcherPriority.Loaded);
+        }, DispatcherPriority.Background);
         Children.Add(Rule(header));
         scroll.Content = rows;
         scroll.ScrollChanged += async (_, e) =>
