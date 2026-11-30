@@ -1,0 +1,69 @@
+{
+  "runId": "ee7c050e-25e4-4cd1-9be8-60d25a8436ae",
+  "startedUtc": "2026-11-30T19:41:04.5937802Z",
+  "finishedUtc": "2026-11-30T19:43:00.3587894Z",
+  "guest": "AdminCore QA",
+  "windowsBuild": "26300",
+  "testLogin": "qa-bell-ee7c050e",
+  "status": "passed",
+  "taskExitCode": 0,
+  "finalVmState": "Off",
+  "notificationsPackageSha256": "6172ca5bf0a8e0fadec43189b1bfab50a1e34ffb8f24c187a5d7cc8d609b6605",
+  "desktopExeSha256": "6237e0dd7269c2d419fa3b8c3712d67a84499fe17b26dd75373240be1d2b90df",
+  "desktopAssemblySha256": "0d8af50d49cb3cee9acc8fc501dc034b36321d872248a2a2045305a93b37fa4f",
+  "delivery": {
+    "task": 10,
+    "message": "9180b920-571b-4dfe-846a-7d307bf70b25",
+    "kind": "created_unassigned",
+    "source": "tasks",
+    "minimized": true,
+    "windowsHistoryTag": "4444963e68f17745",
+    "windowsHistoryGroup": "8bb6922758ad870f",
+    "windowsTitle": "Нова заявка потребує опрацювання"
+  },
+  "checks": [
+    {
+      "scope": "guest",
+      "name": "guest-session",
+      "status": "passed",
+      "detail": "Guest identity, Windows 11 and unlocked interactive Default desktop verified."
+    },
+    {
+      "scope": "unreadPopover",
+      "name": "created-unassigned-toast",
+      "status": "passed",
+      "detail": "Task 10, inbox 9180b920-571b-4dfe-846a-7d307bf70b25, matching WinRT tag 4444963e68f17745 in minimized Desktop."
+    },
+    {
+      "scope": "unreadPopover",
+      "name": "separate-read-and-open",
+      "status": "passed",
+      "detail": "The individual check read the row and kept the popover open. The separate message action navigated to the authorized ticket."
+    },
+    {
+      "scope": "unreadPopover",
+      "name": "unread-popover",
+      "status": "passed",
+      "detail": "Both themes, long-list scrolling, single read, opening a ticket, mark-all, empty state, and the read record in paginated history were verified."
+    },
+    {
+      "scope": "unreadPopover",
+      "name": "keyboard-popover",
+      "status": "passed",
+      "detail": "Opened with Enter, used Tab and Space to mark the single real event read, confirmed its UUID on the server and closed with Escape in the guest interactive session."
+    },
+    {
+      "scope": "unreadPopover",
+      "name": "profile-preferences",
+      "status": "passed",
+      "detail": "The module settings opened in the profile."
+    }
+  ],
+  "screenshots": [
+    "unread-empty.png",
+    "unread-toast.png",
+    "unread-light.png",
+    "unread-dark.png",
+    "unread-history.png"
+  ]
+}

@@ -157,7 +157,32 @@ public static class GuestDesktopProbe {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags,int dx,int dy,uint data,UIntPtr extra);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
+    public static void ActivateTitleBar(IntPtr window,int pid,int session) {
+        RequireInteractive(session);
+        RequireWindow(window,pid);
+        var old=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            RectangleNative r;
+            if (!GetWindowRect(window,out r)) throw new InvalidOperationException("Cannot locate guest title bar.");
+            var point=new Point((r.Left+r.Right)/2,r.Top+14);
+            int visiblePid;
+            GetWindowThreadProcessId(WindowFromPoint(point),out visiblePid);
+            if (visiblePid!=pid || !SetCursorPos(point.X,point.Y))
+                throw new InvalidOperationException("The guest title bar is not visible.");
+            mouse_event(2,0,0,0,UIntPtr.Zero);
+            mouse_event(4,0,0,0,UIntPtr.Zero);
+            for (int i=0;i<30;i++) {
+                GetWindowThreadProcessId(GetForegroundWindow(),out visiblePid);
+                if (visiblePid==pid) return;
+                System.Threading.Thread.Sleep(50);
+            }
+            throw new InvalidOperationException("The guest app did not regain the foreground after the Windows center.");
+        } finally { if(old!=IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
     public static Point Origin(IntPtr window,int pid) {
         RequireWindow(window,pid);
         var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));

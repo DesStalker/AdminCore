@@ -10,5 +10,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
     <ProjectReference Include="../../src/AdminCore.Desktop/AdminCore.Desktop.csproj" />
+    <ProjectReference Include="../../modules/Notifications/desktop/Notifications.Desktop.csproj" />
   </ItemGroup>
 </Project>

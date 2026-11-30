@@ -236,6 +236,10 @@ function Confirm-Profile($width,$height) {
 }
 try {
     $headers.Authorization='Bearer '+(Api Post '/api/auth/login' @{username=$admin.UserName;password=$admin.GetNetworkCredential().Password}).token
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Test-UnreadPopover.ps1')) {
+        . (Join-Path $PSScriptRoot 'Test-UnreadPopover.ps1')
+        return
+    }
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Test-Extensions.ps1')) {
         . (Join-Path $PSScriptRoot 'Test-Extensions.ps1')
         return

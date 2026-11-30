@@ -17,8 +17,13 @@ using Microsoft.Extensions.Logging;
 internal static class Program
 {
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
+        if (args is ["unread-write"])
+        {
+            UnreadWrite.Run();
+            return;
+        }
         int writes = 0, failedReads = 0, allowRead = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
 Runs the interactive AdminCore Desktop smoke test inside the prepared local Hyper-V VM.
@@ -22,6 +22,8 @@ Also exercise the installation-wide ordinary-access policy on the disposable ser
 Use this when no other tests need active ordinary-user sessions.
 .PARAMETER TestExtensions
 Run the RC.4 native extensions and genuine Windows notification delivery scenario on the disposable server.
+.PARAMETER TestUnreadPopover
+Run the RC.4.1 unread popover and unassigned ticket Windows notification scenario.
 .PARAMETER OutputDirectory
 Host directory for run-specific folders containing the guest evidence and host-summary.json.
 #>
@@ -36,6 +38,7 @@ param(
     [pscredential]$TestAdmin,
     [switch]$TestRestriction,
     [switch]$TestExtensions,
+    [switch]$TestUnreadPopover,
     [ValidateRange(15,1800)][int]$BootTimeoutSeconds = 240,
     [ValidateRange(15,3600)][int]$TestTimeoutSeconds = 180,
     [ValidateRange(15,900)][int]$TransferTimeoutSeconds = 240,
@@ -74,7 +77,7 @@ function Read-RegisteredVmId([string]$Path) {
     $id
 }
 
-function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath, [bool]$IncludeEditors, [bool]$Extensions) {
+function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath, [bool]$IncludeEditors, [string]$NotificationTest) {
     $dir = Get-Item -LiteralPath $Dist
     if (!$dir.PSIsContainer -or $dir.PSProvider.Name -ne 'FileSystem') { throw 'DesktopDist must be a published directory.' }
     $deps = Get-Content -LiteralPath (Join-Path $dir.FullName 'AdminCore.Desktop.deps.json') -Raw | ConvertFrom-Json
@@ -120,8 +123,10 @@ function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath, 
                 $file = Get-Item -LiteralPath (Join-Path $test.DirectoryName $helper)
                 $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$helper)
             }
-            if ($Extensions) {
-                $file = Get-Item -LiteralPath (Join-Path $test.DirectoryName 'Test-Extensions.ps1')
+            if ($NotificationTest) {
+                $probe = Get-Item -LiteralPath (Join-Path $test.DirectoryName 'NotificationProbe.ps1')
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$probe.FullName,$probe.Name)
+                $file = Get-Item -LiteralPath (Join-Path $test.DirectoryName $NotificationTest)
                 $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$file.Name)
             }
         }
@@ -221,7 +226,7 @@ $directWorker = {
                 $ErrorActionPreference = 'Stop'
                 if (Test-Path -LiteralPath $OutDir -PathType Container) {
                     Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
-                        ($_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -or $_.Name -cmatch '^(editor|extensions)-[a-z0-9-]+\.png$') -and
+                        ($_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -or $_.Name -cmatch '^(editor|extensions|unread)-[a-z0-9-]+\.png$') -and
                         !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
                     } | Select-Object -ExpandProperty Name
                 }
@@ -357,7 +362,7 @@ try {
         throw "Expected the registered generation-2 '$vmName' VM in state Off."
     }
     Assert-Network @(Get-VMNetworkAdapter -VM $vm)
-    if ($TestServer -or $TestAdmin -or $TestRestriction -or $TestExtensions) {
+    if ($TestServer -or $TestAdmin -or $TestRestriction -or $TestExtensions -or $TestUnreadPopover) {
         if (!$TestServer -or !$TestAdmin -or $TestAdmin.UserName -notmatch '^qa-[a-z0-9._-]+$') { throw 'Supply both a disposable TestServer and a dedicated qa- test administrator.' }
         $ifName = 'vEthernet (' + (Get-VMSwitch -Id 'c08cb7b8-9b3c-408e-8e30-5e16a3aeb444').Name + ')'
         $gateway = @(Get-NetIPAddress -InterfaceAlias $ifName -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)
@@ -381,7 +386,8 @@ try {
         $summary.checkpointId = $checkpoint.Id.ToString('D')
         Assert-Network @(Get-VMNetworkAdapter -VMSnapshot $checkpoint)
     }
-    $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip ([bool]$TestServer) $TestExtensions.IsPresent
+    $notificationTest = if ($TestUnreadPopover) { 'Test-UnreadPopover.ps1' } elseif ($TestExtensions) { 'Test-Extensions.ps1' } else { '' }
+    $summary.desktopExeSha256 = New-TestPayload $DesktopDist (Join-Path $PSScriptRoot 'guest\Test-Desktop.ps1') $zip ([bool]$TestServer) $notificationTest
     $summary.desktopAssemblySha256 = (Get-FileHash -LiteralPath (Join-Path $DesktopDist 'AdminCore.Desktop.dll') -Algorithm SHA256).Hash
     $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     $summary.payloadSha256 = $digest
@@ -422,13 +428,14 @@ try {
             if ($summary.taskExitCode -isnot [long] -or $summary.taskExitCode -ne 0 -or $report.status -cne 'passed') {
                 throw "Guest test failed: reported status=$($report.status), scheduler exit=$($summary.taskExitCode)."
             }
-            $images = if ($TestExtensions) { 'extensions-activity.png','extensions-toast.png','extensions-history.png','extensions-fixture.png' }
+            $images = if ($TestUnreadPopover) { 'unread-light.png','unread-dark.png','unread-empty.png','unread-history.png','unread-toast.png' }
+                  elseif ($TestExtensions) { 'extensions-activity.png','extensions-toast.png','extensions-history.png','extensions-fixture.png' }
                 elseif ($TestServer) { 'editor-grants.png','editor-grants-dark.png','editor-keyboard-hint.png','editor-collapsed.png','editor-expanded.png','editor-group-dark.png','editor-profile-dark.png' }
                 else { 'login-light.png','login-dark.png' }
             foreach ($imageName in $images) {
                 if ((Get-Item -LiteralPath (Join-Path $out $imageName)).Length -eq 0) { throw "Empty guest screenshot: $imageName" }
             }
-            if ($TestServer -and !$TestExtensions) {
+            if ($TestServer -and !$notificationTest) {
                 $summary.profileFrames = @(foreach ($name in 'editor-profile-990x690.png','editor-profile-750x610.png','editor-profile-dark.png') {
                     & (Join-Path $PSScriptRoot 'Test-QAProfileFrame.ps1') -Path (Join-Path $out $name)
                 })

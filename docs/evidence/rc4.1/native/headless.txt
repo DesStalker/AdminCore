@@ -1,0 +1,2 @@
+PASS Avalonia Headless: pending and failed individual/all writes retain the row, display the error, and allow a successful keyboard retry using Space.
+PASS Avalonia Headless: empty 201, failed read, failed navigation read, successful read-only retry, one POST.
