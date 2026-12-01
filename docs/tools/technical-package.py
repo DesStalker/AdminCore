@@ -22,11 +22,12 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs/prototype-2.1.md"
-OUT = ROOT / "artifacts/final/technical"
-DOC = OUT / "AdminCore-2.1.0.docx"
+VERSION = "2.1.1"
+OUT = ROOT / "artifacts/patch211/technical"
+DOC = OUT / f"AdminCore-{VERSION}.docx"
 LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 TOKENS = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))")
-FIGURE = ROOT / "docs/evidence/final/web/workspace-download.png"
+FIGURE = ROOT / "docs/evidence/v2.1.1/web/workspace-download.png"
 TOAST = ROOT / "docs/evidence/rc4.1/native/unread-toast.png"
 
 
@@ -57,13 +58,13 @@ def collect_sources():
     tracked = {ROOT / f.decode("utf-8") for f in subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files", "-z"]).split(b"\0") if f}
     final = ROOT / "docs/evidence/final"
-    pending = {SOURCE, TOAST, FIGURE, *(p for p in final.rglob("*") if p.is_file())}
+    pending = {SOURCE, TOAST, FIGURE, *(p for p in tracked if p.is_relative_to(final))}
     selected = set()
     while pending:
         path = pending.pop()
         if path in selected:
             continue
-        if path not in tracked and path != SOURCE and not path.is_relative_to(final):
+        if path not in tracked:
             raise ValueError(f"Untracked source cannot be distributed: {path}")
         selected.add(path)
         if path.suffix.lower() != ".md":
@@ -201,7 +202,7 @@ def build(document_only):
     footer = section.footer.paragraphs[0]
     footer.style = "Evidence"
     footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    footer.add_run("Версія 2.1.0   ·   ")
+    footer.add_run(f"Версія {VERSION}   ·   ")
     page_field = markup("w:fldSimple", instr="PAGE")
     page_field.append(footer.add_run("1")._r)
     footer._p.append(page_field)
@@ -245,8 +246,8 @@ def build(document_only):
                 hyperlink(p, "Текст у форматі Markdown", SOURCE.name)
                 p.add_run(" можна використовувати окремо від документа Word.")
             if is_source and section_name == "Постачання сервера та клієнтів":
-                screenshot(doc, FIGURE, (232, 76, 1070, 560), 15.9,
-                           "Рисунок 1. Робочий простір Web та видача інсталятора з контейнерного сервера.")
+                screenshot(doc, FIGURE, (241, 83, 1060, 450), 15.9,
+                           "Рисунок 1. Картка інсталятора Desktop 2.1.0 після входу звичайного користувача у Web 2.1.1.")
             if is_source and section_name == "Експерименти та межі висновків":
                 screenshot(doc, TOAST, (678, 168, 1011, 316), 9.0,
                            "Рисунок 2. Сповіщення реальної події в центрі Windows на ізольованому стенді.")
@@ -255,7 +256,7 @@ def build(document_only):
     if document_only:
         return
     paths = collect_sources()
-    archive = OUT.parent / "AdminCore-Technical-2.1.0.zip"
+    archive = OUT.parent / f"AdminCore-Technical-{VERSION}.zip"
     with ZipFile(archive, "w", compression=ZIP_DEFLATED) as pack:
         pack.write(DOC, DOC.name)
         for path in paths:
