@@ -1,0 +1,12 @@
+AdminCore 2.1.1 · OCI native Linux / systemd / PostgreSQL 16 / HTTPS via Caddy
+2026-12-01 · Server and Web source c2b4ee3cf390a028422c8389b3e215153a8a5b40.
+
+Before activation, an age-encrypted backup was copied off the VM. Decryption verified the SQL dump, module manifests and v2.1.0 server path. Previous server retained in /srv/admincore/releases/v2-1-0-76043c37.
+Active service /srv/admincore/releases/v2-1-1-c2b4ee3. External /healthz ok; /api/version 2.1.1.
+
+Both /api/distribution/desktop and /downloads/desktop returned 401 to anonymous GET and HEAD, including requests with a Range header. Six public filename/sidecar aliases returned 404. The configured Caddy site proxies to Kestrel and has no static file server.
+The real demo and operator accounts each downloaded all 46,626,162 bytes over trusted HTTPS. SHA-256 bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c, Desktop Setup 2.1.0. Authorized file HEAD returned its size; GET bytes=0-1 returned 206 and the MZ signature. Incompatible API returned 426. After each logout, repeating the tests with the same token returned 401 on both routes. Checked private, no-store on authenticated, refused and partial responses.
+
+Existing deployment smoke passed for both users, four module versions, eight served module components, API compatibility guards and fourteen published Web assets.
+Fourteen before/after fingerprints matched across accounts, group membership, access groups, settings, module installations, notes, notification preferences/categories/inbox, printer data/history, ticket data/history and assignment policy. Counts include 4 accounts, 5 tickets, 19 ticket history entries, 4 inbox messages, 4 printers and 2 notes.
+Administrative session revocation and temporary global restrictions were exercised on isolated deployments; this production verification used individual test login/logout sessions.

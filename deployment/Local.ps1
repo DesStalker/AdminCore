@@ -47,7 +47,10 @@ $env:AdminCore__CoreConnection = "Host=127.0.0.1;Port=55432;Database=admincore;U
 $env:AdminCore__ProvisionerConnection = "Host=127.0.0.1;Port=55432;Database=postgres;Username=admincore_provisioner;Password=$secret"
 $env:AdminCore__ModuleRoot = Join-Path $env:LOCALAPPDATA 'AdminCore/local/modules'
 $env:ASPNETCORE_URLS = 'http://127.0.0.1:5080'
-$hostDll = Join-Path $root 'artifacts/final/local/AdminCore.Server.dll'
+$hostDll = Join-Path $root 'artifacts/patch211/local/AdminCore.Server.dll'
+if (!$env:AdminCore__DesktopDistribution) {
+    $env:AdminCore__DesktopDistribution = Join-Path $root 'artifacts/patch211/native-server/desktop-download'
+}
 wsl -d Ubuntu -u root -- bash -c 'for i in {1..20}; do pg_isready -q -p 55432 && exit 0; sleep 0.5; done; exit 1'
 if ($Action -in 'CreateAdmin','RotateAdmin') {
     $credential = Import-Clixml (Join-Path $storage 'local-admin.xml')

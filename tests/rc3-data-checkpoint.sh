@@ -36,7 +36,7 @@ while IFS='|' read -r module db; do
         tasks) checkpoint "$db" tickets 'to_jsonb(r)'; checkpoint "$db" ticket_history 'to_jsonb(r)';;
         printers) checkpoint "$db" printers 'to_jsonb(r)'; checkpoint "$db" state_history 'to_jsonb(r)';;
     esac
-    if [[ ${2:-} == --rc41 ]]; then
+    if [[ ${2:-} == --rc41 || ${2:-} == --release-state ]]; then
         case "$module" in
             tasks) checkpoint "$db" assignment_policy 'to_jsonb(r)';;
             notifications)

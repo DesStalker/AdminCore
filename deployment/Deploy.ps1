@@ -8,7 +8,7 @@ param([Parameter(Mandatory)][string]$Target,
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot
-if (!$PublishDirectory) { $PublishDirectory=Join-Path $root 'artifacts/final/server-linux-x64' }
+if (!$PublishDirectory) { $PublishDirectory=Join-Path $root 'artifacts/patch211/native-server' }
 $publish=(Resolve-Path -LiteralPath $PublishDirectory).Path
 if (!(Test-Path -LiteralPath "$publish/AdminCore.Server.dll") -or !(Test-Path -LiteralPath "$publish/wwwroot/app.js")) {
     throw 'Expected a published AdminCore server with the web shell.'
