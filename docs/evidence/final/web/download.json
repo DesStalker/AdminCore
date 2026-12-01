@@ -1,0 +1,27 @@
+{
+  "browser": "Chromium Headless",
+  "origin": "http://127.0.0.1:51836",
+  "metadata": {
+    "available": true,
+    "version": "2.1.0",
+    "platform": "Windows x64",
+    "fileName": "AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+    "size": 46626162,
+    "sha256": "bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c"
+  },
+  "downloads": 2,
+  "moduleButtons": [
+    "Notesv1.2.1",
+    "Printer Monitoringv2.4.0",
+    "Task Managerv1.4.1"
+  ],
+  "widths": [
+    1220,
+    390
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "pageErrors": []
+}

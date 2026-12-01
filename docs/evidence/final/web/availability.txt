@@ -1,0 +1,13 @@
+Isolated Windows host process, disposable WSL PostgreSQL 18, Chromium Headless; 2026-12-01.
+Server source 76043c37c7c27e4a583dac3b60722952fa45c988
+Server assembly SHA256 3513e2a99dfe53c46b174c38615515359f2f1d4d8c38f765b61914c89353358c
+Released installer SHA256 bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c
+Command: python tests/final-desktop-download.py availability artifacts/final/local artifacts/final/AdminCore-Desktop-2.1.0-win-x64-Setup.exe artifacts/final/web-check/frozen
+Exit code 0.
+
+PASS absent installer returns 404 and a readable login fallback
+PASS mismatched checksum prevents download and login remains available
+PASS checksum, private neighboring file and staging path are not published
+PASS same-origin anonymous metadata, HEAD, SHA-256 validator and byte-range download
+PASS Chromium downloaded the complete accepted installer before login
+PASS authenticated workspace, actual download, module navigation, checksum and 390px light/dark layout
