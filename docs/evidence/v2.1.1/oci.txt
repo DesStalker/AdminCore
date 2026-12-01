@@ -1,5 +1,6 @@
 AdminCore 2.1.1 · OCI native Linux / systemd / PostgreSQL 16 / HTTPS via Caddy
 2026-12-01 · Server and Web source c2b4ee3cf390a028422c8389b3e215153a8a5b40.
+Server DLL ProductVersion 2.1.1+ca1df3c94e87e3750ddf19410365bc5ed4f997e5. That build checkout adds the Compose files and contains the same Server and Web source.
 
 Before activation, an age-encrypted backup was copied off the VM. Decryption verified the SQL dump, module manifests and v2.1.0 server path. Previous server retained in /srv/admincore/releases/v2-1-0-76043c37.
 Active service /srv/admincore/releases/v2-1-1-c2b4ee3. External /healthz ok; /api/version 2.1.1.
