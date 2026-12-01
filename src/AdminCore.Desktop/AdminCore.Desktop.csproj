@@ -8,7 +8,8 @@
     <AssemblyTitle>AdminCore</AssemblyTitle>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>2.1.8</Version>
+    <Version>2.1.0</Version>
+    <FileVersion>2.1.9.0</FileVersion>
     <ApplicationIcon>Assets/AdminCore.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
