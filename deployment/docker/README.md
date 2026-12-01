@@ -1,4 +1,4 @@
-# AdminCore 2.1.0 на Linux із Docker Compose
+# AdminCore 2.1.1 на Linux із Docker Compose
 
 Комплект містить готовий Server із Web Client для Linux x64, чотири робочі модулі та Windows-інсталятор. Серверний образ можна завантажити з локального архіву. PostgreSQL і Caddy надходять з офіційних реєстрів за незмінними SHA-256. На цільовому хості потрібні Docker Engine з Compose v2, Bash, OpenSSL і Python 3. Для резервування потрібен також age. Для окремого домену потрібні DNS та вхідні TCP-порти 80 і 443. Використовуйте приватний каталог на файловій системі Linux.
 
@@ -7,10 +7,10 @@
 1. Звірте SHA-256 архіву із `SHA256SUMS.txt` приватного випуску. Розпакуйте архів, перевірте внутрішні файли й завантажте образ.
 
    ```bash
-   tar -xzf AdminCore-Docker-2.1.0-linux-x64.tar.gz
-   cd admincore-2.1.0
+   tar -xzf AdminCore-Docker-2.1.1-linux-x64.tar.gz
+   cd admincore-2.1.1
    sha256sum -c SHA256SUMS.txt
-   docker load -i images/AdminCore-Server-2.1.0.tar
+   docker load -i images/AdminCore-Server-2.1.1.tar
    cd docker
    cp example.env .env
    ```
@@ -26,11 +26,11 @@
    ```
 
    Введіть обраний пароль двічі у прихованому запиті термінала. Команда передає його серверу через стандартний ввід. Нове ім’я адміністратора можна також створити для відновлення локального адміністративного доступу. Кожна БД отримує окрему ідентичність. PostgreSQL приймає SCRAM-з’єднання тільки у приватній мережі стека. Для ролі `postgres` дозволений локальний Unix-сокет і peer-автентифікація з облікового запису ОС `postgres` усередині контейнера БД. Застосунок працює від непривілейованого користувача `app`. Два окремі технічні логіни забезпечують доступ до ядра та контрольоване створення баз і ролей модулів.
-4. Відкрийте https://ваш-домен, увійдіть та в **Керування модулями** імпортуйте по одному чотири `.acmod` з каталогу `../modules`. На головній сторінці та сторінці входу доступний інсталятор Windows. Можна вказати адресу цього ж сервера в нативному Desktop. Кожен пакет працює із власною БД і роллю у спільному PostgreSQL 16. Дані й установлені компоненти зберігаються в томах `pgdata` і `shared`.
+4. Відкрийте https://ваш-домен, увійдіть та в **Керування модулями** імпортуйте по одному чотири `.acmod` з каталогу `../modules`. Після входу відкрийте «Мій простір» і натисніть «Завантажити Desktop». Сервер 2.1.1 постачає інсталятор Windows 2.1.0. Можна вказати адресу цього ж сервера в нативному Desktop. Кожен пакет працює із власною БД і роллю у спільному PostgreSQL 16. Дані й установлені компоненти зберігаються в томах `pgdata` і `shared`.
 
 **Наявний reverse proxy.** Замість профілю `https` увімкніть у `.env` параметри `COMPOSE_FILE=compose.yaml:compose.proxy.yaml` та `PROXY_PORT=5081`, приберіть `COMPOSE_PROFILES`. Зовнішній проксі на цьому ж хості завершує HTTPS і пересилає запити на `http://127.0.0.1:5081`. Для проксі в іншому контейнері підключіть його до Compose-мережі `<project>_frontend` і задайте upstream `api:8080`; для такого варіанта достатньо базового файлу Compose без опублікованого порту API. БД при всіх варіантах доступна лише у внутрішній мережі. Щоб перевірити стан застосунку через проксі, відкрийте `/healthz`.
 
-**Файли інсталятора.** Для серверного процесу `docker/downloads` змонтований тільки для читання. Він містить `AdminCore-Desktop-2.1.0-win-x64-Setup.exe` та файл з тим самим ім’ям і суфіксом `.sha256` із 64 шістнадцятковими символами. Після заміни узгодженої пари перезапустіть API. Каталог можна змінити через `DESKTOP_DIRECTORY`. На HTTP-адресі `/downloads/desktop` сервер видає лише перевірений інсталятор.
+**Файли інсталятора.** Для серверного процесу `docker/downloads` змонтований тільки для читання. Він містить `AdminCore-Desktop-2.1.0-win-x64-Setup.exe` та файл з тим самим ім’ям і суфіксом `.sha256` із 64 шістнадцятковими символами. Після заміни узгодженої пари перезапустіть API. Каталог можна змінити через `DESKTOP_DIRECTORY`. Маршрути `/api/distribution/desktop` (метадані) та `/downloads/desktop` (інсталятор) вимагають чинного Bearer-сеансу й заголовка `X-AdminCore-Api`. Web передає обидва заголовки автоматично. Зовнішній reverse proxy має пересилати обидва маршрути в API, дотримуватися `Cache-Control: private, no-store` й залишати каталог інсталятора поза публічним файловим сервером.
 
 ## Оновлення, резервування та відновлення
 
@@ -63,4 +63,4 @@
 | PostgreSQL | `postgres:16.16-bookworm` | `sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37` |
 | Caddy | `caddy:2.11.9-alpine` | `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` |
 
-Образ `admincore/server:2.1.0` включає прийнятий Linux publish та Web Client. Перевірка `SHA256SUMS.txt` охоплює весь архів образу та всі модульні пакети. Для відтворення на збірковому хості запуск `deployment/docker/build-image.sh <linux-publish> <source-commit>` збирає серверний образ, а `deployment/docker/build-kit.sh <artifacts-dir> <source-commit> <output.tar.gz>` укладає готові файли у комплект. [ASP.NET Core](https://mcr.microsoft.com/en-us/artifact/mar/dotnet/aspnet/about) · [PostgreSQL](https://hub.docker.com/_/postgres) · [Caddy](https://hub.docker.com/_/caddy) · [Порядок запуску в Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+Образ `admincore/server:2.1.1` включає прийнятий Linux publish та Web Client. Перевірка `SHA256SUMS.txt` охоплює весь архів образу та всі модульні пакети. Для відтворення на збірковому хості запуск `deployment/docker/build-image.sh <linux-publish> <source-commit>` збирає серверний образ, а `deployment/docker/build-kit.sh <artifacts-dir> <source-commit> <output.tar.gz>` укладає готові файли у комплект. [ASP.NET Core](https://mcr.microsoft.com/en-us/artifact/mar/dotnet/aspnet/about) · [PostgreSQL](https://hub.docker.com/_/postgres) · [Caddy](https://hub.docker.com/_/caddy) · [Порядок запуску в Compose](https://docs.docker.com/compose/how-tos/startup-order/)

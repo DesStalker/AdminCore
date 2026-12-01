@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21
 ARG REVISION
-LABEL org.opencontainers.image.title="AdminCore Server" org.opencontainers.image.version="2.1.0" org.opencontainers.image.revision=$REVISION
+LABEL org.opencontainers.image.title="AdminCore Server" org.opencontainers.image.version="2.1.1" org.opencontainers.image.revision=$REVISION
 WORKDIR /opt/admincore/server
 COPY publish/ ./
 COPY --chmod=0555 server-entry.sh /usr/local/bin/admincore

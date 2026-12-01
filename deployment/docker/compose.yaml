@@ -22,7 +22,7 @@ services:
       retries: 15
       start_period: 15s
   api:
-    image: admincore/server:2.1.0
+    image: admincore/server:2.1.1
     platform: linux/amd64
     pull_policy: never
     restart: unless-stopped

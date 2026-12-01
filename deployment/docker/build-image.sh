@@ -15,4 +15,4 @@ cp -R "$publish/wwwroot" "$ctx/publish/"
 cp "$base/"{Dockerfile,server-entry.sh,server-health.sh} "$ctx/"
 # Only the published UI and named runtime files are sent to the build engine.
 docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/DesStalker/AdminCore" \
-    --build-arg "REVISION=$2" --tag admincore/server:2.1.0 "$ctx"
+    --build-arg "REVISION=$2" --tag admincore/server:2.1.1 "$ctx"
