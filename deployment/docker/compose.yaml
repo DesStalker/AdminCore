@@ -1,0 +1,83 @@
+name: admincore
+services:
+  db:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    platform: linux/amd64
+    restart: unless-stopped
+    stop_grace_period: 90s
+    shm_size: 128mb
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_bootstrap
+      POSTGRES_INITDB_ARGS: "--auth-local=peer --auth-host=scram-sha-256"
+    secrets: [pg_bootstrap, core_password, provisioner_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/01-admincore.sh:ro
+      - ../db/setup.sql:/opt/admincore/setup.sql:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f \"$$PGDATA/.admincore-ready\" && pg_isready -q -h 127.0.0.1 -U admincore -d admincore"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 15s
+  api:
+    image: admincore/server:2.1.0
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    secrets: [core_password, provisioner_password]
+    volumes:
+      - shared:/srv/admincore/shared
+      - type: bind
+        source: ${DESKTOP_DIRECTORY:-./downloads}
+        target: /opt/admincore/desktop-download
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [database, frontend]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/admincore-health"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 15s
+  caddy:
+    profiles: [https]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      ADMINCORE_SITE: ${ADMINCORE_SITE:-localhost}
+    ports:
+      - "${HTTP_BIND:-80}:80"
+      - "${HTTPS_BIND:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [frontend]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+networks:
+  database: {internal: true}
+  frontend: {}
+volumes:
+  pgdata: {}
+  shared: {}
+  caddy_data: {}
+  caddy_config: {}
+secrets:
+  pg_bootstrap: {file: ./.secrets/pg_bootstrap}
+  core_password: {file: ./.secrets/core_password}
+  provisioner_password: {file: ./.secrets/provisioner_password}

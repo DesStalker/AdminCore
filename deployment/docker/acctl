@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Run from an unpacked kit on a Linux filesystem, as a user allowed to use Docker.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+die(){ echo "$*" >&2; exit 1; }
+dc=(docker compose)
+project=$("${dc[@]}" config --format json | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')
+[[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die 'Invalid Compose project'
+image=postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+keys=(pg_bootstrap core_password provisioner_password)
+volumes=(pgdata shared caddy_data caddy_config)
+exec 9>.acctl.lock
+flock -n 9 || die 'Another management operation is running'
+
+case "${1:-}" in
+prepare)
+    if [[ ! -d .secrets ]]; then
+        # Never invent new DB passwords for an existing installation.
+        ! docker volume inspect "${project}_pgdata" >/dev/null 2>&1 || die 'Existing PostgreSQL volume. Restore its original secrets.'
+        tmp=$(mktemp -d .secrets.new.XXXXXXXX)
+        trap 'rm -r -- "$tmp"' EXIT
+        for key in "${keys[@]}"; do
+            openssl rand -hex 32 > "$tmp/$key"
+            # Compose file-backed secrets retain host modes; the parent is 0700.
+            chmod 0444 "$tmp/$key"
+        done
+        mv -T "$tmp" .secrets
+        trap - EXIT
+    fi
+    for key in "${keys[@]}"; do grep -qxE '[0-9a-f]{64}' ".secrets/$key" || die 'Invalid or missing DB secret'; done
+    echo 'Database credentials are ready.'
+    ;;
+admin)
+    [[ $# == 2 && -t 0 ]] || die 'Usage: ./acctl admin USERNAME (interactive terminal)'
+    read -rsp 'New administrator password: ' password; echo
+    read -rsp 'Repeat administrator password: ' again; echo
+    [[ -n $password && $password == "$again" ]] || die 'Passwords differ or are empty.'
+    printf '%s\n' "$password" | "${dc[@]}" exec -T api /usr/local/bin/admincore create-admin "$2"
+    ;;
+backup)
+    [[ $# == 3 ]] || die 'Usage: ./acctl backup AGE_RECIPIENT /absolute/path/backup.tar.gz.age'
+    output=$3
+    [[ $output == /* && ! -e $output ]] || die 'Choose an unused absolute archive path'
+    for volume in pgdata shared; do docker volume inspect "${project}_$volume" >/dev/null; done
+    mounts=(); members=(secrets)
+    for volume in "${volumes[@]}"; do
+        if docker volume inspect "${project}_$volume" >/dev/null 2>&1; then
+            mounts+=(-v "${project}_$volume:/backup/$volume:ro")
+            members+=("$volume")
+        fi
+    done
+    mapfile -t running < <("${dc[@]}" --profile https ps --services --status running)
+    tmp=$(mktemp "$output.partial.XXXXXXXX")
+    cleanup() {
+        rc=$?
+        rm -f -- "$tmp"
+        if (( ${#running[@]} )); then "${dc[@]}" start "${running[@]}" || exit 1; fi
+        exit "$rc"
+    }
+    trap cleanup EXIT
+    "${dc[@]}" --profile https stop -t 90
+    # A physical cold copy requires all writers, including PostgreSQL, to be stopped.
+    for volume in "${volumes[@]}"; do
+        [[ -z $(docker ps -q --filter "volume=${project}_$volume") ]] || die "Volume $volume is still in use"
+    done
+    control=$(docker run --rm --network none --read-only -e LC_ALL=C -v "${project}_pgdata:/pg:ro" \
+        --entrypoint pg_controldata "$image" /pg)
+    grep -Eq '^Database cluster state:[[:space:]]+shut down$' <<<"$control" || die 'PostgreSQL did not confirm a clean shutdown'
+    docker run --rm --network none --read-only "${mounts[@]}" -v "$PWD/.secrets:/backup/secrets:ro" \
+        --entrypoint tar "$image" --numeric-owner -C /backup -czf - "${members[@]}" | age -r "$2" > "$tmp"
+    ln "$tmp" "$output" || die 'Archive path already taken'
+    echo "Encrypted backup saved at $output"
+    ;;
+restore)
+    [[ $# == 3 && -f $2 && -f $3 ]] || die 'Usage: ./acctl restore /absolute/path/backup.tar.gz.age /absolute/path/identity'
+    [[ ! -e .secrets ]] || die 'Restore needs a fresh kit directory without credentials'
+    for volume in "${volumes[@]}"; do
+        ! docker volume inspect "${project}_$volume" >/dev/null 2>&1 || die "Restore needs a fresh project. Volume $volume already exists."
+    done
+    # Verify the entire encrypted stream before creating target resources.
+    members=$(age -d -i "$3" "$2" | tar -tzf -)
+    for entry in pgdata/PG_VERSION pgdata/.admincore-ready pgdata/global/pg_control shared/ secrets/core_password secrets/pg_bootstrap secrets/provisioner_password; do
+        grep -Fxq "$entry" <<<"$members" || die "Missing $entry in backup"
+    done
+    mkdir -m 0700 .secrets
+    mounts=()
+    for volume in "${volumes[@]}"; do
+        docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$volume" "${project}_$volume" >/dev/null
+        mounts+=(-v "${project}_$volume:/backup/$volume")
+    done
+    age -d -i "$3" "$2" | docker run --rm -i --network none --read-only "${mounts[@]}" -v "$PWD/.secrets:/backup/secrets" \
+        --entrypoint bash "$image" -ec 'tar --numeric-owner -C /backup -xzpf -; chown -R "$1:$2" /backup/secrets; chmod 0700 /backup/secrets' -- "$(id -u)" "$(id -g)"
+    docker run --rm --network none --read-only -v "${project}_pgdata:/pg:ro" --entrypoint sh "$image" -ec 'test "$(cat /pg/PG_VERSION)" = 16'
+    echo 'Restored PostgreSQL 16, module files, DB credentials and any captured Caddy state to the new project.'
+    ;;
+*) die 'Usage: ./acctl prepare | admin USERNAME | backup RECIPIENT ARCHIVE | restore ARCHIVE IDENTITY' ;;
+esac
