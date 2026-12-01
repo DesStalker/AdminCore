@@ -1,0 +1,69 @@
+{
+  "server": "2.1.1 · native Linux x64 in WSL Ubuntu, disposable PostgreSQL cluster",
+  "browser": "Chromium 149.0.7827.55 (headless)",
+  "desktop": {
+    "available": true,
+    "version": "2.1.0",
+    "platform": "Windows x64",
+    "fileName": "AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+    "size": 46626162,
+    "sha256": "bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c"
+  },
+  "ui": [
+    {
+      "username": "demo",
+      "admin": false,
+      "permissions": [],
+      "browserDownload": "AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "sha256": "bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c",
+      "size": 46626162,
+      "bearerHeader": true,
+      "apiVersion": 2,
+      "urlQuery": false,
+      "anonymousMetadataRequests": 0,
+      "loggedOutRequestsRejected": 8,
+      "pageErrors": []
+    },
+    {
+      "username": "operator",
+      "admin": true,
+      "permissions": [],
+      "browserDownload": "AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "sha256": "bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c",
+      "size": 46626162,
+      "bearerHeader": true,
+      "apiVersion": 2,
+      "urlQuery": false,
+      "anonymousMetadataRequests": 0,
+      "loggedOutRequestsRejected": 8,
+      "pageErrors": []
+    }
+  ],
+  "api": {
+    "deniedRequestsPerCase": {
+      "anonymous": 8,
+      "anonymousWithApiVersion": 8,
+      "authenticatedWithoutVersion": 8,
+      "incompatibleVersion": 8,
+      "restrictedOrdinaryUser": 8,
+      "loggedOut": 8,
+      "revokedByPasswordReset": 8,
+      "deactivated": 8
+    },
+    "alternativePublicPaths404": [
+      "/AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "/downloads/AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "/desktop-download/AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "/wwwroot/AdminCore-Desktop-2.1.0-win-x64-Setup.exe",
+      "/desktop-download/AdminCore-Desktop-2.1.0-win-x64-Setup.exe.sha256",
+      "/downloads/private-staging-marker.txt"
+    ],
+    "authenticatedHeadAndRange": [
+      "demo",
+      "operator"
+    ],
+    "restrictedOperatorAllowed": true
+  },
+  "missingAndMismatchedSetup": "available=false, 404 for authenticated users, 401 without login",
+  "browserIntegrityFailure": "An explicitly substituted invalid response was rejected before saving"
+}
