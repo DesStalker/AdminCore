@@ -1,0 +1,62 @@
+{
+  "run": "9176d111-be09-488e-92da-d25e2379507e",
+  "guest": "AC-QA-W11",
+  "windowsBuild": "26300",
+  "status": "passed",
+  "taskExitCode": 0,
+  "finalVmState": "Off",
+  "startedUtc": "2026-12-01T09:43:42.800214Z",
+  "finishedUtc": "2026-12-01T09:47:15.4415714Z",
+  "installer": {
+    "setupSha256": "bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c",
+    "priorFixture": "2.0.99 (accepted RC.4.1 portable payload)",
+    "elevated": false,
+    "authenticated": true,
+    "applicationFileVersion": "2.1.9.0",
+    "previousApplicationFileVersion": "2.1.8.0"
+  },
+  "exeSha256": "689AF61F77565BF40748302A68FE0FC5199C21F41BC824E717C0B0D95F4837BA",
+  "assemblySha256": "D3DB586E4021355DB7CD3F6DC272678D7C20E8996792E9774CD276AB80E00C46",
+  "transport": "Guest loopback HTTP -> Hyper-V Default Switch scoped relay -> localhost:51836 on the Windows host -> Linux Docker Compose API.",
+  "checks": [
+    {
+      "scope": "guest",
+      "name": "guest-session",
+      "status": "passed",
+      "detail": "Guest identity, Windows 11 and unlocked interactive Default desktop verified."
+    },
+    {
+      "scope": "installer",
+      "name": "per-user-install",
+      "status": "passed",
+      "detail": "A limited token installed the final standalone binaries, registered one per-user app and launched the Start menu shortcut with the chosen server; desktop shortcut opt-out honored."
+    },
+    {
+      "scope": "installer",
+      "name": "in-place-upgrade",
+      "status": "passed",
+      "detail": "The earlier QA fixture was upgraded under the same AppId and directory; final binary digest matched, selected server and real app theme remained byte-identical."
+    },
+    {
+      "scope": "installer",
+      "name": "desktop-shortcut",
+      "status": "passed",
+      "detail": "Opt-in desktop shortcut launched the updated installed executable with the retained server."
+    },
+    {
+      "scope": "installer",
+      "name": "compose-login",
+      "status": "passed",
+      "detail": "Authenticated via the guest loopback relay into the real isolated deployment, which returned the Task Manager module to the installed native Desktop."
+    },
+    {
+      "scope": "installer",
+      "name": "uninstall",
+      "status": "passed",
+      "detail": "Standard registered uninstaller removed the executable, per-user program entry and both shortcuts; existing profile was preserved."
+    }
+  ],
+  "screenshots": [
+    "setup-workspace.png"
+  ]
+}
