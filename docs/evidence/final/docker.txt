@@ -1,0 +1,49 @@
+AdminCore v2.1.0 — Linux x64 / Docker acceptance, 2026-12-01
+
+Docker Engine 29.1.3, Compose 2.40.3, Ubuntu 26.04.1 LTS in WSL2.
+Runtime inspection: Microsoft.AspNetCore.App 10.0.15, PostgreSQL 16.16, Caddy v2.11.9.
+Kit filename: AdminCore-Docker-2.1.0-linux-x64.tar.gz
+Kit length: 144185646 bytes
+Kit SHA256: 66d25471d1d59086997d15c78d761f1bd45c5ad0c3803379c978392186a7ffc5
+Server image: admincore/server:2.1.0
+Image ID reported by this Engine: sha256:611cc26a71bc8f589803e16a86c2983f2cf384c65fee3b1fa97850f9b2f31af4
+Server/Web publish revision: 76043c37c7c27e4a583dac3b60722952fa45c988
+The committed deployment/docker/Dockerfile and compose.yaml pin the official base image digests.
+
+PASS Extracted the kit into an empty Linux directory. All 15 files in its SHA256SUMS verified.
+PASS Loaded images/AdminCore-Server-2.1.0.tar with docker load. Created a new Compose project, credentials and empty volumes. All three service healthchecks passed.
+PASS OS user app (1654) for the API, read-only root filesystem, no capabilities or privileged mode. PostgreSQL had no host port bindings. Host-proxy test port was bound to loopback.
+PASS Local admin created by the container command through stdin. Logged in; admin module catalog was empty.
+PASS Imported Notes 1.2.1, Tasks 1.4.1, Printers 2.4.0 and Notifications 1.0.1. Checked kit modules against uploaded bytes and all four available responses. Notes created ID 1 with exact text "Compose v2.1.0 recovery check".
+PASS The four DB module roles connected to their own databases via SCRAM. PostgreSQL refused the 24 other connections (three foreign module DBs plus core, postgres and template1 for each role). Neither core nor provisioner was a superuser.
+PASS Caddy served health and the complete installer over TLS for localhost. The probe validated the certificate against the guest lab CA without installing that CA in the host trust store. HTTPS installer SHA256 bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c.
+PASS Forced replacement of the API, PostgreSQL and Caddy containers. The API container ID changed. Login, enabled modules, note contents, installer metadata, database identities and role restrictions persisted.
+PASS age-encrypted physical backup after verified PostgreSQL shutdown. The former services resumed. Backup SHA256 dac449aab3abb212033df6783ff954a54eb74baa123aad3a548fe918aa6c6415.
+PASS Restored into a second fresh project (new directory, credentials mount, four distinct named volumes). Verified TLS with the original test CA, all module IDs, actual note and login over HTTP, four owned connections and 24 rejected connections again; HTTPS download matched the same installer SHA256.
+PASS The read-only tests/docker-state.sh output was byte-identical before replacement, after replacement, and after restore in the new project. The 15-line output SHA256 was fc1aa964dbf5a66fa60c59f3ef5f47e26fa71eb67eec2afcb76011239e8a82ca.
+
+Commands for reproduction (Linux; use a fresh private directory and the test environment's own age identity).
+From the extracted admincore-2.1.0 folder:
+  sha256sum -c SHA256SUMS.txt
+  docker load -i images/AdminCore-Server-2.1.0.tar
+  cd docker
+  cp example.env .env
+  # Set COMPOSE_PROJECT_NAME=ac210kit, COMPOSE_PROFILES=https, ADMINCORE_SITE=localhost,
+  # COMPOSE_FILE=compose.yaml:compose.proxy.yaml, PROXY_PORT=51837,
+  # HTTP_BIND=127.0.0.1:18081 and HTTPS_BIND=127.0.0.1:18444 in .env.
+  ./acctl prepare
+  docker compose up -d --wait
+  ./acctl admin qaoperator
+  # Use the authenticated module manager to import the four files in ../modules, then create the test note.
+  bash "$REPO/tests/docker-state.sh" > "$PRIVATE/before.tsv"
+  docker compose up -d --force-recreate --wait
+  bash "$REPO/tests/docker-state.sh" > "$PRIVATE/recreated.tsv"
+  cmp "$PRIVATE/before.tsv" "$PRIVATE/recreated.tsv"
+  age-keygen -o "$PRIVATE/qa-identity.agekey"
+  ./acctl backup "$(age-keygen -y "$PRIVATE/qa-identity.agekey")" "$PRIVATE/qa-cold.tar.gz.age"
+From a second freshly extracted kit's docker directory, use COMPOSE_PROJECT_NAME=ac210restore and different unused loopback ports:
+  ./acctl restore "$PRIVATE/qa-cold.tar.gz.age" "$PRIVATE/qa-identity.agekey"
+  docker compose up -d --wait
+  bash "$REPO/tests/docker-state.sh" > "$PRIVATE/restored.tsv"
+  cmp "$PRIVATE/before.tsv" "$PRIVATE/restored.tsv"
+REPO is the source checkout for the optional diagnostic; PRIVATE is an existing mode-0700 directory. The deployed kit requires neither a checkout nor a compiler.
