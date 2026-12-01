@@ -255,7 +255,6 @@ class AdminCoreShell extends HTMLElement {
                 "</button></form></section></div></main>";
         this.querySelector(".login>header").append(this.themeButton());
         this.querySelector(".login-host span").textContent = location.host;
-        this.querySelector(".login-fields").append(desktopDownload(true));
         const form = this.querySelector("form"), feedback = form.querySelector(".feedback"), submit = form.querySelector("button");
         feedback.textContent = reason;
         form.onsubmit = async (e) => {
@@ -331,7 +330,8 @@ class AdminCoreShell extends HTMLElement {
             link.append(element("small", "v" + module.version));
             section.append(link);
         }
-        overview.append(server, section, desktopDownload());
+        this.moduleLifetime = new AbortController();
+        overview.append(server, section, desktopDownload(this.request.bind(this), this.moduleLifetime.signal));
         body.append(overview);
     }
     drawer(open) {

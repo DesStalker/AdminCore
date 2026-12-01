@@ -1,42 +1,64 @@
-import {element, icon} from "./ui.js";
+import {action, element, icon, message, type Requester} from "./ui.js";
 
-type Distribution = {available: boolean; version: string; platform: string; sha256: string | null};
+interface Distribution {
+  available: boolean;
+  version: string;
+  platform: string;
+  fileName: string;
+  size: number | null;
+  sha256: string | null;
+}
 
-export function desktopDownload(compact = false) {
-  const host = element("div", "", compact ? "login-download" : "desktop-download surface");
+export function desktopDownload(request: Requester, signal: AbortSignal) {
+  const host = element("div", "", "desktop-download surface");
+  const glyph = element("span", "", "tile-icon");
+  glyph.innerHTML = icon("desktop", 21);
   const status = element("small", "Перевіряємо доступність інсталятора…");
   status.setAttribute("role", "status");
   const content = element("div", "", "download-copy");
-  if (compact) host.append(status);
-  else {
-    const glyph = element("span", "", "tile-icon");
-    glyph.innerHTML = icon("desktop", 21);
-    content.append(element("h2", "AdminCore Desktop"),
-      element("p", "Нативний клієнт для роботи з модулями цього сервера."), status);
-    host.append(glyph, content);
-  }
+  content.append(element("h2", "AdminCore Desktop"),
+    element("p", "Нативний клієнт для роботи з модулями цього сервера."), status);
+  host.append(glyph, content);
 
   async function load() {
     try {
-      const response = await fetch("/api/distribution/desktop", {cache: "no-store", redirect: "error"});
-      if (!response.ok) throw new Error();
-      const info: Distribution = await response.json();
-      if (!info.available || !info.sha256) throw new Error();
-      const link = element("a", "", compact ? "download-link" : "button primary");
-      link.href = "/downloads/desktop";
-      link.download = "";
-      link.innerHTML = icon("download", compact ? 15 : 17);
-      link.append(compact ? "Завантажити Desktop для Windows" : "Завантажити Desktop");
-      if (compact) host.replaceChildren(link);
-      else {
-        status.textContent = info.platform + " · v" + info.version;
-        const details = element("details", "", "download-hash");
-        details.append(element("summary", "SHA-256"), element("code", info.sha256));
-        content.append(details);
-        host.append(link);
+      const info: Distribution = await (await request("/api/distribution/desktop", {signal})).json();
+      if (signal.aborted) return;
+      if (!info.available || !info.sha256) {
+        status.textContent = "Інсталятор Desktop тимчасово недоступний.";
+        return;
       }
-    } catch {
-      status.textContent = "Інсталятор Desktop тимчасово недоступний.";
+      const label = info.platform + " · v" + info.version;
+      status.textContent = label;
+      const details = element("details", "", "download-hash");
+      details.append(element("summary", "SHA-256"), element("code", info.sha256));
+      content.append(details);
+      const button = action("Завантажити Desktop", "button primary", async () => {
+        button.disabled = true;
+        status.textContent = "Завантажуємо інсталятор…";
+        try {
+          const bytes = await (await request("/downloads/desktop", {signal})).arrayBuffer();
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          const sha256 = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+          if (bytes.byteLength !== info.size || sha256 !== info.sha256)
+            throw new Error("Контрольна сума або розмір інсталятора не збігається. Оновіть сторінку та спробуйте ще раз.");
+          if (signal.aborted) return;
+          const url = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = info.fileName;
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+          status.textContent = label;
+        } catch (error) {
+          if (!signal.aborted) status.textContent = message(error);
+        } finally {
+          button.disabled = false;
+        }
+      }, "download");
+      host.append(button);
+    } catch (error) {
+      if (!signal.aborted) status.textContent = message(error);
     }
   }
   void load();

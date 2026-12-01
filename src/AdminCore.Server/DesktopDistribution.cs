@@ -5,8 +5,9 @@ namespace AdminCore.Server;
 
 internal static class DesktopDistribution
 {
-    public static void Map(WebApplication app, string version)
+    public static void Map(WebApplication app)
     {
+        const string version = "2.1.0"; // Version of the distributed installer, independent of the server.
         const string platform = "Windows x64";
         var directory = app.Configuration["AdminCore:DesktopDistribution"] ?? Path.Combine(AppContext.BaseDirectory, "desktop-download");
         var fileName = $"AdminCore-Desktop-{version}-win-x64-Setup.exe";
@@ -36,15 +37,13 @@ internal static class DesktopDistribution
             app.Logger.LogWarning("Desktop installer is unavailable ({Reason}).", error.GetType().Name);
         }
 
-        app.MapGet("/api/distribution/desktop", () => Results.Ok(new {
+        var distribution = app.MapGroup("").WithMetadata(new Access(false));
+        distribution.MapMethods("/api/distribution/desktop", ["GET", "HEAD"], () => Results.Ok(new {
             available = installer is not null, version, platform, fileName, size = installer?.LongLength, sha256
         }));
-        app.MapMethods("/downloads/desktop", ["GET", "HEAD"], (HttpContext http) =>
-        {
-            http.Response.Headers.CacheControl = "no-cache";
-            return installer is null ? Results.NotFound() : Results.File(installer, "application/octet-stream",
-                fileDownloadName: fileName, enableRangeProcessing: true, entityTag: new EntityTagHeaderValue($"\"{sha256}\""));
-        });
+        distribution.MapMethods("/downloads/desktop", ["GET", "HEAD"], () =>
+            installer is null ? Results.NotFound() : Results.File(installer, "application/octet-stream",
+                fileDownloadName: fileName, enableRangeProcessing: true, entityTag: new EntityTagHeaderValue($"\"{sha256}\"")));
     }
 
     private static FileStream Open(string path, int limit)

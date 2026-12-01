@@ -5,6 +5,7 @@ using AdminCore.Contracts;
 using AdminCore.Server;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Npgsql;
 
@@ -78,7 +79,9 @@ if (Directory.Exists(www))
 {
     var files = new PhysicalFileProvider(www);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    var webTypes = new FileExtensionContentTypeProvider();
+    webTypes.Mappings.Remove(".exe");
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files, ContentTypeProvider = webTypes });
 }
 app.UseRouting();
 app.UseRateLimiter();
@@ -86,6 +89,7 @@ app.Use(async (context, next) =>
 {
     var access = context.GetEndpoint()?.Metadata.GetMetadata<Access>();
     if (access is null) { await next(context); return; }
+    context.Response.Headers.CacheControl = "private, no-store";
     var header = context.Request.Headers.Authorization.ToString();
     var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..] : "";
     var account = await accounts.ResolveAsync(token, context.RequestAborted);
@@ -108,7 +112,7 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
     minApiVersion = 1, version = releaseVersion });
-DesktopDistribution.Map(app, releaseVersion);
+DesktopDistribution.Map(app);
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();

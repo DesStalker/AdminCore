@@ -1339,9 +1339,6 @@ label.theme-option {
 .download-hash summary { cursor: pointer; }
 .download-hash[open] { display: block; margin: 6px 0 0; }
 .download-hash code { display: block; overflow-wrap: anywhere; margin-top: 4px; }
-.login-download { margin-top: 16px; }
-.download-link { font-size: 13px; color: var(--ac-accent); text-underline-offset: 3px; }
-.download-link:not(:hover) { text-decoration: none; }
 @media (max-width: 600px) {
   .desktop-download { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .desktop-download .button { grid-column: 2; justify-self: start; }
