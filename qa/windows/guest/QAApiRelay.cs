@@ -9,16 +9,19 @@ using System.Threading.Tasks;
 // socket to the disposable installation on the Hyper-V Default Switch for the duration of a run.
 public sealed class QaApiRelay : IDisposable
 {
-    private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+    private readonly TcpListener listener;
     private readonly IPEndPoint destination;
     private readonly HashSet<TcpClient> clients = new HashSet<TcpClient>();
     private bool closing;
     public string Origin { get; private set; }
 
-    public QaApiRelay(string host, int port) {
-        destination = new IPEndPoint(IPAddress.Parse(host), port);
+    public QaApiRelay(string host, int port) : this(IPAddress.Loopback, IPAddress.Parse(host), port) {}
+
+    public QaApiRelay(IPAddress localAddress, IPAddress remoteAddress, int remotePort) {
+        listener = new TcpListener(localAddress, 0);
+        destination = new IPEndPoint(remoteAddress, remotePort);
         listener.Start();
-        Origin = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
+        Origin = "http://" + localAddress + ":" + ((IPEndPoint)listener.LocalEndpoint).Port;
         Accept();
     }
     private async void Accept() {

@@ -39,6 +39,8 @@ param(
     [switch]$TestRestriction,
     [switch]$TestExtensions,
     [switch]$TestUnreadPopover,
+    [string]$SetupFile,
+    [string]$PreviousSetupFile,
     [ValidateRange(15,1800)][int]$BootTimeoutSeconds = 240,
     [ValidateRange(15,3600)][int]$TestTimeoutSeconds = 180,
     [ValidateRange(15,900)][int]$TransferTimeoutSeconds = 240,
@@ -118,7 +120,18 @@ function New-TestPayload([string]$Dist, [string]$GuestScript, [string]$ZipPath, 
         $test = Get-Item -LiteralPath $GuestScript
         if ($test.PSIsContainer -or ($test.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid guest test script.' }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$test.FullName,'Test-Desktop.ps1')
-        if ($IncludeEditors) {
+        if ($SetupFile) {
+            foreach ($pair in @(
+                @{Source=$SetupFile; Name='setup.exe'},
+                @{Source=$PreviousSetupFile; Name='previous.exe'},
+                @{Source=(Join-Path $test.DirectoryName 'Test-Installer.ps1'); Name='Test-Installer.ps1'},
+                @{Source=(Join-Path $test.DirectoryName 'QAApiRelay.cs'); Name='QAApiRelay.cs'}
+            )){
+                $file=Get-Item -LiteralPath $pair.Source
+                if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid installer payload.'}
+                $null=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$pair.Name)
+            }
+        } elseif ($IncludeEditors) {
             foreach ($helper in 'Test-AdminEditors.ps1','QAApiRelay.cs') {
                 $file = Get-Item -LiteralPath (Join-Path $test.DirectoryName $helper)
                 $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$helper)
@@ -226,7 +239,7 @@ $directWorker = {
                 $ErrorActionPreference = 'Stop'
                 if (Test-Path -LiteralPath $OutDir -PathType Container) {
                     Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
-                        ($_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -or $_.Name -cmatch '^(editor|extensions|unread)-[a-z0-9-]+\.png$') -and
+                        ($_.Name -in 'result.json','result.json.tmp','smoke.log','login-light.png','login-dark.png' -or $_.Name -cmatch '^(editor|extensions|unread|setup)-[a-z0-9-]+\.png$') -and
                         !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
                     } | Select-Object -ExpandProperty Name
                 }
@@ -372,6 +385,9 @@ try {
         }
         if (!$PSBoundParameters.ContainsKey('TestTimeoutSeconds')) { $TestTimeoutSeconds = 540 }
     }
+    if ([bool]$SetupFile -ne [bool]$PreviousSetupFile -or ($SetupFile -and ($TestExtensions -or $TestRestriction -or $TestUnreadPopover))){
+        throw 'Pass both SetupFile and PreviousSetupFile for an isolated installer scenario.'
+    }
     $checkpoint = $null
     if ($RestoreReady) {
         $found = @(Get-VMSnapshot -VM $vm -Name 'QA Ready')
@@ -428,14 +444,15 @@ try {
             if ($summary.taskExitCode -isnot [long] -or $summary.taskExitCode -ne 0 -or $report.status -cne 'passed') {
                 throw "Guest test failed: reported status=$($report.status), scheduler exit=$($summary.taskExitCode)."
             }
-            $images = if ($TestUnreadPopover) { 'unread-light.png','unread-dark.png','unread-empty.png','unread-history.png','unread-toast.png' }
+            $images = if ($SetupFile) { if ($TestServer) { 'setup-login.png','setup-workspace.png' } else { 'setup-login.png' } }
+                  elseif ($TestUnreadPopover) { 'unread-light.png','unread-dark.png','unread-empty.png','unread-history.png','unread-toast.png' }
                   elseif ($TestExtensions) { 'extensions-activity.png','extensions-toast.png','extensions-history.png','extensions-fixture.png' }
                 elseif ($TestServer) { 'editor-grants.png','editor-grants-dark.png','editor-keyboard-hint.png','editor-collapsed.png','editor-expanded.png','editor-group-dark.png','editor-profile-dark.png' }
                 else { 'login-light.png','login-dark.png' }
             foreach ($imageName in $images) {
                 if ((Get-Item -LiteralPath (Join-Path $out $imageName)).Length -eq 0) { throw "Empty guest screenshot: $imageName" }
             }
-            if ($TestServer -and !$notificationTest) {
+            if ($TestServer -and !$notificationTest -and !$SetupFile) {
                 $summary.profileFrames = @(foreach ($name in 'editor-profile-990x690.png','editor-profile-750x610.png','editor-profile-dark.png') {
                     & (Join-Path $PSScriptRoot 'Test-QAProfileFrame.ps1') -Path (Join-Path $out $name)
                 })

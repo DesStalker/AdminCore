@@ -150,3 +150,20 @@ $qaGateway = (Get-NetIPAddress -InterfaceAlias $qaInterface -AddressFamily IPv4 
 | Web Client | Playwright Headless, наприклад `tests/web-smoke.py`, із тестовими даними |
 | Логіка та компонування компонентів Desktop | Avalonia Headless, коли перевірка не потребує нативної поверхні Windows |
 | Реальне вікно, Windows UI Automation, системний курсор гостя, знімок вікна | AdminCore QA |
+
+## Перевірка постачання Windows 2.1.0
+
+`Invoke-InstallerQA.ps1` запускає реальний Inno Setup у розблокованому сеансі `qa-runner` з обмеженим токеном та фіксує реєстрацію HKCU, обидва типи ярликів, запуск установленого EXE, оновлення й штатне видалення. Для повторення сценарію оновлення підготуйте тестовий інсталятор 2.0.99 із прийнятим portable RC.4.1 і тим самим AppId. Цей файл є тестовою передумовою й до випуску не входить. У PowerShell 7
+
+```powershell
+./deployment/windows/Build-Setup.ps1 -DesktopDist artifacts/rc4.1/desktop-win-x64 -Version 2.0.99 -OutputDirectory artifacts/final/qa/previous
+```
+
+Для наскрізної перевірки потрібні окрема інсталяція Compose з установленим Task Manager, API на loopback хоста та синтетичний адміністратор `qa-…`. Команда нижче виконується у Windows PowerShell 5.1 на хості. Обидва мережеві параметри можна опустити для перевірки інсталятора без сервера.
+
+```powershell
+$qa = Import-Clixml "$env:ProgramData/AdminCore-QA/rc33-api.credential.xml"
+./qa/windows/Invoke-InstallerQA.ps1 -DesktopDist artifacts/final/desktop-win-x64 -SetupFile artifacts/final/AdminCore-Desktop-2.1.0-win-x64-Setup.exe -PreviousSetupFile artifacts/final/qa/previous/AdminCore-Desktop-2.0.99-win-x64-Setup.exe -LocalApiPort 51836 -TestAdmin $qa
+```
+
+На час перевірки зі справжнім сервером контролер піднімає тимчасовий TCP relay і правило брандмауера лише на внутрішньому Hyper-V Default Switch. Гостьовий клієнт звертається до свого loopback. Після завершення контролер закриває relay, прибирає правило та штатно вимикає VM.

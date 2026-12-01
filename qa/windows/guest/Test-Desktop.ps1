@@ -411,7 +411,10 @@ public static class GuestDesktopProbe {
 
     Assert-Session
     Record-Check 'guest-session' 'passed' 'Guest identity, Windows 11 and unlocked interactive Default desktop verified.'
-    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'test-server.txt')) {
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Test-Installer.ps1')) {
+        $scope = 'installer'
+        & (Join-Path $PSScriptRoot 'Test-Installer.ps1')
+    } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'test-server.txt')) {
         $scope = 'adminEditors'
         & (Join-Path $PSScriptRoot 'Test-AdminEditors.ps1') -RunId $RunId -Executable $exe -OutputDirectory $output
     } else {
