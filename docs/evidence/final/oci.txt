@@ -1,0 +1,13 @@
+Production OCI, Linux x64, native systemd service and existing PostgreSQL 16.
+2026-12-01. Accepted baseline c37a09f96105572f88355df955e4a60c64eb6061.
+Linux server and Web source 76043c37c7c27e4a583dac3b60722952fa45c988.
+Encrypted pre-update backup stored off-host; decrypted archive verified (13 COPY sections, installed module manifests, RC.4.1 release path).
+{"status":"ok"}
+Enabled module versions: notes 1.2.1, printers 2.4.0, tasks 1.4.1, notifications 1.0.1
+PASS health, both accounts, authorized demo bell and unread feed, package digests/metadata, eight module components, contract guards and 14 published Web assets.
+PASS 14 working data fingerprints plus all account fields, before backup and after upgrade.
+PASS anonymous HTTPS stable installer size 46626162 SHA256 bc3ff917bda1275ee0a9d9e5faeb5f7354ed7e1a130c435657cb23d38ae2551c
+/srv/admincore/releases/v2-1-0-76043c37
+active
+Unchanged working data: 4 accounts, 1 access group, 5 tickets, 19 ticket history entries, 4 printers, 2 notes, 4 inbox messages.
+Windows operator shortcut verified against stable portable publish 554f82b23793945cf4e8210bcde49e1751a6ecb7. The physical desktop was not used during GUI testing.

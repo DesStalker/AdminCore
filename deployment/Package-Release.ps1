@@ -52,6 +52,6 @@ try {
         '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath "$output/$name").Hash.ToLowerInvariant(),$name
     }
     [IO.File]::WriteAllText("$output/SHA256SUMS.txt",(($sums -join [char]10)+[char]10),[Text.UTF8Encoding]::new($false))
-    Write-Output "Packaged $($names.Count) archives and SHA256SUMS.txt from $commit in $output"
+    Write-Output "Packaged $($names.Count) distribution files and SHA256SUMS.txt from $commit in $output"
 } finally {Pop-Location}
 
