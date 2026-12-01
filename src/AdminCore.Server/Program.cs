@@ -44,6 +44,7 @@ builder.Services.AddRateLimiter(options =>
         _ => new SlidingWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), SegmentsPerWindow = 6 }));
 });
 var app = builder.Build();
+var releaseVersion = typeof(DesktopDistribution).Assembly.GetName().Version!.ToString(3);
 app.UseForwardedHeaders();
 app.Use(async (context, next) =>
 {
@@ -106,7 +107,8 @@ app.MapGet("/healthz", async (CancellationToken ct) =>
     return Results.Ok(new { status = "ok" });
 });
 app.MapGet("/api/version", (HttpRequest r) => new { apiVersion = r.Headers["X-AdminCore-Api"] == "1" ? 1 : 2,
-    minApiVersion = 1, version = "2.1.8" });
+    minApiVersion = 1, version = releaseVersion });
+DesktopDistribution.Map(app, releaseVersion);
 app.MapPost("/api/auth/login", async (Login input, HttpRequest r, CancellationToken ct) =>
 {
     var requested = r.Headers["X-AdminCore-Api"].ToString();
@@ -147,7 +149,7 @@ user.MapGet("/modules", Catalog);
 Account SessionProfile(HttpContext h) => Current(h) with { Permissions=Current(h).EffectivePermissions };
 user.MapGet("/profile", SessionProfile);
 user.MapGet("/heartbeat", (HttpContext h) => new { apiVersion = h.Request.Headers["X-AdminCore-Api"] == "2" ? 2 : 1,
-    serverVersion = "2.1.8", profile = SessionProfile(h), modules = Catalog(h) });
+    serverVersion = releaseVersion, profile = SessionProfile(h), modules = Catalog(h) });
 user.MapGet("/modules/{id}/assets/{kind}", async (string id, string kind, HttpContext h, CancellationToken ct) =>
 {
     var desktopContract = h.Request.Headers["X-AdminCore-Desktop-Contract"].ToString() switch { "5" => 5, "4" => 4, "3" => 3, "2" => 2, _ => 1 };

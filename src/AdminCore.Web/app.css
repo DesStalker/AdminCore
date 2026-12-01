@@ -1281,3 +1281,68 @@ label.theme-option {
 }
 .extension-preference { padding: clamp(14px, 2vw, 24px); }
 .extension-preference > h2 { margin-bottom: 14px; }
+
+.workspace-home {
+  max-width: 800px;
+  display: grid;
+  gap: 17px;
+}
+.home-server, .download-link {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.home-server, .download-copy p, .home-modules p {
+  color: var(--ac-muted);
+  font-size: 13px;
+  margin: 0;
+}
+.workspace-home h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.home-modules {
+  padding: 17px 19px 6px;
+}
+.home-modules h2 { margin-bottom: 10px; }
+.home-modules p { margin-bottom: 12px; }
+.home-module {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 4px;
+  color: var(--ac-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ac-border);
+}
+.home-module svg { color: var(--ac-accent); }
+.home-module small { margin-left: auto; }
+.home-module:hover { background: var(--ac-wash); }
+.desktop-download {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 17px 19px;
+}
+.download-copy { flex: 1; min-width: 0; }
+.download-copy p { margin: 4px 0; }
+.desktop-download .button { align-self: center; text-decoration: none; }
+.download-hash { display: inline-block; margin-left: 12px; font-size: 11px; color: var(--ac-muted); }
+.download-hash summary { cursor: pointer; }
+.download-hash[open] { display: block; margin: 6px 0 0; }
+.download-hash code { display: block; overflow-wrap: anywhere; margin-top: 4px; }
+.login-download { margin-top: 16px; }
+.download-link { font-size: 13px; color: var(--ac-accent); text-underline-offset: 3px; }
+.download-link:not(:hover) { text-decoration: none; }
+@media (max-width: 600px) {
+  .desktop-download { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .desktop-download .button { grid-column: 2; justify-self: start; }
+}

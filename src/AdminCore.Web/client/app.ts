@@ -1,4 +1,5 @@
 import { ShellExtensions } from "./shell-extensions.js";
+import { desktopDownload } from "./distribution.js";
 import {
   accountsPanel,
   profilePanel,
@@ -32,6 +33,7 @@ interface Beat {
   modules: ModuleInfo[];
   profile: Profile;
   apiVersion: number;
+  serverVersion: string;
 }
 const apiVersion = 2;
 document.documentElement.dataset.theme =
@@ -104,6 +106,7 @@ class AdminCoreShell extends HTMLElement {
   private refreshAdmin?: () => Promise<void>;
   private profile?: Profile;
   private workspaceName = "Робочий простір";
+  private serverVersion = "";
   private timer = 0;
   private lastViewKey() {
     return "admincore.view." + this.session?.username;
@@ -241,7 +244,7 @@ class AdminCoreShell extends HTMLElement {
       } else if (next && (rightsChanged || catalogChanged || visibilityChanged)) {
         const component = this.querySelector(".body")?.firstElementChild;
         component?.dispatchEvent(new Event("admincore-access"));
-      } else if (!this.view && this.modules.some(m => m.showInMenu !== false)) await this.openDefault();
+      } else if (this.view === "@home") this.showHome();
     } catch (e) {
       if (session === this.session) this.feedback(e);
     } finally {
@@ -276,6 +279,7 @@ class AdminCoreShell extends HTMLElement {
       "</button></form></section></div></main>";
     this.querySelector(".login>header")!.append(this.themeButton());
     this.querySelector(".login-host span")!.textContent = location.host;
+    this.querySelector(".login-fields")!.append(desktopDownload(true));
     const form = this.querySelector("form")!,
       feedback = form.querySelector(".feedback")!,
       submit = form.querySelector("button")!;
@@ -311,6 +315,7 @@ class AdminCoreShell extends HTMLElement {
             ? "Робочий простір"
             : settings.platformName;
         this.profile = beat.profile;
+        this.serverVersion = beat.serverVersion;
         login.permissions = beat.profile.permissions;
         login.isAdmin = beat.profile.isAdmin;
         this.modules = this.sorted(beat.modules);
@@ -333,12 +338,26 @@ class AdminCoreShell extends HTMLElement {
         ["@admin", "@users", "@groups", "@settings"].includes(prefer))
     )
       await this.open(prefer);
-    else if (menu.length) await this.openModule(menu[0]);
-    else
-      this.startView("", "Робочий простір").innerHTML =
-        '<div class="blank">' +
-        icon("layers", 32) +
-        "<h2>Поки немає доступних модулів</h2><p>Коли адміністратор надасть доступ, модулі з’являться в меню.</p></div>";
+    else this.showHome();
+  }
+
+  private showHome() {
+    const body = this.startView("@home", "Мій простір");
+    const overview = element("div", "", "workspace-home");
+    const server = element("p", "", "home-server");
+    server.innerHTML = icon("server", 16);
+    server.append(location.host + " · AdminCore " + this.serverVersion + " · API " + apiVersion);
+    const section = element("section", "", "home-modules surface");
+    section.append(element("h2", "Доступні модулі"));
+    const modules = this.modules.filter(m => m.showInMenu !== false);
+    if (!modules.length) section.append(element("p", "Для цього облікового запису ще немає доступних модулів."));
+    for (const module of modules) {
+      const link = action(module.name, "home-module", () => void this.navigate(module.id), module.icon ?? "module");
+      link.append(element("small", "v" + module.version));
+      section.append(link);
+    }
+    overview.append(server, section, desktopDownload());
+    body.append(overview);
   }
   private drawer(open: boolean) {
     const rail = this.querySelector<HTMLElement>(".rail")!,
@@ -433,6 +452,7 @@ class AdminCoreShell extends HTMLElement {
       parent.append(link);
     };
     const work = group(this.workspaceName);
+    add(work, "@home", "Мій простір", "home");
     for (const m of this.modules.filter(m => m.showInMenu !== false)) add(work, m.id, m.name, m.icon ?? "module");
     if (this.session!.isAdmin) {
       const admin = group("Адміністрування");
@@ -501,7 +521,7 @@ class AdminCoreShell extends HTMLElement {
     this.querySelector(".crumb span")!.textContent =
       id === "@profile"
         ? "Обліковий запис"
-        : id.startsWith("@") && !id.startsWith("@extension/")
+        : id !== "@home" && id.startsWith("@") && !id.startsWith("@extension/")
           ? "Адміністрування"
           : this.workspaceName;
     this.querySelector(".crumb strong")!.textContent = title;
@@ -522,6 +542,7 @@ class AdminCoreShell extends HTMLElement {
       note.append(action("Перезавантажити", "button", () => location.reload()));
   }
   private async open(id: string) {
+    if (id === "@home") { this.showHome(); return; }
     const module = this.modules.find((m) => m.id === id);
     if (module) {
       await this.openModule(module);
