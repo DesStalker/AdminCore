@@ -34,7 +34,7 @@ def verified_package(directory, folder):
     return path
 
 
-def check(origin, directory, publish):
+def check(origin, directory, publish, server_version="2.1.8"):
     cfg = configparser.ConfigParser(interpolation=None)
     cfg.read_string("[connection]\n"+Path("credentials.txt").read_text(encoding="utf-8-sig"))
     assert origin == cfg["connection"]["server"].rstrip("/") or urlsplit(origin).hostname in ("localhost","127.0.0.1","::1")
@@ -52,7 +52,7 @@ def check(origin, directory, publish):
         token = json.loads(request("/api/auth/login",{"username":cfg[role]["login"],"password":cfg[role]["password"]}))["token"]
         try:
             beat = json.loads(request("/api/heartbeat"))
-            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == "2.1.8"
+            assert beat["profile"]["username"] == cfg[role]["login"] and beat["serverVersion"] == server_version
             catalog = {m["id"]:m for m in beat["modules"]}
             inbox = catalog["notifications"]
             assert inbox["version"] == VERSIONS["notifications"] and inbox["available"] and inbox["enabled"]
@@ -102,7 +102,8 @@ def check(origin, directory, publish):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
+    parser.add_argument("--server-version", default="2.1.8")
     parser.add_argument("--packages",type=Path,default=Path("artifacts/rc4.1/modules"))
     parser.add_argument("--wwwroot",type=Path,default=Path("artifacts/rc4.1/server-linux-x64/wwwroot"))
     a=parser.parse_args()
-    check(a.origin.rstrip("/"),a.packages,a.wwwroot)
+    check(a.origin.rstrip("/"),a.packages,a.wwwroot,a.server_version)
